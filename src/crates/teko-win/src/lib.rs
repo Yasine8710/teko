@@ -1,6 +1,7 @@
 //! Windows-only side effects for Teko: selection capture, paste, clipboard, input, foreground.
 #![cfg(windows)]
 
+pub mod audio;
 pub mod capture;
 pub mod clipboard;
 pub mod foreground;

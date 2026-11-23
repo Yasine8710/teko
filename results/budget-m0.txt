@@ -1,0 +1,3 @@
+idle RAM: 2.2 MB private, 14.4 MB working set (budget < 60)
+idle CPU: 0.00 % over 10 s (budget ~0)
+installer: 2.73 MB Teko_0.1.0_x64-setup.exe (budget < 15)

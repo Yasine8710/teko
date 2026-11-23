@@ -13,3 +13,4 @@ Run by the owner on their PC. Tick only after seeing it work. v1.0.0 ships only 
 - [ ] Quit, start again: corner and visibility are remembered.
 - [ ] Launching Teko a second time does not create a second Pebble or tray icon.
 - [ ] Task Manager after 1 min idle: Teko under 60 MB and about 0% CPU.
+- [ ] Change display scale or resolution (or toggle taskbar auto-hide): Pebble re-docks to the right spot and size by itself.

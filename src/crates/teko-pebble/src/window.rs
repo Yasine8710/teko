@@ -140,9 +140,27 @@ impl PebbleWindow {
         }
     }
 
+    /// Shows without activating and re-asserts topmost.
     pub fn show(&self) {
         unsafe {
             let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
+        }
+        self.raise();
+    }
+
+    /// Puts Pebble back on top of the topmost band (a fullscreen player that went topmost
+    /// after us would otherwise cover it). Never activates, moves or resizes.
+    pub fn raise(&self) {
+        unsafe {
+            let _ = SetWindowPos(
+                self.hwnd,
+                Some(HWND_TOPMOST),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE,
+            );
         }
     }
 
@@ -229,6 +247,46 @@ mod tests {
     fn second_window_reuses_the_class() {
         let _a = PebbleWindow::new().unwrap();
         assert!(PebbleWindow::new().is_ok());
+    }
+
+    /// True when `top` is above `below` in the z-order.
+    fn is_above(top: HWND, below: HWND) -> bool {
+        let mut h = unsafe { GetWindow(top, GW_HWNDNEXT) };
+        while let Ok(w) = h {
+            if w == below {
+                return true;
+            }
+            h = unsafe { GetWindow(w, GW_HWNDNEXT) };
+        }
+        false
+    }
+
+    #[test]
+    fn raise_puts_pebble_above_a_later_topmost_window_without_activating() {
+        let pebble = PebbleWindow::new().unwrap();
+        let rival = PebbleWindow::new().unwrap(); // a topmost window created after Pebble
+        unsafe {
+            let _ = SetWindowPos(
+                rival.hwnd(),
+                Some(HWND_TOPMOST),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE,
+            );
+        }
+        assert!(is_above(rival.hwnd(), pebble.hwnd()));
+        let fg = unsafe { GetForegroundWindow() };
+        pebble.raise();
+        assert!(is_above(pebble.hwnd(), rival.hwnd()));
+        assert_eq!(
+            unsafe { GetForegroundWindow() },
+            fg,
+            "raise must not activate"
+        );
+        let ex = unsafe { GetWindowLongPtrW(pebble.hwnd(), GWL_EXSTYLE) } as u32;
+        assert!(ex & WS_EX_TOPMOST.0 != 0);
     }
 
     #[test]

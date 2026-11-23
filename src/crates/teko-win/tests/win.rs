@@ -250,11 +250,33 @@ fn empty_selection_captures_empty_text_not_an_error() {
     own_foreground(&win);
     clipboard::set_text("owner clip").unwrap();
     let got = teko_win::capture_selection(Duration::from_secs(2)).unwrap();
-    assert_eq!(got.text, "");
+    // EDIT has no TextPattern: Ctrl+C ran, the sequence number did not move, so nothing was selected.
+    assert_eq!((got.text.as_str(), got.method), ("", Method::Clipboard));
     assert_eq!(
         clipboard::get_text().unwrap().as_deref(),
         Some("owner clip")
     );
+}
+
+#[test]
+fn uia_empty_selection_is_trusted_without_ctrl_c() {
+    let _g = clip_guard();
+    let win = test_win(RICH, "hello brave world", (3, 3));
+    own_foreground(&win);
+    clipboard::set_text("owner clip").unwrap();
+    let before = clipboard::sequence();
+    let got = teko_win::capture_selection(Duration::from_secs(2)).unwrap();
+    assert_eq!((got.text.as_str(), got.method), ("", Method::Uia));
+    assert_eq!(clipboard::sequence(), before, "Ctrl+C must not run");
+}
+
+#[test]
+fn our_own_window_is_not_elevated_so_input_is_allowed() {
+    let _g = clip_guard();
+    let win = test_win(PLAIN, "x", (0, 0));
+    assert_eq!(foreground::is_elevated(win.hwnd), Some(false));
+    assert!(!foreground::input_blocked(win.hwnd));
+    assert_eq!(foreground::is_elevated(0), None);
 }
 
 #[test]

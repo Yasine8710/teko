@@ -30,6 +30,8 @@ pub struct Captured {
 pub enum CaptureError {
     /// The whole capture took longer than the timeout (a hung app). Teko stays responsive.
     Timeout,
+    /// The target runs as administrator and Teko does not, so Windows would drop our Ctrl+C.
+    Elevated,
     Clipboard(clipboard::ClipError),
     Input(input::InputError),
 }
@@ -61,14 +63,17 @@ fn with_com<T>(f: impl FnOnce() -> T) -> T {
 }
 
 fn capture_on_thread(hwnd: isize) -> Result<Captured, CaptureError> {
-    if let Some(text) = uia_selection(0).filter(|t| !t.is_empty()) {
+    // An empty UIA selection is trusted: Ctrl+C there copies the whole line in VS Code and others.
+    if let Some(text) = uia_selection(0) {
         return Ok(Captured {
             text,
             hwnd,
             method: Method::Uia,
         });
     }
-    // shortcut: apps that copy the whole line on Ctrl+C with no selection (VS Code) return that line.
+    if foreground::input_blocked(hwnd) {
+        return Err(CaptureError::Elevated);
+    }
     let text = copy_selection(hwnd)?;
     Ok(Captured {
         text,

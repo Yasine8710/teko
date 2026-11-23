@@ -7,6 +7,8 @@ pub enum PasteError {
     /// The window could not be brought back. The text is left on the clipboard:
     /// show "Copied. Paste it with Ctrl+V".
     Foreground,
+    /// The target runs as administrator and Teko does not. The text is left on the clipboard.
+    Elevated,
     /// Ctrl+V could not be sent. The text is left on the clipboard too.
     Input(input::InputError),
     Clipboard(clipboard::ClipError),
@@ -19,6 +21,10 @@ const MODIFIER_WAIT: Duration = Duration::from_millis(600);
 const PASTE_SETTLE: Duration = Duration::from_millis(200);
 
 pub fn paste_text(hwnd: isize, text: &str) -> Result<(), PasteError> {
+    if foreground::input_blocked(hwnd) {
+        clipboard::set_text(text).map_err(PasteError::Clipboard)?;
+        return Err(PasteError::Elevated);
+    }
     if !foreground::restore(hwnd, FOREGROUND_WAIT) {
         clipboard::set_text(text).map_err(PasteError::Clipboard)?;
         return Err(PasteError::Foreground);

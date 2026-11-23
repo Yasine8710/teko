@@ -40,7 +40,7 @@ pub(crate) fn stream_request(
                     cfg.model
                 ))
                 .header("x-goog-api-key", key(cfg)?),
-            gemini_body(req),
+            gemini_body(cfg, req),
         ),
         Provider::Anthropic => (
             anthropic_headers(client.post(format!("{b}/v1/messages")), key(cfg)?),
@@ -81,7 +81,7 @@ fn anthropic_headers(rb: RequestBuilder, key: &str) -> RequestBuilder {
         .header("anthropic-version", "2023-06-01")
 }
 
-fn gemini_body(req: &ChatRequest) -> Value {
+fn gemini_body(cfg: &ProviderConfig, req: &ChatRequest) -> Value {
     let contents: Vec<Value> = req
         .messages
         .iter()
@@ -107,6 +107,9 @@ fn gemini_body(req: &ChatRequest) -> Value {
     let mut body = json!({ "contents": contents });
     if let Some(s) = &req.system {
         body["system_instruction"] = json!({ "parts": [{ "text": s }] });
+    }
+    if let Some(level) = cfg.thinking {
+        body["generationConfig"] = json!({ "thinkingConfig": { "thinkingLevel": level.as_str() } });
     }
     body
 }

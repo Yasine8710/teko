@@ -17,6 +17,51 @@ async fn mock(
     let addr = format!("http://{}", listener.local_addr().unwrap());
     let (tx, rx) = oneshot::channel();
     tokio::spawn(async move {
+        let mut sock = read_request(&listener, tx).await;
+        write_response(&mut sock, status, chunks).await;
+        if hang {
+            std::future::pending::<()>().await;
+        }
+    });
+    (addr, rx)
+}
+
+/// Serves `responses` in order, one per connection; returns every captured request.
+async fn mock_seq(
+    responses: Vec<(&'static str, Vec<&'static str>)>,
+) -> (String, tokio::task::JoinHandle<Vec<String>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = format!("http://{}", listener.local_addr().unwrap());
+    let task = tokio::spawn(async move {
+        let mut reqs = Vec::new();
+        for (status, chunks) in responses {
+            let (tx, rx) = oneshot::channel();
+            let mut sock = read_request(&listener, tx).await;
+            write_response(&mut sock, status, chunks).await;
+            reqs.push(rx.await.unwrap());
+        }
+        reqs
+    });
+    (addr, task)
+}
+
+async fn write_response(sock: &mut tokio::net::TcpStream, status: &str, chunks: Vec<&str>) {
+    let head = format!(
+        "HTTP/1.1 {status}\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n"
+    );
+    sock.write_all(head.as_bytes()).await.unwrap();
+    for c in chunks {
+        sock.write_all(c.as_bytes()).await.unwrap();
+        sock.flush().await.unwrap();
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+async fn read_request(
+    listener: &TcpListener,
+    tx: oneshot::Sender<String>,
+) -> tokio::net::TcpStream {
+    {
         let (mut sock, _) = listener.accept().await.unwrap();
         let mut buf = Vec::new();
         let mut tmp = [0u8; 4096];
@@ -38,20 +83,56 @@ async fn mock(
             buf.extend_from_slice(&tmp[..n]);
         }
         let _ = tx.send(String::from_utf8_lossy(&buf).into_owned());
-        let head = format!(
-            "HTTP/1.1 {status}\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n"
-        );
-        sock.write_all(head.as_bytes()).await.unwrap();
-        for c in chunks {
-            sock.write_all(c.as_bytes()).await.unwrap();
-            sock.flush().await.unwrap();
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        if hang {
-            std::future::pending::<()>().await;
-        }
-    });
-    (addr, rx)
+        sock
+    }
+}
+
+const GEMINI_HI: &str =
+    "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Hi\"}]}}]}\n\n";
+
+#[tokio::test]
+async fn gemini_sends_minimal_thinking_level() {
+    let (base, req_rx) = mock("200 OK", vec![GEMINI_HI], false).await;
+    let (r, _) = run(&cfg(Provider::Gemini, &base), &hello(), IDLE_TIMEOUT).await;
+    assert_eq!(r.unwrap(), "Hi");
+    let req = req_rx.await.unwrap();
+    assert!(
+        req.contains("\"generationConfig\":{\"thinkingConfig\":{\"thinkingLevel\":\"minimal\"}}")
+    );
+}
+
+#[tokio::test]
+async fn gemini_retries_once_without_rejected_thinking() {
+    let (base, task) = mock_seq(vec![
+        (
+            "400 Bad Request",
+            vec!["{\"error\":{\"code\":400,\"message\":\"Thinking level is not supported for this model.\",\"status\":\"INVALID_ARGUMENT\"}}"],
+        ),
+        ("200 OK", vec![GEMINI_HI]),
+    ])
+    .await;
+    let (r, deltas) = run(&cfg(Provider::Gemini, &base), &hello(), IDLE_TIMEOUT).await;
+    assert_eq!(r.unwrap(), "Hi");
+    assert_eq!(deltas, ["Hi"]);
+    let reqs = task.await.unwrap();
+    assert!(reqs[0].contains("thinkingLevel"));
+    assert!(!reqs[1].contains("thinkingConfig"));
+}
+
+#[tokio::test]
+async fn other_providers_ignore_thinking() {
+    assert_eq!(
+        ProviderConfig::new(Provider::Gemini, None).thinking,
+        Some(ThinkingLevel::Minimal)
+    );
+    let (base, req_rx) = mock("200 OK", vec!["data: [DONE]\n\n"], false).await;
+    let c = ProviderConfig {
+        thinking: Some(ThinkingLevel::High),
+        ..cfg(Provider::OpenAI, &base)
+    };
+    let (r, _) = run(&c, &hello(), IDLE_TIMEOUT).await;
+    assert_eq!(r.unwrap(), "");
+    assert!(!req_rx.await.unwrap().contains("thinking"));
 }
 
 fn cfg(provider: Provider, base: &str) -> ProviderConfig {

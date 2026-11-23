@@ -52,16 +52,39 @@ pub struct ProviderConfig {
     pub model: String,
     /// `None` uses `Provider::default_base_url`.
     pub base_url: Option<String>,
+    /// Gemini only (`generationConfig.thinkingConfig.thinkingLevel`); other providers ignore it.
+    pub thinking: Option<ThinkingLevel>,
 }
 
 impl ProviderConfig {
     /// Config with the provider's default model and base URL.
+    /// Gemini gets `Minimal` thinking for a fast first token.
     pub fn new(provider: Provider, api_key: Option<String>) -> Self {
         Self {
             provider,
             api_key,
             model: provider.default_model().to_string(),
             base_url: None,
+            thinking: (provider == Provider::Gemini).then_some(ThinkingLevel::Minimal),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ThinkingLevel {
+    Minimal,
+    Low,
+    Medium,
+    High,
+}
+
+impl ThinkingLevel {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ThinkingLevel::Minimal => "minimal",
+            ThinkingLevel::Low => "low",
+            ThinkingLevel::Medium => "medium",
+            ThinkingLevel::High => "high",
         }
     }
 }
@@ -217,8 +240,17 @@ async fn stream_with(
     if cancel.is_cancelled() {
         return Err(AiError::Cancelled);
     }
-    let rb = wire::stream_request(client, cfg, req)?;
-    let mut resp = ok_or_error(guard(cancel, idle, rb.send()).await?, cancel, idle).await?;
+    let mut resp = match send_stream(client, cfg, req, cancel, idle).await {
+        // Some models reject the thinking level: retry once without it.
+        Err(AiError::Other(m)) if cfg.thinking.is_some() && rejects_thinking(&m) => {
+            let plain = ProviderConfig {
+                thinking: None,
+                ..cfg.clone()
+            };
+            send_stream(client, &plain, req, cancel, idle).await?
+        }
+        r => r?,
+    };
     let mut buf: Vec<u8> = Vec::new();
     let mut out = String::new();
     loop {
@@ -242,6 +274,21 @@ async fn stream_with(
         }
     }
     Ok(out)
+}
+
+async fn send_stream(
+    client: &Client,
+    cfg: &ProviderConfig,
+    req: &ChatRequest,
+    cancel: &CancellationToken,
+    idle: Duration,
+) -> Result<Response, AiError> {
+    let rb = wire::stream_request(client, cfg, req)?;
+    ok_or_error(guard(cancel, idle, rb.send()).await?, cancel, idle).await
+}
+
+fn rejects_thinking(msg: &str) -> bool {
+    msg.contains("error 400") && msg.to_ascii_lowercase().contains("thinking")
 }
 
 async fn validate_with(

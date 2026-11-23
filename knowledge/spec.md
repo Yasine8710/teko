@@ -47,7 +47,7 @@ Rust workspace on Tauri 2. The UI pages run in WebView2. Pebble is drawn nativel
 | `teko-core` | Settings, history (SQLite), actions, prompts, i18n. No Windows API. | none |
 | `teko-ai` | Providers (Gemini default, Anthropic, OpenAI, Ollama), streaming, mapping errors to plain messages. | core |
 | `teko-win` | All `unsafe` Windows code: selection capture (UI Automation, clipboard fallback), SendInput, OCR (Windows.Media.Ocr), Windows Search, mic and speaker, Credential Manager. Dedicated threads; every call has a timeout. | core |
-| `teko-pebble` | Native mascot window: a small DirectComposition surface sized to Pebble only, topmost, no activation. Still when idle. | core |
+| `teko-pebble` | Native mascot window: a Pebble-sized layered window (UpdateLayeredWindow), repainted only on change; DirectComposition only if live tests show tearing, topmost, no activation. Still when idle. | core |
 | `teko-agent` | Plan, approval for each step, execution, kill switch, refusal rules. | win, ai |
 | `src-tauri` (app) | Tray, single instance, global shortcut, updater, crash hook, wiring. | all |
 | `ui/` | Bubble, chat, settings, onboarding, Find, agent approval. Pearl Night tokens. Exactly one WebView2 environment. | none |

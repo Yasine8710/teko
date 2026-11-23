@@ -29,12 +29,21 @@ impl Default for Settings {
     }
 }
 
-/// `%APPDATA%\Teko\settings.json`.
+/// `%APPDATA%\Teko\settings.json`. Without APPDATA (a broken autostart environment):
+/// `%LOCALAPPDATA%`, then `%USERPROFILE%\AppData\Roaming`, then the temp dir. Never the CWD,
+/// which is System32 under autostart.
 pub fn default_path() -> PathBuf {
-    let base = std::env::var_os("APPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| ".".into());
-    base.join("Teko").join("settings.json")
+    base_dir(|k| std::env::var_os(k))
+        .join("Teko")
+        .join("settings.json")
+}
+
+fn base_dir(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> PathBuf {
+    let set = |k: &str| var(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+    set("APPDATA")
+        .or_else(|| set("LOCALAPPDATA"))
+        .or_else(|| set("USERPROFILE").map(|p| p.join("AppData").join("Roaming")))
+        .unwrap_or_else(std::env::temp_dir)
 }
 
 /// Never fails: a missing file gives defaults; an unreadable or corrupt file is kept as
@@ -68,6 +77,35 @@ pub fn save(path: &Path, s: &Settings) -> io::Result<()> {
 mod tests {
     use super::*;
     use std::fs;
+
+    fn env<'a>(
+        pairs: &'a [(&'a str, &'a str)],
+    ) -> impl Fn(&str) -> Option<std::ffi::OsString> + 'a {
+        move |k| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| v.into())
+    }
+
+    #[test]
+    fn base_dir_prefers_appdata() {
+        let e = [("APPDATA", r"C:\a"), ("LOCALAPPDATA", r"C:\l")];
+        assert_eq!(base_dir(env(&e)), PathBuf::from(r"C:\a"));
+    }
+
+    #[test]
+    fn base_dir_falls_back_to_localappdata_then_profile() {
+        let e = [("APPDATA", ""), ("LOCALAPPDATA", r"C:\l")];
+        assert_eq!(base_dir(env(&e)), PathBuf::from(r"C:\l"));
+        let e = [("USERPROFILE", r"C:\Users\u")];
+        assert_eq!(
+            base_dir(env(&e)),
+            PathBuf::from(r"C:\Users\u\AppData\Roaming")
+        );
+    }
+
+    #[test]
+    fn base_dir_never_uses_cwd() {
+        let b = base_dir(env(&[]));
+        assert!(b.is_absolute(), "{b:?}");
+    }
 
     #[test]
     fn missing_file_gives_defaults() {

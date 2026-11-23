@@ -35,6 +35,16 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRES
     DefWindowProcW(h, m, w, l)
 }
 
+/// RegisterClassW returns 0 both when the class already exists (fine: one class, many windows)
+/// and on a real failure, which must reach the caller's log.
+fn class_registered(atom: u16, err: WIN32_ERROR) -> Result<()> {
+    if atom != 0 || err == ERROR_CLASS_ALREADY_EXISTS {
+        Ok(())
+    } else {
+        Err(Error::from(err.to_hresult()))
+    }
+}
+
 impl PebbleWindow {
     /// Must be called on a thread that pumps messages (Tauri's main thread).
     pub fn new() -> Result<Self> {
@@ -48,7 +58,8 @@ impl PebbleWindow {
                 hCursor: LoadCursorW(None, IDC_ARROW)?,
                 ..Default::default()
             };
-            RegisterClassW(&wc); // 0 when already registered (tests create several windows); that is fine.
+            let atom = RegisterClassW(&wc);
+            class_registered(atom, GetLastError())?;
             let hwnd = CreateWindowExW(
                 WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
                 class,
@@ -204,6 +215,20 @@ mod tests {
             (r.left, r.top, r.right - r.left, r.bottom - r.top),
             (100, 120, 64, 64)
         );
+    }
+
+    #[test]
+    fn register_class_errors_surface_except_already_exists() {
+        assert!(class_registered(0xC001, ERROR_SUCCESS).is_ok());
+        assert!(class_registered(0, ERROR_CLASS_ALREADY_EXISTS).is_ok());
+        let e = class_registered(0, ERROR_NOT_ENOUGH_MEMORY).unwrap_err();
+        assert_eq!(e.code(), ERROR_NOT_ENOUGH_MEMORY.to_hresult());
+    }
+
+    #[test]
+    fn second_window_reuses_the_class() {
+        let _a = PebbleWindow::new().unwrap();
+        assert!(PebbleWindow::new().is_ok());
     }
 
     #[test]

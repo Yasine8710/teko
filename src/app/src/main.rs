@@ -83,6 +83,12 @@ fn main() {
             // A second launch just exits; the running Teko keeps its tray and Pebble.
         }))
         .setup(|app| {
+            if std::env::var_os("APPDATA").is_none_or(|v| v.is_empty()) {
+                log(&format!(
+                    "APPDATA missing, using {}",
+                    settings::default_path().display()
+                ));
+            }
             let s = settings::load(&settings::default_path());
 
             match PebbleWindow::new() {

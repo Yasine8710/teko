@@ -1,0 +1,7 @@
+[package]
+name = "teko-pebble"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+resvg = "0.45"

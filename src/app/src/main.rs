@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod pebble;
+mod shortcut;
 
 use std::cell::RefCell;
 use std::io::Write;
@@ -41,6 +42,8 @@ pub(crate) fn log(msg: &str) {
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_single_instance::init(|_app, _args, _cwd| {
             // A second launch just exits; the running Teko keeps its tray and Pebble.
         }))
@@ -89,6 +92,7 @@ fn main() {
             let sep = PredefinedMenuItem::separator(app)?;
             let menu = Menu::with_items(app, &[&show, &dock, &sep, &quit])?;
 
+            let accel = s.shortcut.clone();
             app.manage(State(Mutex::new(s)));
 
             TrayIconBuilder::with_id("teko")
@@ -127,6 +131,7 @@ fn main() {
                     }
                 })
                 .build(app)?;
+            shortcut::init(app.handle(), &accel); // after the tray: a conflict sets its tooltip
             Ok(())
         })
         .run(tauri::generate_context!())

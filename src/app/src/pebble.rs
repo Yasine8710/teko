@@ -2,12 +2,14 @@
 
 use crate::log;
 use std::cell::RefCell;
-use teko_core::dock::dock_origin;
+use teko_core::dock::{beside, dock_origin};
 use teko_core::settings::Settings;
-use teko_pebble::window::{dpi_scale, primary_work_area, PebbleWindow};
+use teko_pebble::window::{cursor_pos, dpi_scale, primary_work_area, work_area_at, PebbleWindow};
+use teko_pebble::Mood;
 
 const PEBBLE_DIP: f32 = 72.0;
 const MARGIN_DIP: f32 = 20.0;
+const GAP_DIP: f32 = 12.0;
 
 thread_local! {
     // The HWND belongs to the main thread; setup, tray callbacks and the wndproc all run there.
@@ -56,6 +58,33 @@ pub fn apply(s: &Settings) {
                 p.hide();
                 p.set_idle_gestures(false);
             }
+        }
+    });
+}
+
+/// Flies to just beside the cursor with `mood`, eyes on the cursor. Never takes focus.
+pub fn summon(mood: Mood) {
+    with(|p| {
+        let c = cursor_pos();
+        let gap = (GAP_DIP * dpi_scale(p)).round() as i32;
+        let (x, y) = beside(c, p.size() as i32, gap, work_area_at(c.0, c.1));
+        p.fly_to(x, y); // first: the window starts moving before any render
+        p.show();
+        if let Err(e) = p.set_mood(mood).and_then(|_| p.look_at(Some(c))) {
+            log(&format!("pebble mood failed: {e}"));
+        }
+    });
+}
+
+/// Back to idle and the dock. Hidden Pebble (tray "Show Pebble" off) lands there unseen.
+pub fn rest(show: bool) {
+    with(|p| {
+        if let Err(e) = p.look_at(None).and_then(|_| p.set_mood(Mood::Idle)) {
+            log(&format!("pebble mood failed: {e}"));
+        }
+        p.dock();
+        if !show {
+            p.hide();
         }
     });
 }

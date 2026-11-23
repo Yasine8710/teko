@@ -18,6 +18,8 @@ use std::path::{Path, PathBuf};
 pub struct Settings {
     pub dock: Corner,
     pub show_pebble: bool,
+    /// Global shortcut, e.g. "Ctrl+Shift+Space".
+    pub shortcut: String,
 }
 
 impl Default for Settings {
@@ -25,6 +27,7 @@ impl Default for Settings {
         Self {
             dock: Corner::BottomRight,
             show_pebble: true,
+            shortcut: crate::shortcut::DEFAULT.into(),
         }
     }
 }
@@ -123,6 +126,7 @@ mod tests {
         let s = Settings {
             dock: Corner::TopLeft,
             show_pebble: false,
+            ..Default::default()
         };
         save(&p, &s).unwrap();
         assert_eq!(load(&p), s);
@@ -148,6 +152,19 @@ mod tests {
         let s = load(&p);
         assert_eq!(s.dock, Corner::TopRight);
         assert!(s.show_pebble);
+        assert_eq!(s.shortcut, "Ctrl+Shift+Space");
+    }
+
+    #[test]
+    fn custom_shortcut_round_trips() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("settings.json");
+        let s = Settings {
+            shortcut: "Alt+Q".into(),
+            ..Default::default()
+        };
+        save(&p, &s).unwrap();
+        assert_eq!(load(&p).shortcut, "Alt+Q");
     }
 
     #[test]
@@ -176,6 +193,7 @@ mod tests {
         let s = Settings {
             dock: Corner::TopRight,
             show_pebble: false,
+            ..Default::default()
         };
         save(&p, &s).unwrap();
         assert_eq!(load(&p), s);

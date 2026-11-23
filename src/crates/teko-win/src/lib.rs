@@ -5,6 +5,7 @@ pub mod capture;
 pub mod clipboard;
 pub mod foreground;
 pub mod input;
+pub mod ocr;
 pub mod paste;
 pub mod screen;
 

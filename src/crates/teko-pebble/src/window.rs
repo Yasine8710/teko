@@ -12,9 +12,25 @@ pub struct PebbleWindow {
     hwnd: HWND,
 }
 
+thread_local! {
+    static ON_DISPLAY_CHANGE: std::cell::Cell<Option<fn()>> = const { std::cell::Cell::new(None) };
+}
+
+/// Called (on the window's thread) after a resolution, scale or taskbar/work-area change,
+/// so the owner can re-dock Pebble.
+pub fn on_display_change(f: fn()) {
+    ON_DISPLAY_CHANGE.with(|c| c.set(Some(f)));
+}
+
 unsafe extern "system" fn wndproc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     if m == WM_MOUSEACTIVATE {
         return LRESULT(MA_NOACTIVATE as isize); // clicking Pebble never steals focus
+    }
+    let work_area_changed = m == WM_SETTINGCHANGE && w.0 == SPI_SETWORKAREA.0 as usize;
+    if m == WM_DISPLAYCHANGE || m == WM_DPICHANGED || work_area_changed {
+        if let Some(f) = ON_DISPLAY_CHANGE.with(|c| c.get()) {
+            f();
+        }
     }
     DefWindowProcW(h, m, w, l)
 }
@@ -153,9 +169,10 @@ pub fn primary_work_area() -> teko_core::dock::Rect {
     }
 }
 
-/// System DPI scale (1.0 = 96 DPI). Tauri marks the process per-monitor DPI aware.
-pub fn dpi_scale() -> f32 {
-    unsafe { windows::Win32::UI::HiDpi::GetDpiForSystem() as f32 / 96.0 }
+/// DPI scale of Pebble's monitor (1.0 = 96 DPI). Tauri marks the process per-monitor DPI aware.
+pub fn dpi_scale(w: &PebbleWindow) -> f32 {
+    // Per-window DPI follows the monitor's current scale; system DPI is frozen at sign-in.
+    unsafe { windows::Win32::UI::HiDpi::GetDpiForWindow(w.hwnd) as f32 / 96.0 }
 }
 
 #[cfg(test)]

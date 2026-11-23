@@ -37,19 +37,21 @@ pub fn default_path() -> PathBuf {
     base.join("Teko").join("settings.json")
 }
 
-/// Never fails: a missing file gives defaults; a corrupt file is kept as `.json.bak` and defaults are used.
+/// Never fails: a missing file gives defaults; an unreadable or corrupt file is kept as
+/// `.json.bak` (raw bytes) and defaults are used, so the next save cannot destroy it.
 pub fn load(path: &Path) -> Settings {
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return Settings::default();
+    let bytes = match std::fs::read(path) {
+        Ok(b) => b,
+        Err(_) => return Settings::default(),
     };
-    // Notepad may save with a UTF-8 BOM; serde_json rejects it.
-    match serde_json::from_str(text.trim_start_matches('\u{feff}')) {
-        Ok(s) => s,
-        Err(_) => {
-            let _ = std::fs::write(path.with_extension("json.bak"), &text);
-            Settings::default()
-        }
-    }
+    let parsed = std::str::from_utf8(&bytes)
+        .ok()
+        // Notepad may save with a UTF-8 BOM; serde_json rejects it.
+        .and_then(|t| serde_json::from_str(t.trim_start_matches('\u{feff}')).ok());
+    parsed.unwrap_or_else(|| {
+        let _ = std::fs::write(path.with_extension("json.bak"), &bytes);
+        Settings::default()
+    })
 }
 
 /// Atomic: writes a temp file, then renames it, so a crash never leaves a half-written file.
@@ -116,6 +118,29 @@ mod tests {
         let p = d.path().join("settings.json");
         fs::write(&p, "\u{feff}{\"dock\":\"top_left\"}").unwrap();
         assert_eq!(load(&p).dock, Corner::TopLeft);
+    }
+
+    #[test]
+    fn utf16_file_is_backed_up_raw() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("settings.json");
+        let utf16 = [0xFF, 0xFE, b'{', 0, b'}', 0]; // Notepad "Unicode"
+        fs::write(&p, utf16).unwrap();
+        assert_eq!(load(&p), Settings::default());
+        assert_eq!(fs::read(p.with_extension("json.bak")).unwrap(), utf16);
+    }
+
+    #[test]
+    fn second_save_overwrites_first() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("settings.json");
+        save(&p, &Settings::default()).unwrap();
+        let s = Settings {
+            dock: Corner::TopRight,
+            show_pebble: false,
+        };
+        save(&p, &s).unwrap();
+        assert_eq!(load(&p), s);
     }
 
     #[test]

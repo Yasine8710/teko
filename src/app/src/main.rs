@@ -1,12 +1,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::cell::RefCell;
+use std::io::Write;
 use std::sync::Mutex;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::TrayIconBuilder;
 use tauri::Manager;
 use teko_core::dock::dock_origin;
 use teko_core::settings::{self, Corner, Settings};
-use teko_pebble::window::{dpi_scale, primary_work_area, PebbleWindow};
+use teko_pebble::window::{dpi_scale, on_display_change, primary_work_area, PebbleWindow};
 
 const PEBBLE_DIP: f32 = 72.0;
 const MARGIN_DIP: f32 = 20.0;
@@ -23,28 +25,56 @@ struct Pebble {
     size: u32,
 }
 
-/// Main-thread-only state. Tauri runs setup and tray callbacks on the main thread, so the
-/// HWND inside never crosses threads; the wrapper only lets the state live in `manage`.
-struct State(Mutex<(Settings, Option<SendPebble>)>);
-struct SendPebble(Pebble);
-// SAFETY: only touched from tray/setup callbacks, which Tauri runs on the main thread.
-unsafe impl Send for SendPebble {}
+thread_local! {
+    // The HWND belongs to the main thread; setup, tray callbacks and the wndproc all run there.
+    static PEBBLE: RefCell<Option<Pebble>> = const { RefCell::new(None) };
+    static HANDLE: RefCell<Option<tauri::AppHandle>> = const { RefCell::new(None) };
+}
 
-fn place(p: &Pebble, corner: Corner) {
-    let margin = (MARGIN_DIP * dpi_scale()).round() as i32;
-    let (x, y) = dock_origin(primary_work_area(), corner, p.size as i32, margin);
-    if let Err(e) = p.win.paint(&p.img, p.size, x, y) {
-        eprintln!("pebble paint failed: {e}");
+struct State(Mutex<Settings>);
+
+/// Release builds have no console: errors go to %APPDATA%\Teko\teko.log.
+fn log(msg: &str) {
+    let path = settings::default_path().with_file_name("teko.log");
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
+        let _ = writeln!(f, "{msg}");
     }
 }
 
-fn apply(s: &Settings, p: &Pebble) {
-    place(p, s.dock);
-    if s.show_pebble {
-        p.win.show()
-    } else {
-        p.win.hide()
-    }
+/// Re-renders for the current DPI, docks, then shows or hides. Pebble is shown only after a
+/// successful paint.
+fn apply(s: &Settings) {
+    PEBBLE.with(|cell| {
+        let Ok(mut slot) = cell.try_borrow_mut() else {
+            return;
+        };
+        let Some(p) = slot.as_mut() else { return };
+        let scale = dpi_scale(&p.win);
+        let size = (PEBBLE_DIP * scale).round() as u32;
+        if size != p.size {
+            match teko_pebble::render::render_bgra(teko_pebble::PEBBLE_SVG, size) {
+                Ok(img) => (p.img, p.size) = (img, size),
+                Err(e) => log(&format!("pebble render failed: {e}")),
+            }
+        }
+        let margin = (MARGIN_DIP * scale).round() as i32;
+        let (x, y) = dock_origin(primary_work_area(), s.dock, p.size as i32, margin);
+        match p.win.paint(&p.img, p.size, x, y) {
+            Ok(()) if s.show_pebble => p.win.show(),
+            Ok(()) => p.win.hide(),
+            Err(e) => {
+                log(&format!("pebble paint failed: {e}"));
+                p.win.hide();
+            }
+        }
+    });
 }
 
 fn main() {
@@ -53,26 +83,32 @@ fn main() {
             // A second launch just exits; the running Teko keeps its tray and Pebble.
         }))
         .setup(|app| {
-            let path = settings::default_path();
-            let s = settings::load(&path);
+            let s = settings::load(&settings::default_path());
 
-            let size = (PEBBLE_DIP * dpi_scale()).round() as u32;
-            let pebble = match teko_pebble::render::render_bgra(teko_pebble::PEBBLE_SVG, size)
-                .map_err(|e| e.to_string())
-                .and_then(|img| {
-                    PebbleWindow::new()
-                        .map(|win| Pebble { win, img, size })
-                        .map_err(|e| e.to_string())
-                }) {
-                Ok(p) => {
-                    apply(&s, &p);
-                    Some(SendPebble(p))
+            match PebbleWindow::new() {
+                Ok(win) => {
+                    PEBBLE.with(|c| {
+                        *c.borrow_mut() = Some(Pebble {
+                            win,
+                            img: Vec::new(),
+                            size: 0, // forces the first render in apply()
+                        })
+                    });
+                    apply(&s);
                 }
-                Err(e) => {
-                    eprintln!("pebble unavailable: {e}"); // tray still works
-                    None
-                }
-            };
+                Err(e) => log(&format!("pebble unavailable: {e}")), // tray still works
+            }
+            let handle = app.handle().clone();
+            HANDLE.with(|h| *h.borrow_mut() = Some(handle));
+            on_display_change(|| {
+                HANDLE.with(|h| {
+                    // try_state: a display change can arrive before State is managed.
+                    if let Some(state) = h.borrow().as_ref().and_then(|a| a.try_state::<State>()) {
+                        let s = state.0.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                        apply(&s);
+                    }
+                })
+            });
 
             let show = CheckMenuItem::with_id(
                 app,
@@ -97,7 +133,7 @@ fn main() {
             let sep = PredefinedMenuItem::separator(app)?;
             let menu = Menu::with_items(app, &[&show, &dock, &sep, &quit])?;
 
-            app.manage(State(Mutex::new((s, pebble))));
+            app.manage(State(Mutex::new(s)));
 
             TrayIconBuilder::with_id("teko")
                 .icon(
@@ -115,8 +151,7 @@ fn main() {
                         return;
                     }
                     let state = app.state::<State>();
-                    let mut guard = state.0.lock().unwrap();
-                    let (s, p) = &mut *guard;
+                    let mut s = state.0.lock().unwrap_or_else(|e| e.into_inner());
                     if id == "show" {
                         s.show_pebble = !s.show_pebble;
                         let _ = show.set_checked(s.show_pebble);
@@ -128,11 +163,11 @@ fn main() {
                     } else {
                         return;
                     }
-                    if let Some(SendPebble(p)) = p {
-                        apply(s, p);
-                    }
-                    if let Err(e) = settings::save(&settings::default_path(), s) {
-                        eprintln!("settings save failed: {e}");
+                    let snapshot = s.clone();
+                    drop(s); // apply() may re-enter via the display hook; never hold the lock there
+                    apply(&snapshot);
+                    if let Err(e) = settings::save(&settings::default_path(), &snapshot) {
+                        log(&format!("settings save failed: {e}"));
                     }
                 })
                 .build(app)?;

@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "identifier": "app.teko.desktop",
   "build": { "frontendDist": "../ui" },
-  "app": { "windows": [], "security": { "csp": null } },
+  "app": { "withGlobalTauri": true, "windows": [], "security": { "csp": null } },
   "bundle": {
     "active": true,
     "targets": ["nsis"],

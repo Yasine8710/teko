@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Teko</title>
+<link rel="stylesheet" href="theme.css">
+<style>
+  html, body { background: transparent; overflow: hidden; }
+  /* Room for the shadow inside the transparent window. */
+  body { padding: 14px 16px 20px; user-select: none; }
+
+  .bubble {
+    position: relative;
+    width: 368px;
+    border-radius: var(--radius-bubble);
+    background: var(--card);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 0 0 1px var(--line),
+      0 18px 40px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.35);
+    padding: 12px 14px 14px;
+    opacity: 0;
+    transform: translateY(4px) scale(0.97);
+    transform-origin: 0 100%;
+    transition: opacity 0.14s ease-out, transform 0.32s var(--spring), border-radius 0.2s;
+  }
+  .bubble.shown { opacity: 1; transform: none; }
+  /* The small corner points at Pebble; it moves when the bubble flips. */
+  .bubble.flip-x { border-radius: 18px 18px 6px 18px; transform-origin: 100% 100%; }
+  .bubble.flip-y { border-radius: 6px 18px 18px 18px; transform-origin: 0 0; }
+  .bubble.flip-x.flip-y { border-radius: 18px 6px 18px 18px; transform-origin: 100% 0; }
+
+  header { display: flex; align-items: center; gap: 7px; height: 18px; }
+  .dot {
+    width: 9px; height: 9px; border-radius: 50%;
+    background: var(--pearl);
+    box-shadow: 0 0 0 2px rgba(159, 212, 255, 0.14);
+    transition: box-shadow 0.2s;
+  }
+  .bubble[data-mood="thinking"] .dot { box-shadow: 0 0 0 2px rgba(159, 212, 255, 0.5); }
+  .bubble[data-mood="happy"] .dot { box-shadow: 0 0 0 2px rgba(159, 240, 228, 0.5); }
+  .bubble[data-mood="oops"] .dot { background: var(--oops); box-shadow: 0 0 0 2px rgba(255, 154, 168, 0.3); }
+  .name { color: var(--accent); font-size: 11.5px; font-weight: 600; letter-spacing: 0.01em; }
+  .status { color: var(--muted); font-size: 11.5px; }
+  .status:not(:empty)::before { content: "·"; margin: 0 6px 0 1px; }
+  .esc { margin-inline-start: auto; display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 11px; }
+
+  .quote {
+    margin-top: 9px;
+    padding-inline-start: 9px;
+    border-inline-start: 2px solid var(--line);
+    color: var(--muted);
+    font-size: 12px;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+    white-space: pre-wrap; word-break: break-word;
+  }
+
+  .chips { display: flex; gap: 6px; margin-top: 11px; flex-wrap: wrap; }
+  .chip {
+    font: 500 12px/1 var(--font);
+    color: var(--text);
+    display: inline-flex; align-items: center; gap: 7px;
+    height: 28px; padding: 0 12px 0 6px;
+    border: 0; border-radius: 999px;
+    background: rgba(255, 255, 255, 0.045);
+    box-shadow: inset 0 0 0 1px var(--line);
+    cursor: pointer;
+    transition: background 0.12s, box-shadow 0.12s, color 0.12s;
+  }
+  .chip kbd { min-width: 18px; height: 18px; border-radius: 999px; }
+  .chip:hover { background: rgba(255, 255, 255, 0.08); }
+  .chip:focus-visible, .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .chip.on { background: var(--accent); color: var(--on-accent); font-weight: 600; box-shadow: none; }
+  .chip.on kbd { background: rgba(6, 25, 42, 0.14); color: var(--on-accent); box-shadow: none; }
+
+  .ask-row { position: relative; margin-top: 10px; }
+  .ask {
+    width: 100%; height: 34px;
+    font: 13px var(--font); color: var(--text);
+    background: rgba(5, 6, 8, 0.55);
+    border: 0; border-radius: 10px;
+    box-shadow: inset 0 0 0 1px var(--line);
+    padding: 0 38px 0 11px;
+    outline: none;
+    transition: box-shadow 0.15s;
+  }
+  .ask:focus { box-shadow: inset 0 0 0 1px #3a4757, 0 0 0 3px rgba(159, 212, 255, 0.08); }
+  .ask::placeholder { color: var(--muted); }
+  .ask-row kbd { position: absolute; inset-inline-end: 9px; top: 8px; }
+
+  .answer {
+    display: none;
+    margin-top: 11px;
+    max-height: 260px; overflow-y: auto;
+    white-space: pre-wrap; word-break: break-word;
+    font-size: 13.5px; line-height: 1.55;
+    user-select: text;
+    scrollbar-width: thin; scrollbar-color: var(--line) transparent;
+  }
+  .bubble[data-state="streaming"] .answer, .bubble[data-state="done"] .answer { display: block; }
+  .bubble[data-state="streaming"] .answer::after {
+    content: ""; display: inline-block; width: 7px; height: 14px; margin-inline-start: 2px;
+    vertical-align: -2px; border-radius: 2px; background: var(--accent); opacity: 0.7;
+  }
+  .bubble[data-state="streaming"] .quote, .bubble[data-state="done"] .quote { display: none; }
+  .answer del { color: var(--del); text-decoration-thickness: 1.5px; opacity: 0.75; }
+  .answer ins { color: #fff; text-decoration: none; background: var(--ins); border-radius: 3px; box-shadow: 0 0 0 1px rgba(159, 212, 255, 0.18); padding: 0 2px; }
+  .answer del + ins { margin-inline-start: 4px; }
+
+  .notice {
+    display: none; margin-top: 10px; gap: 10px; align-items: center; flex-wrap: wrap;
+    font-size: 12.5px; color: var(--text);
+  }
+  .notice.on { display: flex; }
+  .notice.oops::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--oops); flex: none; }
+  .notice.ok::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--happy); flex: none; }
+
+  .actions { display: none; gap: 6px; margin-top: 12px; }
+  .bubble[data-state="done"] .actions { display: flex; }
+  .btn {
+    font: 600 12px/1 var(--font);
+    display: inline-flex; align-items: center; gap: 7px;
+    height: 28px; padding: 0 12px;
+    border: 0; border-radius: 999px; cursor: pointer;
+    color: var(--text); background: rgba(255, 255, 255, 0.05);
+    box-shadow: inset 0 0 0 1px var(--line);
+    transition: background 0.12s, filter 0.12s;
+  }
+  .btn:hover { background: rgba(255, 255, 255, 0.09); }
+  .btn.primary { background: var(--accent); color: var(--on-accent); box-shadow: none; padding-inline-end: 6px; }
+  .btn.primary:hover { filter: brightness(1.06); }
+  .btn.primary kbd { background: rgba(6, 25, 42, 0.14); color: var(--on-accent); box-shadow: none; }
+  .btn[hidden], .chips[hidden], .quote[hidden] { display: none; }
+</style>
+</head>
+<body>
+<div class="bubble" id="bubble" data-state="idle" data-mode="text" data-mood="idle" role="dialog" data-i18n-title="bubble.label">
+  <header>
+    <span class="dot" aria-hidden="true"></span>
+    <span class="name" data-i18n="app.name">Teko</span>
+    <span class="status" id="status" aria-live="polite"></span>
+    <span class="esc"><kbd>Esc</kbd></span>
+  </header>
+  <div class="quote" id="quote" hidden></div>
+  <div class="chips" id="chips">
+    <button class="chip" data-key="f" data-kind="fix"><kbd>F</kbd><span data-i18n="action.fix"></span></button>
+    <button class="chip" data-key="r" data-kind="rewrite"><kbd>R</kbd><span data-i18n="action.rewrite"></span></button>
+    <button class="chip" data-key="t" data-kind="translate"><kbd>T</kbd><span data-i18n="action.translate"></span></button>
+    <button class="chip" data-key="e" data-kind="explain"><kbd>E</kbd><span data-i18n="action.explain"></span></button>
+  </div>
+  <div class="ask-row">
+    <input class="ask" id="ask" autocomplete="off" spellcheck="false" data-i18n-placeholder="ask.placeholder_text">
+    <kbd aria-hidden="true">↵</kbd>
+  </div>
+  <div class="notice" id="notice"><span id="notice-text"></span></div>
+  <div class="answer" id="answer" aria-live="polite"></div>
+  <div class="actions">
+    <button class="btn primary" id="replace"><span data-i18n="button.replace"></span><kbd>Tab</kbd></button>
+    <button class="btn" id="copy" data-i18n="button.copy"></button>
+  </div>
+</div>
+<script type="module" src="lib/bubble.js"></script>
+</body>
+</html>

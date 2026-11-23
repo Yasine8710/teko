@@ -45,6 +45,32 @@ pub fn beside(point: (i32, i32), size: i32, gap: i32, work: Rect) -> (i32, i32) 
     (x.clamp(work.left, max_x), y.clamp(work.top, max_y))
 }
 
+/// Where the bubble goes beside Pebble: right of it, bottom edges aligned, so the bubble's small
+/// corner points at Pebble. Flips left (`flip_x`) or below the top edge (`flip_y`) when it would
+/// leave the work area, then clamps into it. Returns (x, y, flip_x, flip_y).
+pub fn bubble_origin(pebble: Rect, w: i32, h: i32, gap: i32, work: Rect) -> (i32, i32, bool, bool) {
+    let flip_x = pebble.right + gap + w > work.right;
+    let x = if flip_x {
+        pebble.left - gap - w
+    } else {
+        pebble.right + gap
+    };
+    let flip_y = pebble.bottom - h < work.top;
+    let y = if flip_y {
+        pebble.top
+    } else {
+        pebble.bottom - h
+    };
+    let max_x = (work.right - w).max(work.left);
+    let max_y = (work.bottom - h).max(work.top);
+    (
+        x.clamp(work.left, max_x),
+        y.clamp(work.top, max_y),
+        flip_x,
+        flip_y,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -105,5 +131,40 @@ mod tests {
     fn beside_stays_inside_the_work_area() {
         let (x, y) = beside((-50, 2000), 72, 12, WORK);
         assert!(x >= 0 && y >= 0 && x + 72 <= 1920 && y + 72 <= 1040);
+    }
+
+    fn peb(x: i32, y: i32) -> Rect {
+        Rect {
+            left: x,
+            top: y,
+            right: x + 72,
+            bottom: y + 72,
+        }
+    }
+
+    #[test]
+    fn bubble_sits_right_of_pebble_bottom_aligned() {
+        assert_eq!(
+            bubble_origin(peb(500, 500), 400, 200, 0, WORK),
+            (572, 372, false, false)
+        );
+    }
+
+    #[test]
+    fn bubble_flips_left_at_the_right_edge_and_down_at_the_top() {
+        assert_eq!(
+            bubble_origin(peb(1800, 20), 400, 200, 0, WORK),
+            (1400, 20, true, true)
+        );
+    }
+
+    #[test]
+    fn bubble_is_clamped_into_the_work_area() {
+        // Taller than the space above and below: pinned to the work area.
+        let (x, y, _, _) = bubble_origin(peb(10, 1000), 400, 1200, 0, WORK);
+        assert_eq!((x, y), (82, 0));
+        // Wider than the screen on both sides of Pebble.
+        let (x, _, _, _) = bubble_origin(peb(900, 500), 2000, 100, 0, WORK);
+        assert_eq!(x, 0);
     }
 }

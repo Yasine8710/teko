@@ -1,0 +1,273 @@
+"""Bubble UI tests: src/ui/bubble.html with a stubbed window.__TAURI__, headless msedge.
+
+Run: python tests/ui/test_bubble.py   (screenshots go to results/ui/)
+"""
+import functools
+import http.server
+import json
+import pathlib
+import re
+import sys
+import threading
+
+from playwright.sync_api import sync_playwright
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+UI = ROOT / "src" / "ui"
+OUT = ROOT / "results" / "ui"
+
+STUB = """
+window.__calls = [];
+window.__handlers = {};
+window.__responses = %s;
+window.__TAURI__ = {
+  core: { invoke(cmd, args) {
+    __calls.push([cmd, args ?? null]);
+    const r = __responses[cmd];
+    if (r && r.reject !== undefined) return Promise.reject(r.reject);
+    return Promise.resolve(r ?? null);
+  } },
+  event: {
+    listen(name, cb) { (__handlers[name] ||= []).push(cb); return Promise.resolve(() => {}); },
+    emit(name, payload) { (__handlers[name] || []).forEach((cb) => cb({ payload })); return Promise.resolve(); },
+  },
+};
+window.__emit = (n, p) => window.__TAURI__.event.emit(n, p);
+"""
+
+# Stands in for whatever app is under the bubble, so screenshots show the real contrast.
+BACKDROP = "html{height:100%;background:radial-gradient(120% 90% at 20% 10%,#2c3644,#161b22 70%)!important}"
+
+SELECTION = "Our meeting is moved to thursday becuase the client cant come on monday."
+FIXED = "Our meeting is moved to Thursday because the client can't come on Monday."
+
+
+def serve():
+    class Quiet(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+    handler = functools.partial(Quiet, directory=str(UI))
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+def diff_segs(old, new):
+    """Same shape as teko_core::diff::word_diff for this one-word-per-change sample."""
+    a, b = old.split(" "), new.split(" ")
+    segs = []
+    for i, (x, y) in enumerate(zip(a, b)):
+        sep = " " if i < len(a) - 1 else ""
+        if x == y:
+            segs.append({"kind": "same", "text": x + sep})
+        else:
+            segs += [{"kind": "del", "text": x}, {"kind": "ins", "text": y}, {"kind": "same", "text": sep}]
+    return [s for s in segs if s["text"]]
+
+
+OPEN = []  # every Bubble of the current test, checked for page errors
+
+
+class Bubble:
+    def __init__(self, browser, base, state, **responses):
+        OPEN.append(self)
+        self.page = browser.new_page(viewport={"width": 420, "height": 460}, device_scale_factor=2)
+        self.errors = []
+        self.page.on("pageerror", lambda e: self.errors.append(str(e)))
+        res = {"bubble_state": state, "bubble_resize": {"flip_x": False, "flip_y": False}}
+        res.update(responses)
+        self.page.add_init_script(STUB % json.dumps(res))
+        self.page.goto(f"{base}/bubble.html")
+        self.page.add_style_tag(content=BACKDROP)
+        self.page.wait_for_selector(".bubble.shown")
+
+    def calls(self, cmd):
+        return [a for c, a in self.page.evaluate("__calls") if c == cmd]
+
+    def emit(self, name, payload):
+        self.page.evaluate("([n, p]) => __emit(n, p)", [name, payload])
+
+    def last_run_id(self):
+        return self.calls("run_action")[-1]["id"]
+
+    def shot(self, name):
+        self.page.wait_for_timeout(350)  # entrance spring settles
+        self.page.screenshot(path=str(OUT / name))
+
+    def text(self, sel):
+        return self.page.inner_text(sel)
+
+    def visible(self, sel):
+        return self.page.is_visible(sel)
+
+
+def text_state(**kw):
+    return {"lang": "en", "mode": "text", "selection": SELECTION, "notice": None, **kw}
+
+
+def ask_state(**kw):
+    return {"lang": "en", "mode": "ask", "selection": "", "notice": None, **kw}
+
+
+def no_raw_keys(b):
+    body = b.page.inner_text("#bubble")
+    raw = re.findall(r"\b[a-z]+\.[a-z_]+\b", body)
+    assert not raw, f"untranslated keys: {raw}"
+
+
+def test_text_mode_open(browser, base):
+    b = Bubble(browser, base, text_state())
+    assert [b.visible(f'.chip[data-key="{k}"]') for k in "frte"] == [True] * 4
+    assert b.text(".chips").replace("\n", " ").split() == ["F", "Fix", "R", "Rewrite", "T", "Translate", "E", "Explain"]
+    assert SELECTION in b.text("#quote")
+    assert b.page.evaluate("document.activeElement.id") == "ask"
+    assert not b.visible(".actions") and not b.visible("#answer")
+    sizes = b.calls("bubble_resize")
+    assert sizes and sizes[-1]["w"] > 368 and sizes[-1]["h"] > 100, sizes
+    assert "Continue" not in b.text("#bubble")
+    no_raw_keys(b)
+    b.shot("01-text-open.png")
+
+
+def test_fix_streams_then_diff_then_tab_replaces(browser, base):
+    b = Bubble(browser, base, text_state())
+    b.page.keyboard.press("f")
+    run = b.calls("run_action")[-1]
+    assert run["action"] == {"kind": "fix"}, run
+    assert b.page.input_value("#ask") == "", "F must not type into Ask"
+    rid = run["id"]
+    for piece in ["Our meeting is moved ", "to Thursday because ", "the client"]:
+        b.emit("ai://delta", {"id": rid, "text": piece})
+    assert b.text("#answer") == "Our meeting is moved to Thursday because the client"
+    assert b.page.get_attribute("#bubble", "data-mood") == "thinking"
+    assert "Thinking" in b.text("#status")
+    assert not b.visible(".actions"), "no buttons while streaming"
+    b.shot("02-fix-streaming.png")
+    b.emit("ai://done", {"id": rid, "text": FIXED, "diff": diff_segs(SELECTION, FIXED)})
+    assert b.page.locator("#answer del").all_inner_texts() == ["thursday", "becuase", "cant", "monday."]
+    assert b.page.locator("#answer ins").all_inner_texts() == ["Thursday", "because", "can't", "Monday."]
+    assert b.visible("#replace") and b.visible("#copy")
+    assert b.text("#status") == "Fixed"
+    assert b.page.get_attribute("#bubble", "data-mood") == "happy"
+    no_raw_keys(b)
+    b.shot("03-fix-diff.png")
+    b.page.keyboard.press("Tab")
+    assert len(b.calls("bubble_replace")) == 1
+    b.page.click("#copy")
+    assert b.calls("copy_text")[-1] == {"text": FIXED}
+    assert b.text("#copy") == "Copied"
+
+
+def test_paste_failure_says_copied(browser, base):
+    b = Bubble(browser, base, text_state(), bubble_replace={"reject": "copied"})
+    b.page.keyboard.press("r")
+    rid = b.last_run_id()
+    assert b.calls("run_action")[-1]["action"] == {"kind": "rewrite"}
+    b.emit("ai://done", {"id": rid, "text": FIXED, "diff": diff_segs(SELECTION, FIXED)})
+    b.page.keyboard.press("Tab")
+    b.page.wait_for_selector(".notice.on")
+    assert b.text("#notice-text") == "Copied. Paste it with Ctrl+V"
+    assert b.visible("#bubble"), "bubble stays"
+    b.shot("04-paste-failed.png")
+
+
+def test_ask_mode_types_letters_and_sends(browser, base):
+    b = Bubble(browser, base, ask_state())
+    assert not b.visible("#chips") and not b.visible("#quote")
+    for k in ["S", "D", "C"]:
+        assert f"{k}\n" not in b.text("#bubble"), "S/D/C hidden until they exist"
+    b.page.keyboard.type("find my notes")
+    assert b.page.input_value("#ask") == "find my notes"
+    assert b.calls("run_action") == []
+    b.page.keyboard.press("Enter")
+    run = b.calls("run_action")[-1]
+    assert run["action"] == {"kind": "ask", "question": "find my notes"}
+    b.emit("ai://delta", {"id": run["id"], "text": "Try Find (D) once it ships. For now, open File Explorer and search \"notes\"."})
+    b.emit("ai://done", {"id": run["id"], "text": "Try Find (D) once it ships. For now, open File Explorer and search \"notes\".", "diff": None})
+    assert not b.visible("#replace"), "Ask answers are not pasted over anything"
+    assert b.visible("#copy")
+    b.shot("05-ask-answer.png")
+
+
+def test_typing_first_makes_frte_letters(browser, base):
+    b = Bubble(browser, base, text_state())
+    b.page.keyboard.type("xf")
+    assert b.page.input_value("#ask") == "xf"
+    assert b.calls("run_action") == []
+    b.page.fill("#ask", "")
+    b.page.keyboard.press("e")
+    assert b.calls("run_action")[-1]["action"] == {"kind": "explain"}
+
+
+def test_no_key_offers_add_key(browser, base):
+    b = Bubble(browser, base, text_state(), run_action={"reject": "no_key"})
+    b.page.keyboard.press("t")
+    b.page.wait_for_selector(".notice.on button")
+    assert b.text("#notice-text") == "Teko needs your AI key to answer."
+    assert b.page.get_attribute("#bubble", "data-mood") == "oops"
+    b.shot("06-no-key.png")
+    b.page.click(".notice button")
+    assert len(b.calls("open_settings")) == 1
+
+
+def test_elevated_notice_on_open(browser, base):
+    b = Bubble(browser, base, ask_state(notice="elevated"))
+    assert b.text("#notice-text") == "Teko can't read apps running as administrator."
+    b.shot("07-elevated.png")
+
+
+def test_ai_error_and_stale_events(browser, base):
+    b = Bubble(browser, base, text_state())
+    b.page.keyboard.press("f")
+    old = b.last_run_id()
+    b.page.keyboard.press("Escape")
+    assert len(b.calls("bubble_close")) == 1
+    b.emit("ai://delta", {"id": old, "text": "late"})
+    assert b.text("#answer") == "", "events after close are ignored"
+    b.emit("bubble://open", text_state())
+    b.page.keyboard.press("r")
+    rid = b.last_run_id()
+    assert rid != old
+    b.emit("ai://delta", {"id": old, "text": "stale"})
+    b.emit("ai://error", {"id": rid, "message": "Can't reach the AI. Check your internet connection."})
+    assert b.text("#notice-text") == "Can't reach the AI. Check your internet connection."
+    assert b.page.get_attribute("#bubble", "data-mood") == "oops"
+    assert "stale" not in b.text("#bubble")
+    b.shot("08-offline.png")
+
+
+def test_flip_classes_follow_placement(browser, base):
+    b = Bubble(browser, base, text_state(), bubble_resize={"flip_x": True, "flip_y": False})
+    b.page.wait_for_function("document.getElementById('bubble').classList.contains('flip-x')")
+    assert "flip-y" not in b.page.get_attribute("#bubble", "class")
+
+
+def main():
+    OUT.mkdir(parents=True, exist_ok=True)
+    srv = serve()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+    tests = [v for k, v in globals().items() if k.startswith("test_")]
+    failed = 0
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel="msedge", headless=True)
+        for fn in tests:
+            OPEN.clear()
+            try:
+                fn(browser, base)
+                errs = [e for b in OPEN for e in b.errors]
+                assert not errs, f"page errors: {errs}"
+                print(f"ok   {fn.__name__}")
+            except Exception as e:  # noqa: BLE001 - report every test, then fail the run
+                failed += 1
+                print(f"FAIL {fn.__name__}: {e!r}")
+            for b in OPEN:
+                b.page.close()
+        browser.close()
+    srv.shutdown()
+    print(f"{len(tests) - failed} passed, {failed} failed")
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()

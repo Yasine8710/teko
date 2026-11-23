@@ -4,5 +4,6 @@ try {
   cargo fmt --all -- --check;              if ($LASTEXITCODE) { throw 'fmt' }
   cargo clippy --workspace --all-targets -- -D warnings; if ($LASTEXITCODE) { throw 'clippy' }
   cargo test --workspace;                  if ($LASTEXITCODE) { throw 'test' }
+  python (Join-Path $PSScriptRoot '..\tests\ui\test_bubble.py'); if ($LASTEXITCODE) { throw 'ui' }
   Write-Host 'CHECK OK'
 } finally { Pop-Location }

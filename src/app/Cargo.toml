@@ -13,3 +13,4 @@ tauri-plugin-global-shortcut = "2"
 tauri-plugin-notification = "2"
 teko-core = { path = "../crates/teko-core" }
 teko-pebble = { path = "../crates/teko-pebble" }
+teko-win = { path = "../crates/teko-win" }

@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod commands;
 mod pebble;
 mod shortcut;
 
@@ -47,6 +48,11 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|_app, _args, _cwd| {
             // A second launch just exits; the running Teko keeps its tray and Pebble.
         }))
+        .invoke_handler(tauri::generate_handler![
+            commands::set_key,
+            commands::has_key,
+            commands::delete_key
+        ])
         .setup(|app| {
             if std::env::var_os("APPDATA").is_none_or(|v| v.is_empty()) {
                 log(&format!(

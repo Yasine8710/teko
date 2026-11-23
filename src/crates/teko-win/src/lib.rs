@@ -5,6 +5,7 @@ pub mod capture;
 pub mod clipboard;
 pub mod foreground;
 pub mod input;
+pub mod keys;
 pub mod paste;
 
 pub use capture::{capture_selection, CaptureError, Captured, Method};

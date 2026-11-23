@@ -4429,6 +4429,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "teko-core",
  "teko-pebble",
+ "teko-win",
 ]
 
 [[package]]

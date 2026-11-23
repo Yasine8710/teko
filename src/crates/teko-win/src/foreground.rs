@@ -1,0 +1,80 @@
+//! Foreground window tracking and restore.
+use std::{
+    thread,
+    time::{Duration, Instant},
+};
+use windows::core::PWSTR;
+use windows::Win32::Foundation::{CloseHandle, HWND};
+use windows::Win32::System::Threading::{
+    AttachThreadInput, GetCurrentThreadId, OpenProcess, QueryFullProcessImageNameW,
+    PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, IsIconic, IsWindow,
+    SetForegroundWindow, ShowWindow, SW_RESTORE,
+};
+
+pub(crate) fn hwnd(h: isize) -> HWND {
+    HWND(h as *mut _)
+}
+
+/// The current foreground window (0 when none).
+pub fn get() -> isize {
+    unsafe { GetForegroundWindow() }.0 as isize
+}
+
+/// Brings `h` back to the foreground and waits until Windows confirms it.
+/// Returns false when the window is gone or Windows refused (focus-stealing rules).
+pub fn restore(h: isize, timeout: Duration) -> bool {
+    let w = hwnd(h);
+    if h == 0 || !unsafe { IsWindow(Some(w)) }.as_bool() {
+        return false;
+    }
+    if get() == h {
+        return true;
+    }
+    unsafe {
+        if IsIconic(w).as_bool() {
+            let _ = ShowWindow(w, SW_RESTORE);
+        }
+        if !SetForegroundWindow(w).as_bool() {
+            // Joining the current foreground thread's input queue lets SetForegroundWindow pass
+            // the foreground lock. No Alt-key trick (Orbit lesson 2).
+            let me = GetCurrentThreadId();
+            let fg = GetWindowThreadProcessId(GetForegroundWindow(), None);
+            let attached = fg != 0 && fg != me && AttachThreadInput(me, fg, true).as_bool();
+            let _ = BringWindowToTop(w);
+            let _ = SetForegroundWindow(w);
+            if attached {
+                let _ = AttachThreadInput(me, fg, false);
+            }
+        }
+    }
+    let end = Instant::now() + timeout;
+    while get() != h {
+        if Instant::now() >= end {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    true
+}
+
+/// Executable file name of the process owning `h`, e.g. "notepad.exe".
+pub fn process_name(h: isize) -> Option<String> {
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(hwnd(h), Some(&mut pid)) };
+    if pid == 0 {
+        return None;
+    }
+    let proc = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
+    let mut buf = [0u16; 1024];
+    let mut len = buf.len() as u32;
+    let ok = unsafe {
+        QueryFullProcessImageNameW(proc, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len)
+    };
+    let _ = unsafe { CloseHandle(proc) };
+    ok.ok()?;
+    let path = String::from_utf16_lossy(&buf[..len as usize]);
+    path.rsplit('\\').next().map(str::to_owned)
+}

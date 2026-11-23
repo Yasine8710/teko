@@ -42,7 +42,8 @@ pub fn load(path: &Path) -> Settings {
     let Ok(text) = std::fs::read_to_string(path) else {
         return Settings::default();
     };
-    match serde_json::from_str(&text) {
+    // Notepad may save with a UTF-8 BOM; serde_json rejects it.
+    match serde_json::from_str(text.trim_start_matches('\u{feff}')) {
         Ok(s) => s,
         Err(_) => {
             let _ = std::fs::write(path.with_extension("json.bak"), &text);
@@ -107,6 +108,14 @@ mod tests {
         let s = load(&p);
         assert_eq!(s.dock, Corner::TopRight);
         assert!(s.show_pebble);
+    }
+
+    #[test]
+    fn bom_prefixed_file_still_loads() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("settings.json");
+        fs::write(&p, "\u{feff}{\"dock\":\"top_left\"}").unwrap();
+        assert_eq!(load(&p).dock, Corner::TopLeft);
     }
 
     #[test]

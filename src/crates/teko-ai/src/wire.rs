@@ -1,0 +1,304 @@
+//! Per-provider request bodies and stream event parsing.
+
+use reqwest::{Client, RequestBuilder};
+use serde_json::{json, Value};
+
+use crate::{AiError, ChatRequest, Part, Provider, ProviderConfig, Role};
+
+fn base(cfg: &ProviderConfig) -> String {
+    cfg.base_url
+        .as_deref()
+        .unwrap_or(cfg.provider.default_base_url())
+        .trim_end_matches('/')
+        .to_string()
+}
+
+fn key(cfg: &ProviderConfig) -> Result<&str, AiError> {
+    match cfg.api_key.as_deref().map(str::trim) {
+        Some(k) if !k.is_empty() => Ok(k),
+        _ => Err(AiError::BadKey),
+    }
+}
+
+fn no_audio(who: &str) -> AiError {
+    AiError::Other(format!(
+        "{who} can't listen to audio. Use Gemini for voice."
+    ))
+}
+
+pub(crate) fn stream_request(
+    client: &Client,
+    cfg: &ProviderConfig,
+    req: &ChatRequest,
+) -> Result<RequestBuilder, AiError> {
+    let b = base(cfg);
+    let (rb, body) = match cfg.provider {
+        Provider::Gemini => (
+            client
+                .post(format!(
+                    "{b}/v1beta/models/{}:streamGenerateContent?alt=sse",
+                    cfg.model
+                ))
+                .header("x-goog-api-key", key(cfg)?),
+            gemini_body(req),
+        ),
+        Provider::Anthropic => (
+            anthropic_headers(client.post(format!("{b}/v1/messages")), key(cfg)?),
+            anthropic_body(cfg, req)?,
+        ),
+        Provider::OpenAI => (
+            client
+                .post(format!("{b}/v1/chat/completions"))
+                .bearer_auth(key(cfg)?),
+            openai_body(cfg, req)?,
+        ),
+        Provider::Ollama => (client.post(format!("{b}/api/chat")), ollama_body(cfg, req)?),
+    };
+    Ok(rb
+        .header("content-type", "application/json")
+        .body(body.to_string()))
+}
+
+pub(crate) fn validate_request(
+    client: &Client,
+    cfg: &ProviderConfig,
+) -> Result<RequestBuilder, AiError> {
+    let b = base(cfg);
+    Ok(match cfg.provider {
+        Provider::Gemini => client
+            .get(format!("{b}/v1beta/models/{}", cfg.model))
+            .header("x-goog-api-key", key(cfg)?),
+        Provider::Anthropic => {
+            anthropic_headers(client.get(format!("{b}/v1/models?limit=1")), key(cfg)?)
+        }
+        Provider::OpenAI => client.get(format!("{b}/v1/models")).bearer_auth(key(cfg)?),
+        Provider::Ollama => client.get(format!("{b}/api/tags")),
+    })
+}
+
+fn anthropic_headers(rb: RequestBuilder, key: &str) -> RequestBuilder {
+    rb.header("x-api-key", key)
+        .header("anthropic-version", "2023-06-01")
+}
+
+fn gemini_body(req: &ChatRequest) -> Value {
+    let contents: Vec<Value> = req
+        .messages
+        .iter()
+        .map(|m| {
+            let parts: Vec<Value> = m
+                .content
+                .iter()
+                .map(|p| match p {
+                    Part::Text(t) => json!({ "text": t }),
+                    Part::Image { mime, data_b64 } | Part::Audio { mime, data_b64 } => {
+                        json!({ "inline_data": { "mime_type": mime, "data": data_b64 } })
+                    }
+                })
+                .collect();
+            let role = if m.role == Role::User {
+                "user"
+            } else {
+                "model"
+            };
+            json!({ "role": role, "parts": parts })
+        })
+        .collect();
+    let mut body = json!({ "contents": contents });
+    if let Some(s) = &req.system {
+        body["system_instruction"] = json!({ "parts": [{ "text": s }] });
+    }
+    body
+}
+
+fn role_name(r: Role) -> &'static str {
+    match r {
+        Role::User => "user",
+        Role::Assistant => "assistant",
+    }
+}
+
+fn anthropic_body(cfg: &ProviderConfig, req: &ChatRequest) -> Result<Value, AiError> {
+    let mut messages = Vec::new();
+    for m in &req.messages {
+        let mut content = Vec::new();
+        for p in &m.content {
+            content.push(match p {
+                Part::Text(t) => json!({ "type": "text", "text": t }),
+                Part::Image { mime, data_b64 } => json!({
+                    "type": "image",
+                    "source": { "type": "base64", "media_type": mime, "data": data_b64 }
+                }),
+                Part::Audio { .. } => return Err(no_audio("Claude")),
+            });
+        }
+        messages.push(json!({ "role": role_name(m.role), "content": content }));
+    }
+    // shortcut: fixed 4096 output tokens, enough for chat answers; make it a setting if users hit it.
+    let mut body =
+        json!({ "model": cfg.model, "max_tokens": 4096, "stream": true, "messages": messages });
+    if let Some(s) = &req.system {
+        body["system"] = json!(s);
+    }
+    Ok(body)
+}
+
+fn openai_body(cfg: &ProviderConfig, req: &ChatRequest) -> Result<Value, AiError> {
+    let mut messages = Vec::new();
+    if let Some(s) = &req.system {
+        messages.push(json!({ "role": "system", "content": s }));
+    }
+    for m in &req.messages {
+        let mut content = Vec::new();
+        for p in &m.content {
+            content.push(match p {
+                Part::Text(t) => json!({ "type": "text", "text": t }),
+                Part::Image { mime, data_b64 } => json!({
+                    "type": "image_url",
+                    "image_url": { "url": format!("data:{mime};base64,{data_b64}") }
+                }),
+                Part::Audio { .. } => return Err(no_audio("This OpenAI model")),
+            });
+        }
+        messages.push(json!({ "role": role_name(m.role), "content": content }));
+    }
+    Ok(json!({ "model": cfg.model, "stream": true, "messages": messages }))
+}
+
+fn ollama_body(cfg: &ProviderConfig, req: &ChatRequest) -> Result<Value, AiError> {
+    let mut messages = Vec::new();
+    if let Some(s) = &req.system {
+        messages.push(json!({ "role": "system", "content": s }));
+    }
+    for m in &req.messages {
+        let mut text = String::new();
+        let mut images = Vec::new();
+        for p in &m.content {
+            match p {
+                Part::Text(t) => text.push_str(t),
+                Part::Image { data_b64, .. } => images.push(data_b64.as_str()),
+                Part::Audio { .. } => return Err(no_audio("Ollama")),
+            }
+        }
+        let mut msg = json!({ "role": role_name(m.role), "content": text });
+        if !images.is_empty() {
+            msg["images"] = json!(images);
+        }
+        messages.push(msg);
+    }
+    Ok(json!({ "model": cfg.model, "stream": true, "messages": messages }))
+}
+
+/// Handles one SSE or NDJSON line. Returns true when the provider signalled the end.
+pub(crate) fn handle_line(
+    provider: Provider,
+    line: &str,
+    out: &mut String,
+    on_delta: &mut impl FnMut(&str),
+) -> Result<bool, AiError> {
+    let line = line.trim();
+    // shortcut: one JSON object per `data:` line (what all 4 providers send); multi-line SSE data is not joined.
+    let payload = match provider {
+        Provider::Ollama => line,
+        _ => match line.strip_prefix("data:") {
+            Some(p) => p.trim_start(),
+            None => return Ok(false),
+        },
+    };
+    if payload.is_empty() {
+        return Ok(false);
+    }
+    if payload == "[DONE]" {
+        return Ok(true);
+    }
+    let Ok(v) = serde_json::from_str::<Value>(payload) else {
+        return Ok(false);
+    };
+    if !v["error"].is_null() {
+        return Err(classify(None, payload));
+    }
+    let (text, done) = parse_event(provider, &v);
+    if !text.is_empty() {
+        on_delta(&text);
+        out.push_str(&text);
+    }
+    Ok(done)
+}
+
+fn parse_event(provider: Provider, v: &Value) -> (String, bool) {
+    match provider {
+        Provider::Gemini => {
+            let text = v["candidates"][0]["content"]["parts"]
+                .as_array()
+                .map(|parts| {
+                    parts
+                        .iter()
+                        .filter(|p| p["thought"] != json!(true))
+                        .filter_map(|p| p["text"].as_str())
+                        .collect()
+                })
+                .unwrap_or_default();
+            (text, false)
+        }
+        Provider::Anthropic => match v["type"].as_str() {
+            Some("content_block_delta") if v["delta"]["type"] == "text_delta" => {
+                (v["delta"]["text"].as_str().unwrap_or("").to_string(), false)
+            }
+            Some("message_stop") => (String::new(), true),
+            _ => (String::new(), false),
+        },
+        Provider::OpenAI => (
+            v["choices"][0]["delta"]["content"]
+                .as_str()
+                .unwrap_or("")
+                .to_string(),
+            false,
+        ),
+        Provider::Ollama => (
+            v["message"]["content"].as_str().unwrap_or("").to_string(),
+            v["done"] == json!(true),
+        ),
+    }
+}
+
+/// Maps an HTTP status (if any) and error body to an `AiError`.
+pub(crate) fn classify(status: Option<u16>, body: &str) -> AiError {
+    let b = body.to_ascii_lowercase();
+    let has = |keys: &[&str]| keys.iter().any(|k| b.contains(k));
+    let bad_key = has(&[
+        "api_key_invalid",
+        "api key not valid",
+        "invalid_api_key",
+        "incorrect api key",
+        "invalid x-api-key",
+        "authentication_error",
+        "unauthenticated",
+    ]);
+    let quota = has(&[
+        "resource_exhausted",
+        "rate_limit",
+        "insufficient_quota",
+        "overloaded_error",
+    ]);
+    match status {
+        Some(401 | 403) => AiError::BadKey,
+        Some(429 | 529) => AiError::Quota,
+        _ if bad_key => AiError::BadKey,
+        _ if quota => AiError::Quota,
+        Some(s) => AiError::Other(format!(
+            "the AI service answered with error {s} ({})",
+            detail(body)
+        )),
+        None => AiError::Other(detail(body)),
+    }
+}
+
+fn detail(body: &str) -> String {
+    let v: Value = serde_json::from_str(body).unwrap_or(Value::Null);
+    let msg = v["error"]["message"]
+        .as_str()
+        .or(v["error"].as_str())
+        .unwrap_or(body)
+        .trim();
+    msg.chars().take(200).collect()
+}

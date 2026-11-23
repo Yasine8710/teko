@@ -1,0 +1,15 @@
+[package]
+name = "teko-ai"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+# rustls with ring: aws-lc-rs needs cmake/nasm, ring does not.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio = { version = "1", features = ["time", "macros"] }
+tokio-util = "0.7"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt", "net", "io-util", "macros", "time"] }

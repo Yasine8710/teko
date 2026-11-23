@@ -1,0 +1,471 @@
+//! Tests against a local mock HTTP server. No real network.
+
+use super::*;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
+use tokio::sync::oneshot;
+
+/// One-shot HTTP/1.1 server: captures the request, then writes `chunks` with small gaps.
+/// `hang` keeps the socket open afterwards (for cancel and idle-timeout tests).
+async fn mock(
+    status: &'static str,
+    chunks: Vec<&'static str>,
+    hang: bool,
+) -> (String, oneshot::Receiver<String>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = format!("http://{}", listener.local_addr().unwrap());
+    let (tx, rx) = oneshot::channel();
+    tokio::spawn(async move {
+        let (mut sock, _) = listener.accept().await.unwrap();
+        let mut buf = Vec::new();
+        let mut tmp = [0u8; 4096];
+        let head_end = loop {
+            let n = sock.read(&mut tmp).await.unwrap();
+            buf.extend_from_slice(&tmp[..n]);
+            if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                break i + 4;
+            }
+        };
+        let head = String::from_utf8_lossy(&buf[..head_end]).to_ascii_lowercase();
+        let len: usize = head
+            .lines()
+            .find_map(|l| l.strip_prefix("content-length:"))
+            .map(|v| v.trim().parse().unwrap())
+            .unwrap_or(0);
+        while buf.len() < head_end + len {
+            let n = sock.read(&mut tmp).await.unwrap();
+            buf.extend_from_slice(&tmp[..n]);
+        }
+        let _ = tx.send(String::from_utf8_lossy(&buf).into_owned());
+        let head = format!(
+            "HTTP/1.1 {status}\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n"
+        );
+        sock.write_all(head.as_bytes()).await.unwrap();
+        for c in chunks {
+            sock.write_all(c.as_bytes()).await.unwrap();
+            sock.flush().await.unwrap();
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        if hang {
+            std::future::pending::<()>().await;
+        }
+    });
+    (addr, rx)
+}
+
+fn cfg(provider: Provider, base: &str) -> ProviderConfig {
+    ProviderConfig {
+        base_url: Some(base.to_string()),
+        ..ProviderConfig::new(provider, Some("k".into()))
+    }
+}
+
+fn hello() -> ChatRequest {
+    ChatRequest {
+        system: Some("Be brief.".into()),
+        messages: vec![Message {
+            role: Role::User,
+            content: vec![
+                Part::Text("hi".into()),
+                Part::Image {
+                    mime: "image/png".into(),
+                    data_b64: "AAAA".into(),
+                },
+            ],
+        }],
+    }
+}
+
+async fn run(
+    cfg: &ProviderConfig,
+    req: &ChatRequest,
+    idle: Duration,
+) -> (Result<String, AiError>, Vec<String>) {
+    let client = build_client().unwrap();
+    let mut deltas = Vec::new();
+    let r = stream_with(
+        &client,
+        cfg,
+        req,
+        &CancellationToken::new(),
+        |d| deltas.push(d.to_string()),
+        idle,
+    )
+    .await;
+    (r, deltas)
+}
+
+#[tokio::test]
+async fn gemini_streams_sse_split_across_chunks() {
+    let (base, req_rx) = mock(
+        "200 OK",
+        vec![
+            "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Hel\"}],\"role\":\"model\"}}]}\r\n\r\ndata: {\"candid",
+            "ates\":[{\"content\":{\"parts\":[{\"text\":\"think\",\"thought\":true},{\"text\":\"lo \u{e9}\"}]}}]}\r\n\r\n",
+        ],
+        false,
+    )
+    .await;
+    let (r, deltas) = run(&cfg(Provider::Gemini, &base), &hello(), IDLE_TIMEOUT).await;
+    assert_eq!(r.unwrap(), "Hello \u{e9}");
+    assert_eq!(deltas, ["Hel", "lo \u{e9}"]);
+    let req = req_rx.await.unwrap();
+    assert!(req.starts_with(
+        "POST /v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse HTTP/1.1"
+    ));
+    assert!(req.contains("x-goog-api-key: k"));
+    assert!(req.contains("\"system_instruction\":{\"parts\":[{\"text\":\"Be brief.\"}]}"));
+    assert!(req.contains("\"inline_data\":{\"data\":\"AAAA\",\"mime_type\":\"image/png\"}"));
+}
+
+#[tokio::test]
+async fn anthropic_streams_text_deltas_only() {
+    let (base, req_rx) = mock(
+        "200 OK",
+        vec![
+            "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"m\"}}\n\n",
+            "event: ping\ndata: {\"type\":\"ping\"}\n\n",
+            "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"hmm\"}}\n\n",
+            "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hi\"}}\n\n",
+            "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\" there\"}}\n\n",
+            "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
+        ],
+        true, // message_stop must end the stream even if the socket stays open
+    )
+    .await;
+    let (r, deltas) = run(&cfg(Provider::Anthropic, &base), &hello(), IDLE_TIMEOUT).await;
+    assert_eq!(r.unwrap(), "Hi there");
+    assert_eq!(deltas, ["Hi", " there"]);
+    let req = req_rx.await.unwrap();
+    assert!(req.starts_with("POST /v1/messages HTTP/1.1"));
+    assert!(req.contains("x-api-key: k"));
+    assert!(req.contains("anthropic-version: 2023-06-01"));
+    assert!(req.contains("\"model\":\"claude-haiku-5-5\""));
+    assert!(req.contains("\"system\":\"Be brief.\""));
+    assert!(req.contains(
+        "\"source\":{\"data\":\"AAAA\",\"media_type\":\"image/png\",\"type\":\"base64\"}"
+    ));
+}
+
+#[tokio::test]
+async fn openai_streams_until_done_marker() {
+    let (base, req_rx) = mock(
+        "200 OK",
+        vec![
+            "data: {\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"}}]}\n\n",
+            "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Bon\"}}]}\n\n",
+            "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"jour\"},\"finish_reason\":null}]}\n\n",
+            "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n",
+        ],
+        true,
+    )
+    .await;
+    let (r, deltas) = run(&cfg(Provider::OpenAI, &base), &hello(), IDLE_TIMEOUT).await;
+    assert_eq!(r.unwrap(), "Bonjour");
+    assert_eq!(deltas, ["Bon", "jour"]);
+    let req = req_rx.await.unwrap();
+    assert!(req.starts_with("POST /v1/chat/completions HTTP/1.1"));
+    assert!(req.contains("authorization: Bearer k"));
+    assert!(req.contains("\"model\":\"gpt-6-luna\""));
+    assert!(req.contains("\"url\":\"data:image/png;base64,AAAA\""));
+    assert!(req.contains("{\"content\":\"Be brief.\",\"role\":\"system\"}"));
+}
+
+#[tokio::test]
+async fn ollama_streams_ndjson_without_key() {
+    let (base, req_rx) = mock(
+        "200 OK",
+        vec![
+            "{\"model\":\"llama3.2\",\"message\":{\"role\":\"assistant\",\"content\":\"Ho\"},\"done\":false}\n",
+            "{\"model\":\"llama3.2\",\"message\":{\"role\":\"assistant\",\"content\":\"la\"},\"done\":false}\n{\"model\":\"llama3.2\",\"message\":{\"role\":\"assistant\",\"content\":\"\"},\"done\":true}\n",
+        ],
+        true,
+    )
+    .await;
+    let c = ProviderConfig {
+        api_key: None,
+        ..cfg(Provider::Ollama, &base)
+    };
+    let (r, deltas) = run(&c, &hello(), IDLE_TIMEOUT).await;
+    assert_eq!(r.unwrap(), "Hola");
+    assert_eq!(deltas, ["Ho", "la"]);
+    let req = req_rx.await.unwrap();
+    assert!(req.starts_with("POST /api/chat HTTP/1.1"));
+    assert!(req.contains("\"images\":[\"AAAA\"]"));
+    assert!(!req.to_ascii_lowercase().contains("authorization"));
+}
+
+#[tokio::test]
+async fn ollama_error_line_is_reported() {
+    let (base, _rx) = mock("200 OK", vec!["{\"error\":\"model 'x' not found\"}"], false).await;
+    let c = cfg(Provider::Ollama, &base);
+    let (r, _) = run(&c, &hello(), IDLE_TIMEOUT).await;
+    assert_eq!(r, Err(AiError::Other("model 'x' not found".into())));
+}
+
+#[tokio::test]
+async fn http_401_is_bad_key() {
+    let (base, _rx) = mock(
+        "401 Unauthorized",
+        vec!["{\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"invalid x-api-key\"}}"],
+        false,
+    )
+    .await;
+    let (r, _) = run(&cfg(Provider::Anthropic, &base), &hello(), IDLE_TIMEOUT).await;
+    assert_eq!(r, Err(AiError::BadKey));
+}
+
+#[tokio::test]
+async fn gemini_400_invalid_key_is_bad_key() {
+    let (base, _rx) = mock(
+        "400 Bad Request",
+        vec!["{\"error\":{\"code\":400,\"message\":\"API key not valid. Please pass a valid API key.\",\"status\":\"INVALID_ARGUMENT\",\"details\":[{\"reason\":\"API_KEY_INVALID\"}]}}"],
+        false,
+    )
+    .await;
+    let (r, _) = run(&cfg(Provider::Gemini, &base), &hello(), IDLE_TIMEOUT).await;
+    assert_eq!(r, Err(AiError::BadKey));
+}
+
+#[tokio::test]
+async fn http_429_is_quota() {
+    let (base, _rx) = mock(
+        "429 Too Many Requests",
+        vec!["{\"error\":{\"message\":\"Rate limit reached\",\"type\":\"requests\",\"code\":\"rate_limit_exceeded\"}}"],
+        false,
+    )
+    .await;
+    let (r, _) = run(&cfg(Provider::OpenAI, &base), &hello(), IDLE_TIMEOUT).await;
+    assert_eq!(r, Err(AiError::Quota));
+}
+
+#[tokio::test]
+async fn http_500_is_other_with_detail() {
+    let (base, _rx) = mock(
+        "500 Internal Server Error",
+        vec!["{\"error\":{\"message\":\"boom\"}}"],
+        false,
+    )
+    .await;
+    let (r, _) = run(&cfg(Provider::Gemini, &base), &hello(), IDLE_TIMEOUT).await;
+    assert_eq!(
+        r,
+        Err(AiError::Other(
+            "the AI service answered with error 500 (boom)".into()
+        ))
+    );
+}
+
+#[tokio::test]
+async fn mid_stream_overload_event_is_quota() {
+    let (base, _rx) = mock(
+        "200 OK",
+        vec![
+            "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hi\"}}\n\n",
+            "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}\n\n",
+        ],
+        true,
+    )
+    .await;
+    let (r, deltas) = run(&cfg(Provider::Anthropic, &base), &hello(), IDLE_TIMEOUT).await;
+    assert_eq!(r, Err(AiError::Quota));
+    assert_eq!(deltas, ["Hi"]);
+}
+
+#[tokio::test]
+async fn connection_refused_is_offline() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    drop(listener);
+    let (r, _) = run(&cfg(Provider::Gemini, &base), &hello(), IDLE_TIMEOUT).await;
+    assert_eq!(r, Err(AiError::Offline));
+}
+
+#[tokio::test]
+async fn idle_timeout_between_chunks_is_offline() {
+    let (base, _rx) = mock(
+        "200 OK",
+        vec!["data: {\"choices\":[{\"delta\":{\"content\":\"a\"}}]}\n\n"],
+        true,
+    )
+    .await;
+    let started = std::time::Instant::now();
+    let (r, deltas) = run(
+        &cfg(Provider::OpenAI, &base),
+        &hello(),
+        Duration::from_millis(300),
+    )
+    .await;
+    assert_eq!(r, Err(AiError::Offline));
+    assert_eq!(deltas, ["a"]);
+    assert!(started.elapsed() < Duration::from_secs(5));
+}
+
+#[tokio::test]
+async fn cancel_mid_stream_stops_at_once() {
+    let (base, _rx) = mock(
+        "200 OK",
+        vec!["data: {\"choices\":[{\"delta\":{\"content\":\"a\"}}]}\n\n"],
+        true,
+    )
+    .await;
+    let client = build_client().unwrap();
+    let cancel = CancellationToken::new();
+    let mut deltas = Vec::new();
+    let r = stream_with(
+        &client,
+        &cfg(Provider::OpenAI, &base),
+        &hello(),
+        &cancel,
+        |d| {
+            deltas.push(d.to_string());
+            cancel.cancel();
+        },
+        IDLE_TIMEOUT,
+    )
+    .await;
+    assert_eq!(r, Err(AiError::Cancelled));
+    assert_eq!(deltas, ["a"]);
+}
+
+#[tokio::test]
+async fn already_cancelled_sends_nothing() {
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+    let c = cfg(Provider::Gemini, "http://127.0.0.1:1");
+    let r = stream(&c, &hello(), &cancel, |_| {}).await;
+    assert_eq!(r, Err(AiError::Cancelled));
+}
+
+#[tokio::test]
+async fn missing_key_is_bad_key_without_network() {
+    for p in [Provider::Gemini, Provider::Anthropic, Provider::OpenAI] {
+        let c = ProviderConfig {
+            api_key: Some("  ".into()),
+            ..cfg(p, "http://127.0.0.1:1")
+        };
+        let (r, _) = run(&c, &hello(), IDLE_TIMEOUT).await;
+        assert_eq!(r, Err(AiError::BadKey), "{p:?}");
+    }
+}
+
+#[tokio::test]
+async fn audio_is_rejected_by_providers_that_cannot_take_it() {
+    let req = ChatRequest {
+        system: None,
+        messages: vec![Message {
+            role: Role::User,
+            content: vec![Part::Audio {
+                mime: "audio/wav".into(),
+                data_b64: "AAAA".into(),
+            }],
+        }],
+    };
+    for p in [Provider::Anthropic, Provider::OpenAI, Provider::Ollama] {
+        let (r, _) = run(&cfg(p, "http://127.0.0.1:1"), &req, IDLE_TIMEOUT).await;
+        assert!(
+            matches!(&r, Err(AiError::Other(m)) if m.contains("can't listen to audio")),
+            "{p:?}: {r:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn validate_key_ok_and_bad() {
+    let client = build_client().unwrap();
+    let (base, req_rx) = mock(
+        "200 OK",
+        vec!["{\"name\":\"models/gemini-3.8-flash\"}"],
+        false,
+    )
+    .await;
+    assert_eq!(
+        validate_with(&client, &cfg(Provider::Gemini, &base), IDLE_TIMEOUT).await,
+        Ok(())
+    );
+    let req = req_rx.await.unwrap();
+    assert!(req.starts_with("GET /v1beta/models/gemini-3.8-flash HTTP/1.1"));
+    assert!(req.contains("x-goog-api-key: k"));
+
+    let (base, req_rx) = mock("401 Unauthorized", vec!["{}"], false).await;
+    let r = validate_with(&client, &cfg(Provider::OpenAI, &base), IDLE_TIMEOUT).await;
+    assert_eq!(r, Err(AiError::BadKey));
+    assert!(req_rx.await.unwrap().starts_with("GET /v1/models HTTP/1.1"));
+}
+
+#[tokio::test]
+async fn quota_retries_exactly_once() {
+    let calls = AtomicUsize::new(0);
+    let r = retry_on_quota(Duration::from_millis(1), || async {
+        if calls.fetch_add(1, Ordering::SeqCst) == 0 {
+            Err(AiError::Quota)
+        } else {
+            Ok("done")
+        }
+    })
+    .await;
+    assert_eq!(r, Ok("done"));
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+
+    let calls = AtomicUsize::new(0);
+    let r: Result<(), _> = retry_on_quota(Duration::from_millis(1), || async {
+        calls.fetch_add(1, Ordering::SeqCst);
+        Err(AiError::Quota)
+    })
+    .await;
+    assert_eq!(r, Err(AiError::Quota));
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn other_errors_are_not_retried() {
+    let calls = AtomicUsize::new(0);
+    let r: Result<(), _> = retry_on_quota(Duration::from_secs(60), || async {
+        calls.fetch_add(1, Ordering::SeqCst);
+        Err(AiError::BadKey)
+    })
+    .await;
+    assert_eq!(r, Err(AiError::BadKey));
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn user_messages_cover_five_languages() {
+    let errors = [
+        AiError::BadKey,
+        AiError::Quota,
+        AiError::Offline,
+        AiError::Cancelled,
+        AiError::Other("x".into()),
+    ];
+    for e in &errors {
+        let en = e.user_message("en");
+        for lang in ["fr", "ar", "es", "de"] {
+            let m = e.user_message(lang);
+            assert!(!m.is_empty() && m != en, "{e:?} {lang}");
+        }
+        assert_eq!(e.user_message("xx"), en);
+    }
+    assert_eq!(
+        AiError::BadKey.user_message("en"),
+        "Your AI key isn't working."
+    );
+    assert_eq!(
+        AiError::BadKey.user_message("fr-FR"),
+        AiError::BadKey.user_message("fr")
+    );
+    assert!(AiError::Other("Ollama can't listen".into())
+        .user_message("de")
+        .ends_with(": Ollama can't listen"));
+}
+
+#[test]
+fn default_models() {
+    let c = ProviderConfig::new(Provider::Gemini, None);
+    assert_eq!(c.model, "gemini-3.8-flash");
+    assert_eq!(c.base_url, None);
+    assert_eq!(Provider::Anthropic.default_model(), "claude-haiku-5-5");
+    assert_eq!(Provider::OpenAI.default_model(), "gpt-6-luna");
+    assert_eq!(Provider::Ollama.default_model(), "llama3.2");
+}

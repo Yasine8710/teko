@@ -4464,6 +4464,7 @@ dependencies = [
 name = "teko-win"
 version = "0.1.0"
 dependencies = [
+ "png 0.18.1",
  "windows 0.61.3",
 ]
 

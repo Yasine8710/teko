@@ -1,7 +1,15 @@
 //! Pebble's window: Pebble-sized, layered, topmost, never takes focus, hidden from Alt+Tab.
-//! Repainted only when `paint` is called, so it uses 0% CPU when idle (Orbit lessons 4 and 5).
+//! Repainted only on a mood/size/look change or a gesture, so it uses 0% CPU when idle (Orbit
+//! lessons 4 and 5). Timers: 16 ms frames only while flying (stopped on arrival), plus one
+//! one-shot gesture timer re-armed every 20-40 s.
 
+use crate::mood::{look_toward, mood_svg, Mood};
+use crate::spring;
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::ffi::c_void;
+use std::rc::Rc;
+use std::time::Instant;
 use windows::core::{w, Error, Result};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
@@ -10,6 +18,85 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 pub struct PebbleWindow {
     hwnd: HWND,
+    // Shared with the wndproc through GWLP_USERDATA; unlinked in Drop before the box is freed.
+    inner: Box<RefCell<Inner>>,
+}
+
+const FLIGHT_TIMER: usize = 1;
+const GESTURE_TIMER: usize = 2;
+const BLINK_END_TIMER: usize = 3;
+const FRAME_MS: u32 = 16;
+const BLINK_MS: u32 = 140;
+
+#[derive(Default)]
+struct Inner {
+    size: u32,
+    mood: Mood,
+    look: (i8, i8),
+    blink: bool,
+    /// Plain frames (no look, no blink) per (mood, size); cleared when the size changes.
+    cache: HashMap<(Mood, u32), Rc<[u8]>>,
+    pos: (f32, f32),
+    vel: (f32, f32),
+    target: Option<(f32, f32)>,
+    last: Option<Instant>,
+    dock: (i32, i32),
+    at_dock: bool,
+    gestures: bool,
+}
+
+impl Inner {
+    fn px(&self) -> (i32, i32) {
+        (self.pos.0.round() as i32, self.pos.1.round() as i32)
+    }
+
+    fn frame(&mut self) -> Result<Rc<[u8]>> {
+        let plain = self.look == (0, 0) && !self.blink;
+        if plain {
+            if let Some(f) = self.cache.get(&(self.mood, self.size)) {
+                return Ok(f.clone());
+            }
+        }
+        let svg = mood_svg(self.mood, self.look, self.blink);
+        let img: Rc<[u8]> = crate::render::render_bgra(svg.as_bytes(), self.size)
+            .map_err(|e| Error::new(E_FAIL, e))?
+            .into();
+        if plain {
+            self.cache.insert((self.mood, self.size), img.clone());
+        }
+        Ok(img)
+    }
+
+    /// One flight frame: the new pixel position and whether Pebble has arrived.
+    fn advance(&mut self, now: Instant) -> Option<((i32, i32), bool)> {
+        let t = self.target?;
+        let dt = self
+            .last
+            .map_or(1.0 / 60.0, |l| (now - l).as_secs_f32())
+            .clamp(0.0, 0.05);
+        self.last = Some(now);
+        let (x, vx) = spring::step(self.pos.0, self.vel.0, t.0, dt);
+        let (y, vy) = spring::step(self.pos.1, self.vel.1, t.1, dt);
+        (self.pos, self.vel) = ((x, y), (vx, vy));
+        let done = spring::settled(x, vx, t.0) && spring::settled(y, vy, t.1);
+        if done {
+            (self.pos, self.vel, self.target, self.last) = (t, (0.0, 0.0), None, None);
+            self.at_dock = self.px() == self.dock;
+        }
+        Some((self.px(), done))
+    }
+}
+
+/// 20-40 s between idle gestures.
+fn gesture_delay_ms(r: u64) -> u32 {
+    20_000 + (r % 20_001) as u32
+}
+
+fn random() -> u64 {
+    use std::hash::{BuildHasher, Hasher};
+    std::collections::hash_map::RandomState::new()
+        .build_hasher()
+        .finish()
 }
 
 thread_local! {
@@ -22,7 +109,108 @@ pub fn on_display_change(f: fn()) {
     ON_DISPLAY_CHANGE.with(|c| c.set(Some(f)));
 }
 
+unsafe fn inner_of<'a>(h: HWND) -> Option<&'a RefCell<Inner>> {
+    (GetWindowLongPtrW(h, GWLP_USERDATA) as *const RefCell<Inner>).as_ref()
+}
+
+/// Moves and re-asserts topmost without activating or resizing; the layered bitmap stays.
+fn move_window(h: HWND, (x, y): (i32, i32)) {
+    unsafe {
+        let _ = SetWindowPos(
+            h,
+            Some(HWND_TOPMOST),
+            x,
+            y,
+            0,
+            0,
+            SWP_NOACTIVATE | SWP_NOSIZE,
+        );
+    }
+}
+
+/// Repaints the current frame. The borrow ends before UpdateLayeredWindow, which can re-enter
+/// the wndproc (and the owner's display hook) synchronously.
+fn redraw(h: HWND, cell: &RefCell<Inner>) -> Result<()> {
+    let (img, size, (x, y)) = {
+        let Ok(mut i) = cell.try_borrow_mut() else {
+            return Err(Error::from(ERROR_BUSY.to_hresult()));
+        };
+        if i.size == 0 {
+            return Ok(());
+        }
+        (i.frame()?, i.size, i.px())
+    };
+    paint_raw(h, &img, size, x, y)
+}
+
+fn arm_gesture(h: HWND) {
+    unsafe { SetTimer(Some(h), GESTURE_TIMER, gesture_delay_ms(random()), None) };
+}
+
+fn kill(h: HWND, id: usize) {
+    unsafe {
+        let _ = KillTimer(Some(h), id);
+    }
+}
+
+fn on_timer(h: HWND, cell: &RefCell<Inner>, id: usize) {
+    match id {
+        FLIGHT_TIMER => {
+            let step = cell
+                .try_borrow_mut()
+                .ok()
+                .and_then(|mut i| i.advance(Instant::now()));
+            match step {
+                Some((p, done)) => {
+                    move_window(h, p);
+                    if done {
+                        kill(h, FLIGHT_TIMER);
+                    }
+                }
+                None => kill(h, FLIGHT_TIMER),
+            }
+        }
+        GESTURE_TIMER => {
+            kill(h, GESTURE_TIMER); // one-shot
+            let visible = unsafe { IsWindowVisible(h).as_bool() };
+            let blink = cell.try_borrow_mut().is_ok_and(|mut i| {
+                i.blink = i.gestures && visible && i.mood == Mood::Idle && i.target.is_none();
+                i.blink
+            });
+            if blink && redraw(h, cell).is_ok() {
+                unsafe { SetTimer(Some(h), BLINK_END_TIMER, BLINK_MS, None) };
+                return;
+            }
+            let gestures = cell.try_borrow_mut().is_ok_and(|mut i| {
+                i.blink = false;
+                i.gestures
+            });
+            if gestures {
+                arm_gesture(h);
+            }
+        }
+        BLINK_END_TIMER => {
+            kill(h, BLINK_END_TIMER);
+            let gestures = cell.try_borrow_mut().is_ok_and(|mut i| {
+                i.blink = false;
+                i.gestures
+            });
+            let _ = redraw(h, cell);
+            if gestures {
+                arm_gesture(h);
+            }
+        }
+        _ => {}
+    }
+}
+
 unsafe extern "system" fn wndproc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    if m == WM_TIMER {
+        if let Some(cell) = inner_of(h) {
+            on_timer(h, cell, w.0);
+        }
+        return LRESULT(0);
+    }
     if m == WM_MOUSEACTIVATE {
         return LRESULT(MA_NOACTIVATE as isize); // clicking Pebble never steals focus
     }
@@ -46,7 +234,8 @@ fn class_registered(atom: u16, err: WIN32_ERROR) -> Result<()> {
 }
 
 impl PebbleWindow {
-    /// Must be called on a thread that pumps messages (Tauri's main thread).
+    /// Must be called on a thread that pumps messages (Tauri's main thread). Hidden, size 0
+    /// (nothing painted) until `set_size`.
     pub fn new() -> Result<Self> {
         unsafe {
             let inst = GetModuleHandleW(None)?;
@@ -74,7 +263,12 @@ impl PebbleWindow {
                 Some(inst.into()),
                 None,
             )?;
-            Ok(Self { hwnd })
+            let inner = Box::new(RefCell::new(Inner {
+                at_dock: true,
+                ..Default::default()
+            }));
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, &*inner as *const _ as isize);
+            Ok(Self { hwnd, inner })
         }
     }
 
@@ -82,62 +276,122 @@ impl PebbleWindow {
         self.hwnd
     }
 
-    /// Paints premultiplied BGRA `img` (`size`x`size`) at screen pixel (x, y). Does not show the window.
+    /// Pebble's size in physical pixels. Re-renders (dropping cached frames) when it changes.
+    pub fn set_size(&self, px: u32) -> Result<()> {
+        {
+            let mut i = self.inner.borrow_mut();
+            if i.size != px {
+                i.size = px;
+                i.cache.clear();
+            }
+        }
+        redraw(self.hwnd, &self.inner)
+    }
+
+    pub fn size(&self) -> u32 {
+        self.inner.borrow().size
+    }
+
+    pub fn set_mood(&self, mood: Mood) -> Result<()> {
+        self.inner.borrow_mut().mood = mood;
+        redraw(self.hwnd, &self.inner)
+    }
+
+    pub fn mood(&self) -> Mood {
+        self.inner.borrow().mood
+    }
+
+    /// Eyes look toward screen point `target`, measured from where Pebble is flying to (or
+    /// is). `None` looks straight ahead.
+    pub fn look_at(&self, target: Option<(i32, i32)>) -> Result<()> {
+        {
+            let mut i = self.inner.borrow_mut();
+            let at = i.target.unwrap_or(i.pos);
+            let s = i.size as f32;
+            // Eye centre in the master is (62, 46) of 100.
+            let eye = ((at.0 + s * 0.62) as i32, (at.1 + s * 0.46) as i32);
+            i.look = target.map_or((0, 0), |t| look_toward(eye, t));
+        }
+        redraw(self.hwnd, &self.inner)
+    }
+
+    /// Dock origin in screen pixels. Pebble jumps there now if it is resting at the dock.
+    pub fn set_dock(&self, x: i32, y: i32) -> Result<()> {
+        let rest = {
+            let mut i = self.inner.borrow_mut();
+            i.dock = (x, y);
+            let rest = i.at_dock && i.target.is_none();
+            if rest {
+                i.pos = (x as f32, y as f32);
+            }
+            rest
+        };
+        if rest {
+            redraw(self.hwnd, &self.inner)
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Jumps to (x, y) with no animation, cancelling any flight.
+    pub fn place(&self, x: i32, y: i32) -> Result<()> {
+        kill(self.hwnd, FLIGHT_TIMER);
+        {
+            let mut i = self.inner.borrow_mut();
+            (i.pos, i.vel, i.target, i.last) = ((x as f32, y as f32), (0.0, 0.0), None, None);
+            i.at_dock = (x, y) == i.dock;
+        }
+        redraw(self.hwnd, &self.inner)
+    }
+
+    /// Springs to screen pixel (x, y) in about 300 ms and re-asserts topmost. The first frame
+    /// moves before this returns; the 16 ms timer runs only until arrival. Re-targeting
+    /// mid-flight keeps the current velocity.
+    pub fn fly_to(&self, x: i32, y: i32) {
+        let step = {
+            let mut i = self.inner.borrow_mut();
+            i.target = Some((x as f32, y as f32));
+            i.at_dock = false;
+            i.advance(Instant::now())
+        };
+        if let Some((p, done)) = step {
+            move_window(self.hwnd, p);
+            if !done {
+                unsafe { SetTimer(Some(self.hwnd), FLIGHT_TIMER, FRAME_MS, None) };
+            }
+        }
+    }
+
+    /// Flies back to the dock set by `set_dock`.
+    pub fn dock(&self) {
+        let (x, y) = self.inner.borrow().dock;
+        self.fly_to(x, y);
+    }
+
+    pub fn is_flying(&self) -> bool {
+        self.inner.borrow().target.is_some()
+    }
+
+    /// Top-left in screen pixels (mid-flight: the current frame).
+    pub fn position(&self) -> (i32, i32) {
+        self.inner.borrow().px()
+    }
+
+    /// Idle blink every 20-40 s from a one-shot timer re-armed after each gesture. A gesture
+    /// is two repaints (close, reopen 140 ms later), never a loop.
+    pub fn set_idle_gestures(&self, on: bool) {
+        let was = std::mem::replace(&mut self.inner.borrow_mut().gestures, on);
+        if on && !was {
+            arm_gesture(self.hwnd);
+        } else if !on {
+            kill(self.hwnd, GESTURE_TIMER);
+        }
+    }
+
+    /// Paints premultiplied BGRA `img` (`size`x`size`) at screen pixel (x, y). Does not show
+    /// the window. Low level: normal frames come from `set_size`/`set_mood`.
     pub fn paint(&self, img: &[u8], size: u32, x: i32, y: i32) -> Result<()> {
-        if size == 0 || img.len() as u64 != size as u64 * size as u64 * 4 {
-            return Err(Error::from(E_INVALIDARG));
-        }
-        unsafe {
-            let screen = GetDC(None);
-            let mem = CreateCompatibleDC(Some(screen));
-            let mut bits: *mut c_void = std::ptr::null_mut();
-            let bmi = BITMAPINFO {
-                bmiHeader: BITMAPINFOHEADER {
-                    biSize: size_of::<BITMAPINFOHEADER>() as u32,
-                    biWidth: size as i32,
-                    biHeight: -(size as i32), // top-down
-                    biPlanes: 1,
-                    biBitCount: 32,
-                    biCompression: BI_RGB.0,
-                    ..Default::default()
-                },
-                ..Default::default()
-            };
-            let result = (|| {
-                let bmp = CreateDIBSection(Some(mem), &bmi, DIB_RGB_COLORS, &mut bits, None, 0)?;
-                std::ptr::copy_nonoverlapping(img.as_ptr(), bits as *mut u8, img.len());
-                let old = SelectObject(mem, bmp.into());
-                let pos = POINT { x, y };
-                let sz = SIZE {
-                    cx: size as i32,
-                    cy: size as i32,
-                };
-                let src = POINT::default();
-                let blend = BLENDFUNCTION {
-                    BlendOp: AC_SRC_OVER as u8,
-                    BlendFlags: 0,
-                    SourceConstantAlpha: 255,
-                    AlphaFormat: AC_SRC_ALPHA as u8,
-                };
-                let r = UpdateLayeredWindow(
-                    self.hwnd,
-                    Some(screen),
-                    Some(&pos),
-                    Some(&sz),
-                    Some(mem),
-                    Some(&src),
-                    COLORREF(0),
-                    Some(&blend),
-                    ULW_ALPHA,
-                );
-                SelectObject(mem, old);
-                let _ = DeleteObject(bmp.into());
-                r
-            })();
-            let _ = DeleteDC(mem);
-            ReleaseDC(None, screen);
-            result
-        }
+        paint_raw(self.hwnd, img, size, x, y)
     }
 
     /// Shows without activating and re-asserts topmost.
@@ -171,11 +425,78 @@ impl PebbleWindow {
     }
 }
 
+fn paint_raw(h: HWND, img: &[u8], size: u32, x: i32, y: i32) -> Result<()> {
+    if size == 0 || img.len() as u64 != size as u64 * size as u64 * 4 {
+        return Err(Error::from(E_INVALIDARG));
+    }
+    unsafe {
+        let screen = GetDC(None);
+        let mem = CreateCompatibleDC(Some(screen));
+        let mut bits: *mut c_void = std::ptr::null_mut();
+        let bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: size as i32,
+                biHeight: -(size as i32), // top-down
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let result = (|| {
+            let bmp = CreateDIBSection(Some(mem), &bmi, DIB_RGB_COLORS, &mut bits, None, 0)?;
+            std::ptr::copy_nonoverlapping(img.as_ptr(), bits as *mut u8, img.len());
+            let old = SelectObject(mem, bmp.into());
+            let pos = POINT { x, y };
+            let sz = SIZE {
+                cx: size as i32,
+                cy: size as i32,
+            };
+            let src = POINT::default();
+            let blend = BLENDFUNCTION {
+                BlendOp: AC_SRC_OVER as u8,
+                BlendFlags: 0,
+                SourceConstantAlpha: 255,
+                AlphaFormat: AC_SRC_ALPHA as u8,
+            };
+            let r = UpdateLayeredWindow(
+                h,
+                Some(screen),
+                Some(&pos),
+                Some(&sz),
+                Some(mem),
+                Some(&src),
+                COLORREF(0),
+                Some(&blend),
+                ULW_ALPHA,
+            );
+            SelectObject(mem, old);
+            let _ = DeleteObject(bmp.into());
+            r
+        })();
+        let _ = DeleteDC(mem);
+        ReleaseDC(None, screen);
+        result
+    }
+}
+
 impl Drop for PebbleWindow {
     fn drop(&mut self) {
         unsafe {
+            SetWindowLongPtrW(self.hwnd, GWLP_USERDATA, 0);
             let _ = DestroyWindow(self.hwnd);
         }
+    }
+}
+
+fn to_rect(r: RECT) -> teko_core::dock::Rect {
+    teko_core::dock::Rect {
+        left: r.left,
+        top: r.top,
+        right: r.right,
+        bottom: r.bottom,
     }
 }
 
@@ -190,12 +511,31 @@ pub fn primary_work_area() -> teko_core::dock::Rect {
             SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
         );
     }
-    teko_core::dock::Rect {
-        left: r.left,
-        top: r.top,
-        right: r.right,
-        bottom: r.bottom,
+    to_rect(r)
+}
+
+/// Work area of the monitor nearest screen point (x, y), in physical pixels.
+pub fn work_area_at(x: i32, y: i32) -> teko_core::dock::Rect {
+    let mut mi = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    unsafe {
+        let m = MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST);
+        if !GetMonitorInfoW(m, &mut mi).as_bool() {
+            return primary_work_area();
+        }
     }
+    to_rect(mi.rcWork)
+}
+
+/// Mouse cursor in screen pixels.
+pub fn cursor_pos() -> (i32, i32) {
+    let mut p = POINT::default();
+    unsafe {
+        let _ = GetCursorPos(&mut p);
+    }
+    (p.x, p.y)
 }
 
 /// DPI scale of Pebble's monitor (1.0 = 96 DPI). Tauri marks the process per-monitor DPI aware.
@@ -207,6 +547,28 @@ pub fn dpi_scale(w: &PebbleWindow) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
+
+    fn rect(w: &PebbleWindow) -> (i32, i32, i32, i32) {
+        let mut r = RECT::default();
+        unsafe { GetWindowRect(w.hwnd(), &mut r).unwrap() };
+        (r.left, r.top, r.right - r.left, r.bottom - r.top)
+    }
+
+    /// Pumps this thread's messages (only our own hidden windows live here) until `done`.
+    fn pump_until(limit: Duration, mut done: impl FnMut() -> bool) -> Duration {
+        let t0 = Instant::now();
+        let mut msg = MSG::default();
+        while !done() && t0.elapsed() < limit {
+            unsafe {
+                while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                    DispatchMessageW(&msg);
+                }
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        t0.elapsed()
+    }
 
     #[test]
     fn window_is_topmost_noactivate_toolwindow_layered() {
@@ -227,12 +589,7 @@ mod tests {
         let w = PebbleWindow::new().unwrap();
         let img = crate::render::render_bgra(crate::PEBBLE_SVG, 64).unwrap();
         w.paint(&img, 64, 100, 120).unwrap();
-        let mut r = windows::Win32::Foundation::RECT::default();
-        unsafe { GetWindowRect(w.hwnd(), &mut r).unwrap() };
-        assert_eq!(
-            (r.left, r.top, r.right - r.left, r.bottom - r.top),
-            (100, 120, 64, 64)
-        );
+        assert_eq!(rect(&w), (100, 120, 64, 64));
     }
 
     #[test]
@@ -261,13 +618,10 @@ mod tests {
         false
     }
 
-    #[test]
-    fn raise_puts_pebble_above_a_later_topmost_window_without_activating() {
-        let pebble = PebbleWindow::new().unwrap();
-        let rival = PebbleWindow::new().unwrap(); // a topmost window created after Pebble
+    fn make_topmost(w: &PebbleWindow) {
         unsafe {
             let _ = SetWindowPos(
-                rival.hwnd(),
+                w.hwnd(),
                 Some(HWND_TOPMOST),
                 0,
                 0,
@@ -276,6 +630,13 @@ mod tests {
                 SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE,
             );
         }
+    }
+
+    #[test]
+    fn raise_puts_pebble_above_a_later_topmost_window_without_activating() {
+        let pebble = PebbleWindow::new().unwrap();
+        let rival = PebbleWindow::new().unwrap(); // a topmost window that went on top later
+        make_topmost(&rival);
         assert!(is_above(rival.hwnd(), pebble.hwnd()));
         let fg = unsafe { GetForegroundWindow() };
         pebble.raise();
@@ -290,8 +651,129 @@ mod tests {
     }
 
     #[test]
+    fn fly_to_raises_above_a_later_topmost_window() {
+        let pebble = PebbleWindow::new().unwrap();
+        let rival = PebbleWindow::new().unwrap();
+        make_topmost(&rival);
+        pebble.fly_to(300, 300);
+        assert!(is_above(pebble.hwnd(), rival.hwnd()));
+    }
+
+    #[test]
     fn paint_rejects_wrong_buffer_length() {
         let w = PebbleWindow::new().unwrap();
         assert!(w.paint(&[0u8; 10], 64, 0, 0).is_err());
+    }
+
+    #[test]
+    fn size_zero_paints_nothing_and_set_size_paints() {
+        let w = PebbleWindow::new().unwrap();
+        w.set_mood(Mood::Happy).unwrap();
+        assert_eq!(rect(&w).2, 1, "still the 1x1 creation size");
+        w.set_dock(40, 50).unwrap();
+        w.set_size(72).unwrap();
+        assert_eq!(rect(&w), (40, 50, 72, 72));
+    }
+
+    #[test]
+    fn frames_are_cached_per_mood_and_size_only() {
+        let w = PebbleWindow::new().unwrap();
+        w.set_size(48).unwrap();
+        w.set_mood(Mood::Thinking).unwrap();
+        w.set_mood(Mood::Thinking).unwrap();
+        w.look_at(Some((5000, 5000))).unwrap(); // looked frames are not cached
+        w.set_mood(Mood::Idle).unwrap();
+        let keys = |w: &PebbleWindow| {
+            let mut k: Vec<_> = w.inner.borrow().cache.keys().copied().collect();
+            k.sort_by_key(|(m, _)| m.name());
+            k
+        };
+        w.look_at(None).unwrap();
+        assert_eq!(keys(&w), vec![(Mood::Idle, 48), (Mood::Thinking, 48)]);
+        w.set_size(64).unwrap();
+        assert_eq!(
+            keys(&w),
+            vec![(Mood::Idle, 64)],
+            "size change drops old frames"
+        );
+    }
+
+    #[test]
+    fn summon_starts_moving_within_150_ms() {
+        let w = PebbleWindow::new().unwrap();
+        w.set_dock(0, 0).unwrap();
+        w.set_size(72).unwrap();
+        let before = rect(&w);
+        let t0 = Instant::now();
+        w.set_mood(Mood::Thinking).unwrap(); // cold render included
+        w.look_at(Some((900, 700))).unwrap();
+        w.fly_to(800, 600);
+        let moved = rect(&w) != before;
+        let ms = t0.elapsed().as_secs_f64() * 1000.0;
+        assert!(moved, "first frame must move before fly_to returns");
+        assert!(ms < 150.0, "summon took {ms:.1} ms to start moving");
+    }
+
+    #[test]
+    fn flight_arrives_in_about_300_ms_and_its_timer_stops() {
+        let w = PebbleWindow::new().unwrap();
+        w.set_dock(0, 0).unwrap();
+        w.set_size(72).unwrap();
+        w.fly_to(800, 400);
+        let took = pump_until(Duration::from_secs(2), || !w.is_flying());
+        assert!(!w.is_flying());
+        assert_eq!(rect(&w), (800, 400, 72, 72));
+        let ms = took.as_millis();
+        assert!((200..=500).contains(&ms), "flight took {ms} ms");
+        let still_armed = unsafe { KillTimer(Some(w.hwnd()), FLIGHT_TIMER) }.is_ok();
+        assert!(!still_armed, "flight timer must stop itself on arrival");
+    }
+
+    #[test]
+    fn dock_flies_back_and_marks_docked() {
+        let w = PebbleWindow::new().unwrap();
+        w.set_dock(10, 20).unwrap();
+        w.set_size(32).unwrap();
+        w.place(500, 500).unwrap();
+        w.dock();
+        pump_until(Duration::from_secs(2), || !w.is_flying());
+        assert_eq!(w.position(), (10, 20));
+        w.set_dock(30, 40).unwrap(); // resting at the dock: follows it
+        assert_eq!(rect(&w).0, 30);
+        w.place(600, 600).unwrap();
+        w.set_dock(50, 60).unwrap(); // away from the dock: stays put
+        assert_eq!(w.position(), (600, 600));
+    }
+
+    #[test]
+    fn idle_gesture_is_a_one_shot_timer() {
+        let w = PebbleWindow::new().unwrap();
+        let armed = |w: &PebbleWindow| unsafe { KillTimer(Some(w.hwnd()), GESTURE_TIMER) }.is_ok();
+        assert!(!armed(&w), "no timers by default");
+        w.set_idle_gestures(true);
+        assert!(armed(&w));
+        w.set_idle_gestures(false);
+        w.set_idle_gestures(true);
+        w.set_idle_gestures(false);
+        assert!(!armed(&w), "turning gestures off kills the timer");
+        for r in [0, 1, u64::MAX, 123_456_789] {
+            assert!((20_000..=40_000).contains(&gesture_delay_ms(r)));
+        }
+    }
+
+    #[test]
+    fn blink_is_two_repaints_then_rearms() {
+        let w = PebbleWindow::new().unwrap();
+        w.set_size(32).unwrap();
+        w.inner.borrow_mut().gestures = true;
+        // Hidden test window: the gesture is skipped but still re-arms (no loop, no repaint).
+        on_timer(w.hwnd(), &w.inner, GESTURE_TIMER);
+        assert!(!w.inner.borrow().blink);
+        assert!(unsafe { KillTimer(Some(w.hwnd()), GESTURE_TIMER) }.is_ok());
+        // Blink end clears the blink frame and re-arms.
+        w.inner.borrow_mut().blink = true;
+        on_timer(w.hwnd(), &w.inner, BLINK_END_TIMER);
+        assert!(!w.inner.borrow().blink);
+        assert!(unsafe { KillTimer(Some(w.hwnd()), GESTURE_TIMER) }.is_ok());
     }
 }

@@ -1,0 +1,212 @@
+//! Moods: the master SVG with its `eyes` group swapped, plus small extras (waves, dots, z's).
+//! The files in data/brand/moods/ are generated from this and checked by a test.
+
+use crate::PEBBLE_SVG;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Mood {
+    #[default]
+    Idle,
+    Listening,
+    Thinking,
+    Happy,
+    Oops,
+    Sleeping,
+}
+
+impl Mood {
+    pub const ALL: [Mood; 6] = [
+        Mood::Idle,
+        Mood::Listening,
+        Mood::Thinking,
+        Mood::Happy,
+        Mood::Oops,
+        Mood::Sleeping,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Mood::Idle => "idle",
+            Mood::Listening => "listening",
+            Mood::Thinking => "thinking",
+            Mood::Happy => "happy",
+            Mood::Oops => "oops",
+            Mood::Sleeping => "sleeping",
+        }
+    }
+}
+
+/// Max eye offset in SVG units (the viewBox is 100).
+pub const LOOK_MAX: i8 = 3;
+
+// Eye centres in the master: (50, 46) and (74, 46).
+const ARC: &str = r##"stroke="#0b1b2c" stroke-width="3.2" fill="none" stroke-linecap="round""##;
+
+fn eyes(mood: Mood, blink: bool) -> Vec<String> {
+    if blink {
+        return [45, 69]
+            .map(|x| format!(r#"<path d="M{x} 46 h10" {ARC}/>"#))
+            .to_vec();
+    }
+    match mood {
+        Mood::Idle => [47, 71]
+            .map(|x| format!(r#"<rect x="{x}" y="40" width="6" height="12" rx="3"/>"#))
+            .to_vec(),
+        Mood::Listening => vec![
+            r#"<ellipse cx="50" cy="46" rx="5" ry="8"/>"#.into(),
+            r#"<ellipse cx="74" cy="46" rx="5" ry="8"/>"#.into(),
+            r##"<circle cx="51.5" cy="43" r="1.8" fill="#fff"/>"##.into(),
+            r##"<circle cx="75.5" cy="43" r="1.8" fill="#fff"/>"##.into(),
+        ],
+        Mood::Thinking => [45, 69]
+            .map(|x| format!(r#"<path d="M{x} 46 q5 -6 10 0" {ARC}/>"#))
+            .to_vec(),
+        Mood::Happy => vec![
+            format!(r#"<path d="M45 47 q5 -7 10 0" {ARC}/>"#),
+            format!(r#"<path d="M69 47 q5 -7 10 0" {ARC}/>"#),
+            format!(r#"<path d="M57 57 q5 5 10 0" {ARC}/>"#),
+        ],
+        Mood::Oops => vec![
+            r#"<circle cx="50" cy="46" r="4.5"/>"#.into(),
+            r#"<circle cx="74" cy="46" r="4.5"/>"#.into(),
+            r##"<circle cx="62" cy="59" r="2.4" fill="none" stroke="#0b1b2c" stroke-width="2"/>"##
+                .into(),
+        ],
+        Mood::Sleeping => [45, 69]
+            .map(|x| format!(r#"<path d="M{x} 46 q5 4 10 0" {ARC}/>"#))
+            .to_vec(),
+    }
+}
+
+/// Kept inside the 100x100 box (the mockup lets them overflow; our window clips).
+fn extra(mood: Mood) -> Option<&'static str> {
+    match mood {
+        Mood::Listening => Some(
+            r##"<g id="extra" stroke="#9fd4ff" stroke-width="2.5" fill="none" stroke-linecap="round" opacity=".9"><path d="M88 6 q6 7 0 14"/><path d="M94 2 q8 11 0 22" opacity=".55"/></g>"##,
+        ),
+        Mood::Thinking => Some(
+            r##"<g id="extra" fill="#cfe0ff"><circle cx="82" cy="12" r="2.2"/><circle cx="89" cy="7" r="3" opacity=".75"/><circle cx="95.5" cy="4" r="3.5" opacity=".5"/></g>"##,
+        ),
+        Mood::Happy => Some(
+            r##"<g id="extra" fill="#ff9ecf" opacity=".45"><ellipse cx="43" cy="56" rx="4" ry="2.5"/><ellipse cx="81" cy="56" rx="4" ry="2.5"/></g>"##,
+        ),
+        Mood::Oops => {
+            Some(r##"<g id="extra" fill="#9fd4ff"><path d="M88 20 q4 6 0 8 q-4 -2 0 -8Z"/></g>"##)
+        }
+        Mood::Sleeping => Some(
+            r##"<g id="extra" stroke="#cfe0ff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M82 6 h6 l-6 7 h6"/><path d="M92 14 h4 l-4 5 h4" opacity=".7"/></g>"##,
+        ),
+        Mood::Idle => None,
+    }
+}
+
+/// The master SVG with `mood` eyes, shifted by `look` (clamped to LOOK_MAX), optionally blinking.
+pub fn mood_svg(mood: Mood, look: (i8, i8), blink: bool) -> String {
+    let master = std::str::from_utf8(PEBBLE_SVG).unwrap_or_default();
+    let (Some(start), Some(end)) = (
+        master.find(r#"  <g id="eyes""#),
+        master
+            .find(r#"<g id="eyes""#)
+            .and_then(|i| master[i..].find("</g>").map(|j| i + j + "</g>\n".len())),
+    ) else {
+        return master.to_owned();
+    };
+    let (dx, dy) = (
+        look.0.clamp(-LOOK_MAX, LOOK_MAX),
+        look.1.clamp(-LOOK_MAX, LOOK_MAX),
+    );
+    let transform = if (dx, dy) == (0, 0) {
+        String::new()
+    } else {
+        format!(r#" transform="translate({dx} {dy})""#)
+    };
+    let mut g = format!("  <g id=\"eyes\" fill=\"#0b1b2c\"{transform}>\n");
+    for e in eyes(mood, blink) {
+        g += &format!("    {e}\n");
+    }
+    g += "  </g>\n";
+    if let Some(x) = extra(mood) {
+        g += &format!("  {x}\n");
+    }
+    format!("{}{}{}", &master[..start], g, &master[end..])
+}
+
+/// Eye offset that looks from Pebble's eyes at `eye` (screen px) toward `target` (screen px).
+pub fn look_toward(eye: (i32, i32), target: (i32, i32)) -> (i8, i8) {
+    let (dx, dy) = ((target.0 - eye.0) as f32, (target.1 - eye.1) as f32);
+    let len = (dx * dx + dy * dy).sqrt();
+    if len < 1.0 {
+        return (0, 0);
+    }
+    // Full offset once the target is 40 px away; closer targets get a smaller glance.
+    let k = LOOK_MAX as f32 * (len / 40.0).min(1.0) / len;
+    ((dx * k).round() as i8, (dy * k).round() as i8)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::render::render_bgra;
+    use std::path::PathBuf;
+
+    fn moods_dir() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../data/brand/moods")
+    }
+
+    #[test]
+    fn idle_without_look_is_the_master() {
+        assert_eq!(mood_svg(Mood::Idle, (0, 0), false).as_bytes(), PEBBLE_SVG);
+    }
+
+    /// Set TEKO_BLESS=1 to regenerate data/brand/moods after changing the master or a mood.
+    #[test]
+    fn mood_files_match_the_master() {
+        let bless = std::env::var_os("TEKO_BLESS").is_some();
+        for m in Mood::ALL {
+            let want = mood_svg(m, (0, 0), false);
+            let p = moods_dir().join(format!("{}.svg", m.name()));
+            if bless {
+                std::fs::create_dir_all(moods_dir()).unwrap();
+                std::fs::write(&p, &want).unwrap();
+            }
+            let got = std::fs::read_to_string(&p).unwrap_or_default();
+            assert_eq!(got, want, "{p:?} is stale; rerun with TEKO_BLESS=1");
+        }
+    }
+
+    #[test]
+    fn every_mood_renders_and_differs() {
+        let imgs: Vec<_> = Mood::ALL
+            .iter()
+            .map(|m| render_bgra(mood_svg(*m, (0, 0), false).as_bytes(), 64).unwrap())
+            .collect();
+        for i in 0..imgs.len() {
+            for j in i + 1..imgs.len() {
+                assert_ne!(imgs[i], imgs[j], "{:?} == {:?}", Mood::ALL[i], Mood::ALL[j]);
+            }
+        }
+    }
+
+    #[test]
+    fn look_and_blink_change_only_the_eyes_group() {
+        let base = mood_svg(Mood::Idle, (0, 0), false);
+        let looked = mood_svg(Mood::Idle, (9, -9), false);
+        assert!(looked.contains(r#"transform="translate(3 -3)""#), "clamped");
+        assert_ne!(mood_svg(Mood::Idle, (0, 0), true), base);
+        assert!(looked.contains(r#"<g id="body">"#));
+    }
+
+    #[test]
+    fn look_toward_points_at_the_target_and_is_bounded() {
+        assert_eq!(look_toward((0, 0), (0, 0)), (0, 0));
+        assert_eq!(look_toward((0, 0), (500, 0)), (3, 0));
+        assert_eq!(look_toward((0, 0), (0, -500)), (0, -3));
+        let (x, y) = look_toward((100, 100), (-400, 600));
+        assert!(x < 0 && y > 0 && x >= -LOOK_MAX && y <= LOOK_MAX);
+        assert_eq!(
+            look_toward((0, 0), (10, 0)),
+            (1, 0),
+            "near target, small glance"
+        );
+    }
+}

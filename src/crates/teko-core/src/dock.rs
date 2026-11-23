@@ -26,6 +26,25 @@ pub fn dock_origin(work: Rect, corner: Corner, size: i32, margin: i32) -> (i32, 
     (x.min(max_x).max(work.left), y.min(max_y).max(work.top))
 }
 
+/// Top-left for a `size`x`size` Pebble next to `point` (the cursor): above-right by `gap` px,
+/// flipped left/below near the work-area edges, and always inside the work area.
+pub fn beside(point: (i32, i32), size: i32, gap: i32, work: Rect) -> (i32, i32) {
+    let (px, py) = point;
+    let x = if px + gap + size <= work.right {
+        px + gap
+    } else {
+        px - gap - size
+    };
+    let y = if py - gap - size >= work.top {
+        py - gap - size
+    } else {
+        py + gap
+    };
+    let max_x = (work.right - size).max(work.left);
+    let max_y = (work.bottom - size).max(work.top);
+    (x.clamp(work.left, max_x), y.clamp(work.top, max_y))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -72,5 +91,19 @@ mod tests {
         };
         let (x, y) = dock_origin(w, Corner::BottomRight, 90, 24);
         assert!(x >= 0 && y >= 0 && x + 90 <= 100 && y + 90 <= 100);
+    }
+
+    #[test]
+    fn beside_sits_above_right_of_the_cursor() {
+        assert_eq!(beside((500, 500), 72, 12, WORK), (512, 416));
+    }
+    #[test]
+    fn beside_flips_at_the_right_and_top_edges() {
+        assert_eq!(beside((1900, 30), 72, 12, WORK), (1816, 42));
+    }
+    #[test]
+    fn beside_stays_inside_the_work_area() {
+        let (x, y) = beside((-50, 2000), 72, 12, WORK);
+        assert!(x >= 0 && y >= 0 && x + 72 <= 1920 && y + 72 <= 1040);
     }
 }

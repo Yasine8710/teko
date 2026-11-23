@@ -3,3 +3,4 @@ src/target/
 src/node_modules/
 results/**/*.png
 results/*.log
+src/app/gen/

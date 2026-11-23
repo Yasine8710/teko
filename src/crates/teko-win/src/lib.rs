@@ -9,6 +9,7 @@ pub mod ocr;
 pub mod paste;
 pub mod screen;
 pub mod search;
+pub mod uia;
 
 pub use capture::{capture_selection, CaptureError, Captured, Method};
 pub use paste::{paste_text, PasteError};

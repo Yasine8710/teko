@@ -7,6 +7,7 @@ pub mod clipboard;
 pub mod foreground;
 pub mod input;
 pub mod paste;
+pub mod tts;
 
 pub use capture::{capture_selection, CaptureError, Captured, Method};
 pub use paste::{paste_text, PasteError};

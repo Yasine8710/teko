@@ -20,6 +20,12 @@ pub struct Settings {
     pub show_pebble: bool,
     /// Global shortcut, e.g. "Ctrl+Shift+Space".
     pub shortcut: String,
+    /// AI provider: gemini, anthropic, openai or ollama. Its key lives in Credential Manager.
+    pub provider: String,
+    /// Empty: the provider's default model.
+    pub model: String,
+    /// UI language code: en, fr, ar, es or de.
+    pub ui_lang: String,
 }
 
 impl Default for Settings {
@@ -28,6 +34,9 @@ impl Default for Settings {
             dock: Corner::BottomRight,
             show_pebble: true,
             shortcut: crate::shortcut::DEFAULT.into(),
+            provider: "gemini".into(),
+            model: String::new(),
+            ui_lang: "en".into(),
         }
     }
 }
@@ -153,6 +162,14 @@ mod tests {
         assert_eq!(s.dock, Corner::TopRight);
         assert!(s.show_pebble);
         assert_eq!(s.shortcut, "Ctrl+Shift+Space");
+        assert_eq!((s.provider.as_str(), s.model.as_str()), ("gemini", ""));
+        assert_eq!(s.ui_lang, "en");
+    }
+
+    #[test]
+    fn no_key_field_is_ever_written() {
+        let json = serde_json::to_string(&Settings::default()).unwrap();
+        assert!(!json.contains("key\""), "{json}");
     }
 
     #[test]

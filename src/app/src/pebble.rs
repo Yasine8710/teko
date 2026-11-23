@@ -2,7 +2,7 @@
 
 use crate::log;
 use std::cell::RefCell;
-use teko_core::dock::{beside, dock_origin};
+use teko_core::dock::{beside, dock_origin, Rect};
 use teko_core::settings::Settings;
 use teko_pebble::window::{cursor_pos, dpi_scale, primary_work_area, work_area_at, PebbleWindow};
 use teko_pebble::Mood;
@@ -63,14 +63,33 @@ pub fn apply(s: &Settings) {
 }
 
 /// Flies to just beside the cursor with `mood`, eyes on the cursor. Never takes focus.
-pub fn summon(mood: Mood) {
+/// Returns where Pebble lands (screen pixels), or None without Pebble.
+pub fn summon(mood: Mood) -> Option<Rect> {
+    let mut landed = None;
     with(|p| {
         let c = cursor_pos();
+        let size = p.size() as i32;
         let gap = (GAP_DIP * dpi_scale(p)).round() as i32;
-        let (x, y) = beside(c, p.size() as i32, gap, work_area_at(c.0, c.1));
+        let (x, y) = beside(c, size, gap, work_area_at(c.0, c.1));
         p.fly_to(x, y); // first: the window starts moving before any render
         p.show();
         if let Err(e) = p.set_mood(mood).and_then(|_| p.look_at(Some(c))) {
+            log(&format!("pebble mood failed: {e}"));
+        }
+        landed = Some(Rect {
+            left: x,
+            top: y,
+            right: x + size,
+            bottom: y + size,
+        });
+    });
+    landed
+}
+
+/// Changes the mood in place.
+pub fn mood(mood: Mood) {
+    with(|p| {
+        if let Err(e) = p.set_mood(mood) {
             log(&format!("pebble mood failed: {e}"));
         }
     });

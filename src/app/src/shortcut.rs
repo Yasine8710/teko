@@ -1,8 +1,7 @@
 //! Global shortcut: tap vs hold, conflict check. Callback seam: on_tap / on_hold_start /
 //! on_hold_end (all run on the main thread).
 
-use crate::{log, pebble, State};
-use std::sync::atomic::{AtomicU64, Ordering};
+use crate::{bubble, log, pebble, State};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
@@ -12,9 +11,8 @@ use teko_core::shortcut::{Gesture, TapHold, HOLD_MS};
 use teko_pebble::Mood;
 
 static CLASSIFIER: Mutex<TapHold> = Mutex::new(TapHold::new());
-/// Bumped by every summon so a stale "dock after 1.5 s" does not cut a newer one short.
-static SUMMON: AtomicU64 = AtomicU64::new(0);
-const THINK_MS: u64 = 1500;
+/// Modifier wait (600 ms) + Ctrl+C answer (400 ms) + UIA, with room for a slow app.
+const CAPTURE_TIMEOUT: Duration = Duration::from_millis(2000);
 
 fn now_ms() -> u64 {
     static EPOCH: OnceLock<Instant> = OnceLock::new();
@@ -87,31 +85,27 @@ fn show_pebble(app: &AppHandle) -> bool {
         .is_none_or(|s| s.0.lock().unwrap_or_else(|e| e.into_inner()).show_pebble)
 }
 
-/// Tap: Pebble flies to the cursor thinking, then docks after 1.5 s.
-// shortcut: no selection capture or bubble yet (#7+); the tap only summons Pebble.
+/// Tap: capture the selection off the main thread (it waits for the modifiers to be released),
+/// then open the bubble beside Pebble. A tap while the bubble is open closes it.
 pub fn on_tap(app: &AppHandle) {
-    let id = SUMMON.fetch_add(1, Ordering::SeqCst) + 1;
-    pebble::summon(Mood::Thinking);
+    if bubble::is_open() {
+        bubble::close(app);
+        return;
+    }
     let app = app.clone();
     std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(THINK_MS));
+        let res = teko_win::capture_selection(CAPTURE_TIMEOUT);
         let a = app.clone();
-        let _ = app.run_on_main_thread(move || {
-            if SUMMON.load(Ordering::SeqCst) == id {
-                pebble::rest(show_pebble(&a));
-            }
-        });
+        let _ = app.run_on_main_thread(move || bubble::open_from_capture(&a, res));
     });
 }
 
 /// Hold: Pebble listens at the cursor until release (M3 wires the microphone).
 pub fn on_hold_start() {
-    SUMMON.fetch_add(1, Ordering::SeqCst);
     pebble::summon(Mood::Listening);
 }
 
 pub fn on_hold_end(app: &AppHandle) {
-    SUMMON.fetch_add(1, Ordering::SeqCst);
     pebble::rest(show_pebble(app));
 }
 

@@ -11,6 +11,9 @@ tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-single-instance = "2"
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-notification = "2"
+serde.workspace = true
+serde_json.workspace = true
+teko-ai = { path = "../crates/teko-ai" }
 teko-core = { path = "../crates/teko-core" }
 teko-pebble = { path = "../crates/teko-pebble" }
 teko-win = { path = "../crates/teko-win" }

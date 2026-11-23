@@ -4422,11 +4422,14 @@ dependencies = [
 name = "teko"
 version = "0.1.0"
 dependencies = [
+ "serde",
+ "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-global-shortcut",
  "tauri-plugin-notification",
  "tauri-plugin-single-instance",
+ "teko-ai",
  "teko-core",
  "teko-pebble",
  "teko-win",

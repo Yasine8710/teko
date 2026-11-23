@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod bubble;
 mod commands;
 mod pebble;
 mod shortcut;
@@ -51,7 +52,14 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             commands::set_key,
             commands::has_key,
-            commands::delete_key
+            commands::delete_key,
+            bubble::bubble_state,
+            bubble::bubble_resize,
+            bubble::bubble_close,
+            bubble::copy_text,
+            bubble::open_settings,
+            bubble::run_action,
+            bubble::bubble_replace
         ])
         .setup(|app| {
             if std::env::var_os("APPDATA").is_none_or(|v| v.is_empty()) {

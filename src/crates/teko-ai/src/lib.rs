@@ -1,0 +1,340 @@
+//! AI providers and streaming: Gemini, Anthropic, OpenAI, Ollama.
+
+use std::future::Future;
+use std::sync::OnceLock;
+use std::time::Duration;
+
+use reqwest::{Client, Response};
+pub use tokio_util::sync::CancellationToken;
+
+#[cfg(test)]
+mod tests;
+mod wire;
+
+pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// Longest wait for the response headers or the next chunk.
+pub const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
+/// Spec section 6: one automatic retry after 5 s on quota.
+pub const QUOTA_RETRY_DELAY: Duration = Duration::from_secs(5);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Provider {
+    Gemini,
+    Anthropic,
+    OpenAI,
+    Ollama,
+}
+
+impl Provider {
+    pub fn default_model(self) -> &'static str {
+        match self {
+            Provider::Gemini => "gemini-3.8-flash",
+            Provider::Anthropic => "claude-haiku-5-5",
+            Provider::OpenAI => "gpt-6-luna",
+            Provider::Ollama => "llama3.2",
+        }
+    }
+
+    pub fn default_base_url(self) -> &'static str {
+        match self {
+            Provider::Gemini => "https://generativelanguage.googleapis.com",
+            Provider::Anthropic => "https://api.anthropic.com",
+            Provider::OpenAI => "https://api.openai.com",
+            Provider::Ollama => "http://localhost:11434",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProviderConfig {
+    pub provider: Provider,
+    pub api_key: Option<String>,
+    pub model: String,
+    /// `None` uses `Provider::default_base_url`.
+    pub base_url: Option<String>,
+    /// Gemini only (`generationConfig.thinkingConfig.thinkingLevel`); other providers ignore it.
+    pub thinking: Option<ThinkingLevel>,
+}
+
+impl ProviderConfig {
+    /// Config with the provider's default model and base URL.
+    /// Gemini gets `Minimal` thinking for a fast first token.
+    pub fn new(provider: Provider, api_key: Option<String>) -> Self {
+        Self {
+            provider,
+            api_key,
+            model: provider.default_model().to_string(),
+            base_url: None,
+            thinking: (provider == Provider::Gemini).then_some(ThinkingLevel::Minimal),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ThinkingLevel {
+    Minimal,
+    Low,
+    Medium,
+    High,
+}
+
+impl ThinkingLevel {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ThinkingLevel::Minimal => "minimal",
+            ThinkingLevel::Low => "low",
+            ThinkingLevel::Medium => "medium",
+            ThinkingLevel::High => "high",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    User,
+    Assistant,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Part {
+    Text(String),
+    Image { mime: String, data_b64: String },
+    Audio { mime: String, data_b64: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Message {
+    pub role: Role,
+    pub content: Vec<Part>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ChatRequest {
+    pub system: Option<String>,
+    pub messages: Vec<Message>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AiError {
+    BadKey,
+    Quota,
+    /// No connection, or the provider stopped answering (idle timeout).
+    Offline,
+    Cancelled,
+    /// Plain-words detail, shown after a short localized prefix.
+    Other(String),
+}
+
+impl AiError {
+    /// Plain-words message for the user (spec section 6). `lang` is en, fr, ar, es or de
+    /// (a region suffix like `fr-FR` is fine); anything else falls back to English.
+    pub fn user_message(&self, lang: &str) -> String {
+        let lang = lang.split(['-', '_']).next().unwrap_or("en");
+        let pick = |en: &str, fr: &str, ar: &str, es: &str, de: &str| {
+            match lang {
+                "fr" => fr,
+                "ar" => ar,
+                "es" => es,
+                "de" => de,
+                _ => en,
+            }
+            .to_string()
+        };
+        match self {
+            AiError::BadKey => pick(
+                "Your AI key isn't working.",
+                "Ta clé IA ne fonctionne pas.",
+                "مفتاح الذكاء الاصطناعي لا يعمل.",
+                "Tu clave de IA no funciona.",
+                "Dein KI-Schlüssel funktioniert nicht.",
+            ),
+            AiError::Quota => pick(
+                "The AI is busy or you hit your limit. Try again soon or switch provider.",
+                "L'IA est occupée ou ta limite est atteinte. Réessaie bientôt ou change de fournisseur.",
+                "الذكاء الاصطناعي مشغول أو بلغت الحد. حاول بعد قليل أو غيّر المزوّد.",
+                "La IA está ocupada o llegaste a tu límite. Inténtalo pronto o cambia de proveedor.",
+                "Die KI ist ausgelastet oder dein Limit ist erreicht. Versuch es gleich nochmal oder wechsle den Anbieter.",
+            ),
+            AiError::Offline => pick(
+                "Can't reach the AI. Check your internet connection.",
+                "Impossible de joindre l'IA. Vérifie ta connexion internet.",
+                "تعذّر الوصول إلى الذكاء الاصطناعي. تحقّق من اتصالك بالإنترنت.",
+                "No se puede conectar con la IA. Revisa tu conexión a internet.",
+                "Die KI ist nicht erreichbar. Prüf deine Internetverbindung.",
+            ),
+            AiError::Cancelled => pick("Stopped.", "Arrêté.", "تم الإيقاف.", "Detenido.", "Gestoppt."),
+            AiError::Other(detail) => {
+                let prefix = pick(
+                    "Something went wrong",
+                    "Un problème est survenu",
+                    "حدث خطأ",
+                    "Algo salió mal",
+                    "Etwas ist schiefgelaufen",
+                );
+                format!("{prefix}: {detail}")
+            }
+        }
+    }
+}
+
+impl std::fmt::Display for AiError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.user_message("en"))
+    }
+}
+
+impl std::error::Error for AiError {}
+
+/// Streams one answer. `on_delta` gets each text piece as it arrives; the full text is returned.
+pub async fn stream(
+    cfg: &ProviderConfig,
+    req: &ChatRequest,
+    cancel: &CancellationToken,
+    on_delta: impl FnMut(&str),
+) -> Result<String, AiError> {
+    stream_with(client()?, cfg, req, cancel, on_delta, IDLE_TIMEOUT).await
+}
+
+/// Cheap authenticated call for onboarding. Ollama only checks that the server answers.
+pub async fn validate_key(cfg: &ProviderConfig) -> Result<(), AiError> {
+    validate_with(client()?, cfg, IDLE_TIMEOUT).await
+}
+
+/// Runs `f`; on `Quota`, waits `delay` (use `QUOTA_RETRY_DELAY`) and runs it exactly once more.
+pub async fn retry_on_quota<T, F, Fut>(delay: Duration, mut f: F) -> Result<T, AiError>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Result<T, AiError>>,
+{
+    match f().await {
+        Err(AiError::Quota) => {
+            tokio::time::sleep(delay).await;
+            f().await
+        }
+        r => r,
+    }
+}
+
+fn client() -> Result<&'static Client, AiError> {
+    static CLIENT: OnceLock<Result<Client, String>> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| build_client().map_err(|e| e.to_string()))
+        .as_ref()
+        .map_err(|e| AiError::Other(e.clone()))
+}
+
+fn build_client() -> reqwest::Result<Client> {
+    // Err only means a provider is already installed, which is fine.
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    Client::builder().connect_timeout(CONNECT_TIMEOUT).build()
+}
+
+async fn stream_with(
+    client: &Client,
+    cfg: &ProviderConfig,
+    req: &ChatRequest,
+    cancel: &CancellationToken,
+    mut on_delta: impl FnMut(&str),
+    idle: Duration,
+) -> Result<String, AiError> {
+    if cancel.is_cancelled() {
+        return Err(AiError::Cancelled);
+    }
+    let mut resp = match send_stream(client, cfg, req, cancel, idle).await {
+        // Some models reject the thinking level: retry once without it.
+        Err(AiError::Other(m)) if cfg.thinking.is_some() && rejects_thinking(&m) => {
+            let plain = ProviderConfig {
+                thinking: None,
+                ..cfg.clone()
+            };
+            send_stream(client, &plain, req, cancel, idle).await?
+        }
+        r => r?,
+    };
+    let mut buf: Vec<u8> = Vec::new();
+    let mut out = String::new();
+    loop {
+        let chunk = guard(cancel, idle, resp.chunk()).await?;
+        let eof = chunk.is_none();
+        match chunk {
+            Some(c) => buf.extend_from_slice(&c),
+            None if buf.is_empty() => break,
+            None => buf.push(b'\n'), // flush a last line without a newline
+        }
+        // A newline never splits a UTF-8 sequence, so whole lines decode safely.
+        while let Some(i) = buf.iter().position(|&b| b == b'\n') {
+            let line: Vec<u8> = buf.drain(..=i).collect();
+            let line = String::from_utf8_lossy(&line);
+            if wire::handle_line(cfg.provider, &line, &mut out, &mut on_delta)? {
+                return Ok(out);
+            }
+        }
+        if eof {
+            break;
+        }
+    }
+    Ok(out)
+}
+
+async fn send_stream(
+    client: &Client,
+    cfg: &ProviderConfig,
+    req: &ChatRequest,
+    cancel: &CancellationToken,
+    idle: Duration,
+) -> Result<Response, AiError> {
+    let rb = wire::stream_request(client, cfg, req)?;
+    ok_or_error(guard(cancel, idle, rb.send()).await?, cancel, idle).await
+}
+
+fn rejects_thinking(msg: &str) -> bool {
+    msg.contains("error 400") && msg.to_ascii_lowercase().contains("thinking")
+}
+
+async fn validate_with(
+    client: &Client,
+    cfg: &ProviderConfig,
+    idle: Duration,
+) -> Result<(), AiError> {
+    let never = CancellationToken::new();
+    let rb = wire::validate_request(client, cfg)?;
+    ok_or_error(guard(&never, idle, rb.send()).await?, &never, idle).await?;
+    Ok(())
+}
+
+async fn ok_or_error(
+    resp: Response,
+    cancel: &CancellationToken,
+    idle: Duration,
+) -> Result<Response, AiError> {
+    let status = resp.status();
+    if status.is_success() {
+        return Ok(resp);
+    }
+    let body = guard(cancel, idle, resp.text()).await.unwrap_or_default();
+    Err(wire::classify(Some(status.as_u16()), &body))
+}
+
+/// Races `fut` against cancel and the idle timeout.
+async fn guard<T>(
+    cancel: &CancellationToken,
+    idle: Duration,
+    fut: impl Future<Output = reqwest::Result<T>>,
+) -> Result<T, AiError> {
+    tokio::select! {
+        biased;
+        _ = cancel.cancelled() => Err(AiError::Cancelled),
+        r = tokio::time::timeout(idle, fut) => match r {
+            Err(_) => Err(AiError::Offline),
+            Ok(r) => r.map_err(from_reqwest),
+        },
+    }
+}
+
+fn from_reqwest(e: reqwest::Error) -> AiError {
+    if e.is_connect() || e.is_timeout() || e.is_request() || e.is_body() {
+        AiError::Offline
+    } else {
+        AiError::Other(e.to_string())
+    }
+}

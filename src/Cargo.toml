@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/teko-core", "crates/teko-pebble", "app"]
+members = ["crates/teko-core", "crates/teko-pebble", "crates/teko-ai", "app"]
 
 [workspace.package]
 version = "0.1.0"

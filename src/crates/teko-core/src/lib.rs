@@ -2,5 +2,6 @@
 pub mod actions;
 pub mod diff;
 pub mod dock;
+pub mod history;
 pub mod settings;
 pub mod shortcut;

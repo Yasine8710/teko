@@ -28,6 +28,13 @@ window.__TAURI__.core.invoke = (cmd, args) => {
     __calls.push([cmd, args]);
     return Promise.resolve(args.new);
   }
+  // Start with Windows: the "registry" is a variable, unless a response rejects the change.
+  if (cmd === 'set_autostart' && !(__responses.set_autostart && __responses.set_autostart.reject !== undefined)) {
+    __calls.push([cmd, args]);
+    window.__auto = args.on;
+    return Promise.resolve(null);
+  }
+  if (cmd === 'get_autostart' && window.__auto !== undefined) return Promise.resolve(window.__auto);
   if (cmd === 'check_pc') {
     __calls.push([cmd, args]);
     const bad = (__responses.bad_checks || []).includes(args.name);
@@ -44,7 +51,7 @@ class Settings:
         self.page = browser.new_page(viewport={"width": 620, "height": 560}, device_scale_factor=2)
         self.errors = []
         self.page.on("pageerror", lambda e: self.errors.append(str(e)))
-        res = {"get_settings": {**DEFAULTS, **(settings or {})}, "has_key": False, "provider_models": MODELS, "list_mics": MICS}
+        res = {"get_settings": {**DEFAULTS, **(settings or {})}, "has_key": False, "provider_models": MODELS, "list_mics": MICS, "get_autostart": False}
         res.update(responses)
         self.page.add_init_script(STUB % json.dumps(res))
         self.page.add_init_script(LANG_FAKE)
@@ -141,6 +148,26 @@ def test_shortcut_needs_a_modifier_and_escape_cancels(browser, base):
     assert s.calls("save_settings") == []
     s.page.keyboard.press("Escape")
     assert s.text("#shortcut") == "Ctrl+Shift+Space"
+
+
+def test_start_with_windows_reads_and_writes_the_real_state(browser, base):
+    s = Settings(browser, base)
+    assert not s.page.is_checked("#autostart")
+    s.page.check("#autostart")
+    assert s.calls("set_autostart")[-1] == {"on": True}
+    s.page.wait_for_selector(".msg.ok")
+    on = Settings(browser, base, get_autostart=True)
+    assert on.page.is_checked("#autostart")
+    on.page.uncheck("#autostart")
+    assert on.calls("set_autostart")[-1] == {"on": False}
+
+
+def test_start_with_windows_failure_is_shown_and_the_box_shows_the_truth(browser, base):
+    s = Settings(browser, base, set_autostart={"reject": "Windows would not change the startup entry."})
+    s.page.click("#autostart")
+    s.page.wait_for_selector(".msg.oops")
+    assert s.text("#msg") == "Windows would not change the startup entry."
+    assert not s.page.is_checked("#autostart"), "the box goes back to what Windows has"
 
 
 def test_auto_close_choices_save_seconds(browser, base):

@@ -84,6 +84,34 @@ fn keep_server_fields(old: &Settings, new: Settings) -> Settings {
     }
 }
 
+fn exe() -> Result<std::path::PathBuf, String> {
+    std::env::current_exe().map_err(|e| {
+        log(&format!("current_exe failed: {e}"));
+        "Teko could not find itself.".to_string()
+    })
+}
+
+/// Whether Windows starts this Teko at sign-in. Read from the registry each time.
+#[tauri::command]
+pub fn get_autostart() -> bool {
+    exe().is_ok_and(|e| {
+        teko_win::autostart::is_enabled(
+            teko_win::autostart::RUN_KEY,
+            teko_win::autostart::VALUE,
+            &e,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn set_autostart(on: bool) -> Result<(), String> {
+    use teko_win::autostart::{set_enabled, RUN_KEY, VALUE};
+    set_enabled(RUN_KEY, VALUE, &exe()?, on).map_err(|e| {
+        log(&format!("autostart: {e}"));
+        "Windows would not change the startup entry.".to_string()
+    })
+}
+
 /// Languages matching `query` for the translate-target picker (name, native name or code).
 #[tauri::command]
 pub fn search_languages(query: String) -> Vec<&'static teko_core::languages::Language> {

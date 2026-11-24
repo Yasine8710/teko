@@ -72,3 +72,7 @@ Run by the owner on their PC. Tick only after seeing it work. v1.0.0 ships only 
 - [ ] A link or script cannot take a window away from Teko's own pages. Windows never show a permission prompt (microphone, camera, location).
 - [ ] After a long session, %APPDATA%\Teko\teko.log contains no text you selected, asked or said, no key, and no screenshot data.
 - [ ] A developer key in GEMINI_API_KEY (or ANTHROPIC_API_KEY, OPENAI_API_KEY) works when nothing is saved in Windows, and is never written to settings.json.
+
+## Start with Windows and second launch (#38)
+- [ ] Settings > General > Start with Windows: turn it on, sign out and in: Teko is in the tray and the shortcut works. Turn it off in Task Manager > Startup: the box in Settings shows off next time.
+- [ ] Starting Teko a second time opens Settings in the running one (or focuses the welcome window) and never creates a second tray icon.

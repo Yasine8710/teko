@@ -161,6 +161,21 @@ async function deleteKey() {
   await keyStatus();
 }
 
+/** Start with Windows lives in the registry, so it is read from there and written there. */
+async function loadAutostart() {
+  $("autostart").checked = await invoke("get_autostart");
+}
+
+async function setAutostart(e) {
+  try {
+    await invoke("set_autostart", { on: e.target.checked });
+    say(t("msg.saved"), "ok");
+  } catch (err) {
+    say(String(err), "oops");
+  }
+  await loadAutostart(); // shows what Windows really has
+}
+
 const AUTO_CLOSE_SECS = [0, 5, 10, 15, 30, 60, 120];
 
 /** The auto-close choices, worded in the current language. Keeps the picked value. */
@@ -273,6 +288,7 @@ async function main() {
   $("lang").addEventListener("change", (e) => save({ ui_lang: e.target.value }));
   $("tone").addEventListener("change", (e) => save({ rewrite_tone: e.target.value }));
   $("autoclose").addEventListener("change", (e) => save({ auto_close_secs: Number(e.target.value) }));
+  $("autostart").addEventListener("change", setAutostart);
   setupTargetPicker();
   $("mic").addEventListener("change", (e) => save({ mic: e.target.value }));
   $("provider").addEventListener("change", (e) => save({ provider: e.target.value, model: "" }));
@@ -290,6 +306,7 @@ async function main() {
   await keyStatus();
   await loadModels();
   await loadMics();
+  await loadAutostart();
   document.body.dataset.ready = "1";
 }
 

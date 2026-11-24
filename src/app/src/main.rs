@@ -67,14 +67,25 @@ pub(crate) fn log(msg: &str) {
     }
 }
 
+/// Someone started Teko again: show them the running one instead of a silent nothing.
+fn second_launch(app: &tauri::AppHandle) {
+    if let Some(w) = app.get_webview_window("onboarding") {
+        let _ = w.show();
+        let _ = w.set_focus();
+    } else {
+        settings_win::open(app);
+    }
+}
+
 fn main() {
     crash::install_hook();
     tauri::Builder::default()
         .on_permission_request(lock::deny_permission)
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_single_instance::init(|_app, _args, _cwd| {
-            // A second launch just exits; the running Teko keeps its tray and Pebble.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            // A second launch opens Settings in the running Teko (onboarding first if it is open).
+            second_launch(app);
         }))
         .invoke_handler(tauri::generate_handler![
             commands::set_key,
@@ -83,6 +94,8 @@ fn main() {
             commands::validate_key,
             commands::provider_models,
             commands::get_settings,
+            commands::get_autostart,
+            commands::set_autostart,
             commands::search_languages,
             commands::save_settings,
             commands::check_pc,

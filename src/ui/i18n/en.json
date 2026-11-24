@@ -176,5 +176,7 @@
   "set.autoclose": "Close the bubble by itself",
   "set.autoclose.help": "After an answer, when you are not typing or moving the pointer over it.",
   "autoclose.never": "Never",
-  "autoclose.secs": "After {n} seconds"
+  "autoclose.secs": "After {n} seconds",
+  "set.autostart": "Start with Windows",
+  "set.autostart.help": "Teko waits in the tray when you sign in, so the shortcut works right away."
 }

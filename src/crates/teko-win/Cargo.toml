@@ -19,5 +19,7 @@ windows = { version = "0.61", features = [
   "Win32_UI_Shell",
   "Foundation_Collections", "Globalization", "Graphics_Imaging", "Media_Ocr",
   "Storage", "Storage_Search",
+  # autostart
+  "Win32_System_Registry",
 ] }
 png = "0.18"

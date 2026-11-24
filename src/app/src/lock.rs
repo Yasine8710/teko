@@ -81,6 +81,9 @@ mod tests {
         };
         assert_eq!(directive("default-src"), ["'self'"]);
         assert_eq!(directive("script-src"), ["'self'"]);
+        // Tauri adds a nonce to style-src, which makes the browser ignore 'unsafe-inline' there, so
+        // inline style="" attributes need their own directive (found by running the real app).
+        assert_eq!(directive("style-src-attr"), ["'unsafe-inline'"]);
         assert_eq!(directive("object-src"), ["'none'"]);
         assert_eq!(directive("base-uri"), ["'none'"]);
         assert_eq!(directive("form-action"), ["'none'"]);

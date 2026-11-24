@@ -4,6 +4,8 @@ Run: python tests/ui/test_bubble.py   (screenshots go to results/ui/)
 """
 import functools
 import http.server
+import io
+import os
 import json
 import pathlib
 import re
@@ -91,8 +93,22 @@ def serve():
             pass
 
         def end_headers(self):
-            self.send_header("Content-Security-Policy", f"{CSP}; report-uri /__csp")
+            # Tauri puts a nonce in style-src, and the browser then ignores 'unsafe-inline' there.
+            policy = CSP.replace("style-src 'self'", "style-src 'self' 'nonce-harness'", 1)
+            self.send_header("Content-Security-Policy", f"{policy}; report-uri /__csp")
             super().end_headers()
+
+        def send_head(self):
+            # Tauri also adds the nonce to every inline <style> in the pages it serves.
+            path = self.translate_path(self.path)
+            if not path.endswith(".html") or not os.path.isfile(path):
+                return super().send_head()
+            body = pathlib.Path(path).read_bytes().replace(b"<style", b'<style nonce="harness"')
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            return io.BytesIO(body)
 
         def do_POST(self):
             body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
@@ -133,7 +149,8 @@ class Bubble:
         self.page.add_init_script(STUB % json.dumps(res))
         self.page.add_init_script(LANG_FAKE)
         self.page.goto(f"{base}/bubble.html")
-        self.page.add_style_tag(content=BACKDROP)
+        # A constructable stylesheet: the page's policy (with Tauri's nonce) blocks an injected <style>.
+        self.page.evaluate("css => { const s = new CSSStyleSheet(); s.replaceSync(css); document.adoptedStyleSheets = [...document.adoptedStyleSheets, s]; }", BACKDROP)
         self.page.wait_for_selector(".bubble.shown")
 
     def calls(self, cmd):

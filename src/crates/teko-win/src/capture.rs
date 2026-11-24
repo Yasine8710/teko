@@ -36,8 +36,10 @@ pub enum CaptureError {
     Input(input::InputError),
 }
 
-/// How long the user may keep holding the shortcut's modifiers (interaction contract).
-const MODIFIER_WAIT: Duration = Duration::from_millis(600);
+/// How long the user may keep holding the shortcut's modifiers before Ctrl+C is sent. It polls, so
+/// a quick release costs nothing; a slow one (someone holding Ctrl+Alt+R "to be sure") used to
+/// fail after 600 ms with "keys held".
+const MODIFIER_WAIT: Duration = Duration::from_millis(2500);
 /// How long the target app gets to answer Ctrl+C.
 const COPY_WAIT: Duration = Duration::from_millis(400);
 

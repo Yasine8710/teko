@@ -8,10 +8,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
-use teko_ai::{
-    retry_on_quota, stream, AiError, CancellationToken, ChatRequest, Message, Part, Role,
-    QUOTA_RETRY_DELAY,
-};
+use teko_ai::{stream_resilient, AiError, CancellationToken, ChatRequest, Message, Part, Role};
 use teko_core::history::{self, Store};
 use teko_core::settings::Settings;
 
@@ -570,13 +567,12 @@ pub fn chat_send(
         let acc = std::sync::Arc::new(Mutex::new(String::new()));
         let acc2 = acc.clone();
         let app2 = app.clone();
-        let res = retry_on_quota(QUOTA_RETRY_DELAY, || {
-            stream(&cfg, &req, &token, |d| {
-                acc2.lock().unwrap_or_else(|e| e.into_inner()).push_str(d);
-                let _ = app2.emit_to(LABEL, "chat://delta", ChatDelta { run, text: d });
-            })
+        let res = stream_resilient(&cfg, &req, &token, |d| {
+            acc2.lock().unwrap_or_else(|e| e.into_inner()).push_str(d);
+            let _ = app2.emit_to(LABEL, "chat://delta", ChatDelta { run, text: d });
         })
-        .await;
+        .await
+        .map(|a| a.text);
         let chat = app.state::<ChatState>();
         chat.runs
             .lock()

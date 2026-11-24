@@ -28,7 +28,7 @@ pub enum Provider {
 impl Provider {
     pub fn default_model(self) -> &'static str {
         match self {
-            Provider::Gemini => "gemini-3.8-flash",
+            Provider::Gemini => "gemini-flash-lite-latest",
             Provider::Anthropic => "claude-haiku-5-5",
             Provider::OpenAI => "gpt-6-luna",
             Provider::Ollama => "llama3.2",
@@ -118,6 +118,8 @@ pub struct ChatRequest {
 pub enum AiError {
     BadKey,
     Quota,
+    /// The service is overloaded or down for a moment (HTTP 500, 502, 503, 504).
+    Busy,
     /// No connection, or the provider stopped answering (idle timeout).
     Offline,
     Cancelled,
@@ -154,6 +156,13 @@ impl AiError {
                 "الذكاء الاصطناعي مشغول أو بلغت الحد. حاول بعد قليل أو غيّر المزوّد.",
                 "La IA está ocupada o llegaste a tu límite. Inténtalo pronto o cambia de proveedor.",
                 "Die KI ist ausgelastet oder dein Limit ist erreicht. Versuch es gleich nochmal oder wechsle den Anbieter.",
+            ),
+            AiError::Busy => pick(
+                "The AI is busy right now. Try again in a moment.",
+                "L'IA est très sollicitée en ce moment. Réessaie dans un instant.",
+                "الذكاء الاصطناعي مشغول الآن. حاول بعد لحظة.",
+                "La IA está ocupada ahora mismo. Inténtalo de nuevo en un momento.",
+                "Die KI ist gerade ausgelastet. Versuch es gleich nochmal.",
             ),
             AiError::Offline => pick(
                 "Can't reach the AI. Check your internet connection.",
@@ -211,6 +220,121 @@ pub async fn list_models(cfg: &ProviderConfig) -> Result<Vec<String>, AiError> {
     let v: serde_json::Value = serde_json::from_str(&body)
         .map_err(|_| AiError::Other("the model list was not readable".into()))?;
     Ok(wire::parse_models(cfg.provider, &v))
+}
+
+/// Waits before the one retry of a busy model.
+pub const BUSY_RETRY_DELAY: Duration = Duration::from_millis(1200);
+
+/// Lighter models to try, in order, when `current` is busy or out of quota. Each Gemini model
+/// has its own quota, so switching often works when waiting would not.
+pub fn fallback_models(provider: Provider, current: &str) -> Vec<&'static str> {
+    let all: &[&str] = match provider {
+        Provider::Gemini => &["gemini-flash-lite-latest", "gemini-flash-latest"],
+        _ => &[],
+    };
+    all.iter().copied().filter(|m| *m != current).collect()
+}
+
+/// A finished answer and which model wrote it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Answer {
+    pub text: String,
+    pub model: String,
+    /// The first model was busy or out of quota and a fallback answered.
+    pub fell_back: bool,
+}
+
+#[derive(Clone, Copy)]
+struct Delays {
+    busy: Duration,
+    quota: Duration,
+}
+
+/// Like `stream`, but a busy or rate-limited model does not end the request: a busy model gets one
+/// short retry, a model out of quota hands over to the next one at once, and only then does the
+/// error reach the person. Nothing is retried once text has started to arrive.
+pub async fn stream_resilient(
+    cfg: &ProviderConfig,
+    req: &ChatRequest,
+    cancel: &CancellationToken,
+    on_delta: impl FnMut(&str),
+) -> Result<Answer, AiError> {
+    let delays = Delays {
+        busy: BUSY_RETRY_DELAY,
+        quota: QUOTA_RETRY_DELAY,
+    };
+    stream_resilient_with(client()?, cfg, req, cancel, on_delta, IDLE_TIMEOUT, delays).await
+}
+
+async fn stream_resilient_with(
+    client: &Client,
+    cfg: &ProviderConfig,
+    req: &ChatRequest,
+    cancel: &CancellationToken,
+    mut on_delta: impl FnMut(&str),
+    idle: Duration,
+    delays: Delays,
+) -> Result<Answer, AiError> {
+    let mut models = vec![cfg.model.clone()];
+    models.extend(
+        fallback_models(cfg.provider, &cfg.model)
+            .into_iter()
+            .map(String::from),
+    );
+    let last = models.len() - 1;
+    let mut started = false;
+    let mut failure = AiError::Offline;
+    for (i, model) in models.iter().enumerate() {
+        let with_model = ProviderConfig {
+            model: model.clone(),
+            ..cfg.clone()
+        };
+        let mut retried = false;
+        loop {
+            let result = stream_with(
+                client,
+                &with_model,
+                req,
+                cancel,
+                |t| {
+                    started = true;
+                    on_delta(t)
+                },
+                idle,
+            )
+            .await;
+            let e = match result {
+                Ok(text) => {
+                    return Ok(Answer {
+                        text,
+                        model: model.clone(),
+                        fell_back: i > 0,
+                    })
+                }
+                Err(e @ (AiError::Busy | AiError::Quota)) if !started => e,
+                Err(e) => return Err(e),
+            };
+            failure = e.clone();
+            // Quota with a model left: switch now. Otherwise one retry of the same model.
+            let wait = match (&e, i < last) {
+                (AiError::Quota, true) => None,
+                (AiError::Quota, false) => Some(delays.quota),
+                _ => Some(delays.busy),
+            };
+            match wait {
+                Some(w) if !retried => {
+                    retried = true;
+                    tokio::select! {
+                        biased;
+                        _ = cancel.cancelled() => return Err(AiError::Cancelled),
+                        _ = tokio::time::sleep(w) => {}
+                    }
+                }
+                _ => break,
+            }
+        }
+    }
+    Err(failure)
 }
 
 /// Runs `f`; on `Quota`, waits `delay` (use `QUOTA_RETRY_DELAY`) and runs it exactly once more.

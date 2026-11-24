@@ -4,7 +4,7 @@
 use crate::bubble::{ai_config, ai_request, Delta, Done, Failed};
 use crate::{log, pebble, State};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
-use teko_ai::{retry_on_quota, stream, AiError, CancellationToken, QUOTA_RETRY_DELAY};
+use teko_ai::{stream_resilient, AiError, CancellationToken};
 use teko_core::actions::{self, Action, ActionsConfig, PromptOpts};
 use teko_core::diff::word_diff;
 use teko_core::settings;
@@ -62,12 +62,11 @@ pub fn practice_run(
     let lang = s.ui_lang;
     tauri::async_runtime::spawn(async move {
         let token = CancellationToken::new();
-        let res = retry_on_quota(QUOTA_RETRY_DELAY, || {
-            stream(&cfg, &req, &token, |d| {
-                let _ = app.emit_to(LABEL, "practice://delta", Delta { id, text: d });
-            })
+        let res = stream_resilient(&cfg, &req, &token, |d| {
+            let _ = app.emit_to(LABEL, "practice://delta", Delta { id, text: d });
         })
-        .await;
+        .await
+        .map(|a| a.text);
         match res {
             Ok(out) => {
                 let out = out.trim().to_string();
@@ -81,6 +80,7 @@ pub fn practice_run(
                         id,
                         text: out,
                         diff,
+                        note: None,
                     },
                 );
             }

@@ -116,6 +116,7 @@ pub(crate) fn parse_models(provider: Provider, v: &Value) -> Vec<String> {
             })
             .filter_map(|m| m["name"].as_str())
             .map(|n| n.trim_start_matches("models/").to_string())
+            .filter(|id| is_gemini_chat_model(id))
             .collect(),
         Provider::Anthropic => names("data", "id"),
         Provider::OpenAI => names("data", "id")
@@ -143,6 +144,28 @@ pub(crate) fn parse_models(provider: Provider, v: &Value) -> Vec<String> {
     out.sort();
     out.dedup();
     out
+}
+
+/// A Gemini model a person can hold a conversation with. The list also holds image, speech, live,
+/// embedding and other research models; some answer a single question but fail a conversation
+/// ("Multiturn chat is not enabled"), so only the `gemini-` chat families are offered.
+pub(crate) fn is_gemini_chat_model(id: &str) -> bool {
+    const NOT_CHAT: [&str; 13] = [
+        "embedding",
+        "image",
+        "tts",
+        "live",
+        "audio",
+        "robotics",
+        "computer-use",
+        "aqa",
+        "imagen",
+        "veo",
+        "learnlm",
+        "native",
+        "dialog",
+    ];
+    id.starts_with("gemini-") && !NOT_CHAT.iter().any(|bad| id.contains(bad))
 }
 
 fn anthropic_headers(rb: RequestBuilder, key: &str) -> RequestBuilder {
@@ -355,6 +378,7 @@ pub(crate) fn classify(status: Option<u16>, body: &str) -> AiError {
     match status {
         Some(401 | 403) => AiError::BadKey,
         Some(429 | 529) => AiError::Quota,
+        Some(500 | 502 | 503 | 504) => AiError::Busy,
         _ if bad_key => AiError::BadKey,
         _ if quota => AiError::Quota,
         Some(s) => AiError::Other(format!(

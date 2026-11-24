@@ -10,8 +10,8 @@ use tauri_plugin_notification::NotificationExt;
 use teko_core::shortcut::{accelerator, Gesture, Slot, TapHold, HOLD_MS, SLOTS};
 
 static CLASSIFIER: Mutex<TapHold> = Mutex::new(TapHold::new());
-/// Modifier wait (600 ms) + Ctrl+C answer (400 ms) + UIA, with room for a slow app.
-const CAPTURE_TIMEOUT: Duration = Duration::from_millis(2000);
+/// Modifier wait (up to 2.5 s) + Ctrl+C answer (400 ms) + UIA, with room for a slow app.
+const CAPTURE_TIMEOUT: Duration = Duration::from_millis(4000);
 
 fn now_ms() -> u64 {
     static EPOCH: OnceLock<Instant> = OnceLock::new();

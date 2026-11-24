@@ -8,8 +8,8 @@ use tauri::{
     WebviewWindowBuilder, WindowEvent,
 };
 use teko_ai::{
-    retry_on_quota, stream, AiError, CancellationToken, ChatRequest, Message, Part, Provider,
-    ProviderConfig, Role, QUOTA_RETRY_DELAY,
+    stream_resilient, AiError, CancellationToken, ChatRequest, Message, Part, Provider,
+    ProviderConfig, Role,
 };
 use teko_core::actions::{self, tidy, Action, Kind, PromptOpts, Resolved};
 use teko_core::diff::{word_diff, Seg};
@@ -396,6 +396,8 @@ pub(crate) struct Done {
     pub id: u64,
     pub text: String,
     pub diff: Option<Vec<Seg>>,
+    /// The model that answered when the first one was busy; None when all went as asked.
+    pub note: Option<String>,
 }
 
 #[derive(Clone, Serialize)]
@@ -536,10 +538,8 @@ pub fn run_action(app: AppHandle, id: u64, action: Action) -> Result<(), String>
     crate::read_aloud::stop_speech(app.clone());
     set_mood(&app, Mood::Thinking);
     tauri::async_runtime::spawn(async move {
-        let res = retry_on_quota(QUOTA_RETRY_DELAY, || {
-            stream(&cfg, &req, &token, |d| {
-                let _ = app.emit_to(LABEL, "ai://delta", Delta { id, text: d });
-            })
+        let res = stream_resilient(&cfg, &req, &token, |d| {
+            let _ = app.emit_to(LABEL, "ai://delta", Delta { id, text: d });
         })
         .await;
         finish(&app, id, &ran, res);
@@ -581,7 +581,14 @@ struct Ran {
     lang: String,
 }
 
-fn finish(app: &AppHandle, id: u64, ran: &Ran, res: Result<String, AiError>) {
+fn finish(app: &AppHandle, id: u64, ran: &Ran, res: Result<teko_ai::Answer, AiError>) {
+    // The model that answered, when the one asked for was busy or out of quota.
+    let note = res
+        .as_ref()
+        .ok()
+        .filter(|a| a.fell_back)
+        .map(|a| a.model.clone());
+    let res = res.map(|a| a.text);
     let Ran {
         kind,
         turn,
@@ -612,6 +619,7 @@ fn finish(app: &AppHandle, id: u64, ran: &Ran, res: Result<String, AiError>) {
                     id,
                     text: text.clone(),
                     diff,
+                    note,
                 },
             );
             set_mood(app, Mood::Happy);
@@ -740,10 +748,11 @@ mod tests {
             id: 7,
             text: "b".into(),
             diff: Some(word_diff("a", "b")),
+            note: None,
         };
         assert_eq!(
             serde_json::to_string(&d).unwrap(),
-            r#"{"id":7,"text":"b","diff":[{"kind":"del","text":"a"},{"kind":"ins","text":"b"}]}"#
+            r#"{"id":7,"text":"b","diff":[{"kind":"del","text":"a"},{"kind":"ins","text":"b"}],"note":null}"#
         );
     }
 

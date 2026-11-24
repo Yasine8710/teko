@@ -228,14 +228,16 @@ function renderDiff(segs) {
   }
 }
 
-function onDone({ id, text, diff }) {
+function onDone({ id, text, diff, note }) {
   if (!current || id !== current.id) return;
   current.text = text;
   if (diff) renderDiff(diff);
   else answer.textContent = text;
   const unchanged = diff && diff.every((s) => s.kind === "same");
   const key = unchanged ? "status.unchanged" : DONE_STATUS[current.action];
-  $("status").textContent = key ? t(key) : "";
+  // When the model asked for was busy, say which one answered instead.
+  const said = key ? t(key) : "";
+  $("status").textContent = note ? [said, t("status.fallback", { model: note })].filter(Boolean).join(" · ") : said;
   // Text read from the screen has no window to paste back into.
   const pasteable = session.mode === "text" && session.source !== "screen";
   $("replace").hidden = !(current.kind !== "answer" && pasteable) || unchanged;

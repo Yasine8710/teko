@@ -8,10 +8,7 @@ use crate::{log, pebble, State};
 use serde::Serialize;
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager};
-use teko_ai::{
-    retry_on_quota, stream, AiError, CancellationToken, ChatRequest, Message, Part, Role,
-    QUOTA_RETRY_DELAY,
-};
+use teko_ai::{stream_resilient, AiError, CancellationToken, ChatRequest, Message, Part, Role};
 use teko_pebble::Mood;
 use teko_win::audio::{self, AudioError, Recorder};
 
@@ -199,8 +196,9 @@ async fn transcribe(app: &AppHandle, wav: &[u8]) -> Result<String, String> {
         }],
     };
     let token = CancellationToken::new();
-    let out = retry_on_quota(QUOTA_RETRY_DELAY, || stream(&cfg, &req, &token, |_| {}))
+    let out = stream_resilient(&cfg, &req, &token, |_| {})
         .await
+        .map(|a| a.text)
         .map_err(|e| {
             log(&format!("transcription failed: {e:?}"));
             e.user_message(&lang)

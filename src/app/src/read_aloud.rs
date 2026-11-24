@@ -132,7 +132,7 @@ pub fn selection(app: &AppHandle, translate: bool) {
     let run = begin(app);
     let app = app.clone();
     std::thread::spawn(move || {
-        let text = match teko_win::capture_selection(Duration::from_secs(2)) {
+        let text = match teko_win::capture_selection(Duration::from_secs(4)) {
             Ok(c) if !c.text.trim().is_empty() => c.text,
             Ok(_) => return finish(&app, &run, Some("empty")),
             Err(teko_win::CaptureError::Elevated) => return finish(&app, &run, Some("elevated")),
@@ -155,8 +155,8 @@ pub fn selection(app: &AppHandle, translate: bool) {
             };
             let lang = spoken_language(&s);
             tauri::async_runtime::spawn(async move {
-                match teko_ai::stream(&cfg, &req, &run.token, |_| {}).await {
-                    Ok(text) => speak(&app, run, text, s, lang),
+                match teko_ai::stream_resilient(&cfg, &req, &run.token, |_| {}).await {
+                    Ok(answer) => speak(&app, run, answer.text, s, lang),
                     Err(teko_ai::AiError::Cancelled) => {}
                     Err(e) => {
                         log(&format!("read translation: {e:?}"));

@@ -468,6 +468,21 @@ def test_no_picture_row_for_ordinary_selections(browser, base):
     assert not Bubble(browser, base, text_state()).visible("#shot")
 
 
+def test_a_busy_model_is_named_in_the_status_line(browser, base):
+    b = Bubble(browser, base, text_state())
+    b.page.keyboard.press("f")
+    rid = b.last_run_id()
+    b.emit("ai://done", {"id": rid, "text": FIXED, "diff": diff_segs(SELECTION, FIXED), "note": "gemini-flash-latest"})
+    b.page.wait_for_selector("#copy", state="visible")
+    assert b.text("#status") == "Fixed · Answered by gemini-flash-latest (yours was busy)"
+    plain = Bubble(browser, base, text_state())
+    plain.page.keyboard.press("f")
+    rid = plain.last_run_id()
+    plain.emit("ai://done", {"id": rid, "text": FIXED, "diff": diff_segs(SELECTION, FIXED), "note": None})
+    plain.page.wait_for_selector("#copy", state="visible")
+    assert plain.text("#status") == "Fixed"
+
+
 def test_paste_failure_says_copied(browser, base):
     b = Bubble(browser, base, text_state(), bubble_replace={"reject": "copied"})
     b.page.keyboard.press("r")

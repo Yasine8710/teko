@@ -193,7 +193,7 @@ async fn gemini_streams_sse_split_across_chunks() {
     assert_eq!(deltas, ["Hel", "lo \u{e9}"]);
     let req = req_rx.await.unwrap();
     assert!(req.starts_with(
-        "POST /v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse HTTP/1.1"
+        "POST /v1beta/models/gemini-flash-lite-latest:streamGenerateContent?alt=sse HTTP/1.1"
     ));
     assert!(req.contains("x-goog-api-key: k"));
     assert!(req.contains("\"system_instruction\":{\"parts\":[{\"text\":\"Be brief.\"}]}"));
@@ -322,9 +322,9 @@ async fn http_429_is_quota() {
 }
 
 #[tokio::test]
-async fn http_500_is_other_with_detail() {
+async fn a_plain_client_error_keeps_its_detail() {
     let (base, _rx) = mock(
-        "500 Internal Server Error",
+        "400 Bad Request",
         vec!["{\"error\":{\"message\":\"boom\"}}"],
         false,
     )
@@ -333,7 +333,7 @@ async fn http_500_is_other_with_detail() {
     assert_eq!(
         r,
         Err(AiError::Other(
-            "the AI service answered with error 500 (boom)".into()
+            "the AI service answered with error 400 (boom)".into()
         ))
     );
 }
@@ -466,7 +466,7 @@ async fn validate_key_ok_and_bad() {
         Ok(())
     );
     let req = req_rx.await.unwrap();
-    assert!(req.starts_with("GET /v1beta/models/gemini-3.8-flash HTTP/1.1"));
+    assert!(req.starts_with("GET /v1beta/models/gemini-flash-lite-latest HTTP/1.1"));
     assert!(req.contains("x-goog-api-key: k"));
 
     let (base, req_rx) = mock("401 Unauthorized", vec!["{}"], false).await;
@@ -544,7 +544,7 @@ fn user_messages_cover_five_languages() {
 #[test]
 fn default_models() {
     let c = ProviderConfig::new(Provider::Gemini, None);
-    assert_eq!(c.model, "gemini-3.8-flash");
+    assert_eq!(c.model, "gemini-flash-lite-latest");
     assert_eq!(c.base_url, None);
     assert_eq!(Provider::Anthropic.default_model(), "claude-haiku-5-5");
     assert_eq!(Provider::OpenAI.default_model(), "gpt-6-luna");
@@ -606,4 +606,200 @@ async fn list_models_reads_the_endpoint_and_maps_errors() {
         list_models(&cfg(Provider::OpenAI, &base)).await,
         Err(AiError::Other(_))
     ));
+}
+
+// ---------- resilience: busy, quota and fallback ----------
+
+const OK_STREAM: &str = "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"hello\"}],\"role\":\"model\"}}]}\r\n\r\n";
+const FAST: Delays = Delays {
+    busy: Duration::from_millis(1),
+    quota: Duration::from_millis(1),
+};
+
+async fn resilient(
+    base: &str,
+    provider: Provider,
+    model: &str,
+) -> (Result<Answer, AiError>, Vec<String>) {
+    let client = build_client().unwrap();
+    let cfg = ProviderConfig {
+        model: model.into(),
+        ..cfg(provider, base)
+    };
+    let mut deltas = Vec::new();
+    let r = stream_resilient_with(
+        &client,
+        &cfg,
+        &hello(),
+        &CancellationToken::new(),
+        |d| deltas.push(d.to_string()),
+        IDLE_TIMEOUT,
+        FAST,
+    )
+    .await;
+    (r, deltas)
+}
+
+fn model_of(req: &str) -> String {
+    let line = req.lines().next().unwrap_or("");
+    line.split("/models/")
+        .nth(1)
+        .and_then(|r| r.split(':').next())
+        .unwrap_or("")
+        .to_string()
+}
+
+const BUSY_BODY: &str = "{\"error\":{\"code\":503,\"message\":\"This model is currently experiencing high demand.\",\"status\":\"UNAVAILABLE\"}}";
+
+#[tokio::test]
+async fn a_busy_model_is_retried_once_on_the_same_model() {
+    let (base, reqs) = mock_seq(vec![
+        ("503 Service Unavailable", vec![BUSY_BODY]),
+        ("200 OK", vec![OK_STREAM]),
+    ])
+    .await;
+    let (r, deltas) = resilient(&base, Provider::Gemini, "gemini-flash-lite-latest").await;
+    let a = r.unwrap();
+    assert_eq!(
+        (a.text.as_str(), a.fell_back, a.model.as_str()),
+        ("hello", false, "gemini-flash-lite-latest")
+    );
+    assert_eq!(deltas, ["hello"]);
+    let reqs = reqs.await.unwrap();
+    assert_eq!(
+        reqs.iter().map(|r| model_of(r)).collect::<Vec<_>>(),
+        ["gemini-flash-lite-latest", "gemini-flash-lite-latest"]
+    );
+}
+
+#[tokio::test]
+async fn a_model_that_stays_busy_hands_over_to_a_lighter_one() {
+    let (base, reqs) = mock_seq(vec![
+        ("503 Service Unavailable", vec![BUSY_BODY]),
+        ("503 Service Unavailable", vec![BUSY_BODY]),
+        ("200 OK", vec![OK_STREAM]),
+    ])
+    .await;
+    let (r, _) = resilient(&base, Provider::Gemini, "gemini-3.8-flash").await;
+    let a = r.unwrap();
+    assert!(a.fell_back, "{a:?}");
+    assert_eq!(a.model, "gemini-flash-lite-latest");
+    let models: Vec<String> = reqs.await.unwrap().iter().map(|r| model_of(r)).collect();
+    assert_eq!(
+        models,
+        [
+            "gemini-3.8-flash",
+            "gemini-3.8-flash",
+            "gemini-flash-lite-latest"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_model_out_of_quota_hands_over_at_once_without_waiting() {
+    let (base, reqs) = mock_seq(vec![
+        (
+            "429 Too Many Requests",
+            vec!["{\"error\":{\"status\":\"RESOURCE_EXHAUSTED\"}}"],
+        ),
+        ("200 OK", vec![OK_STREAM]),
+    ])
+    .await;
+    let (r, _) = resilient(&base, Provider::Gemini, "gemini-3.8-flash").await;
+    assert!(r.unwrap().fell_back);
+    assert_eq!(
+        reqs.await.unwrap().len(),
+        2,
+        "one failed call, then the fallback"
+    );
+}
+
+#[tokio::test]
+async fn every_model_failing_gives_the_last_plain_error() {
+    let mut script = Vec::new();
+    for _ in 0..6 {
+        script.push(("503 Service Unavailable", vec![BUSY_BODY]));
+    }
+    let (base, reqs) = mock_seq(script).await;
+    let (r, _) = resilient(&base, Provider::Gemini, "gemini-3.8-flash").await;
+    assert_eq!(r, Err(AiError::Busy));
+    assert_eq!(reqs.await.unwrap().len(), 6, "3 models, each tried twice");
+}
+
+#[tokio::test]
+async fn a_provider_without_fallbacks_still_retries_once_then_reports() {
+    let (base, reqs) = mock_seq(vec![
+        ("503 Service Unavailable", vec![BUSY_BODY]),
+        ("503 Service Unavailable", vec![BUSY_BODY]),
+    ])
+    .await;
+    let (r, _) = resilient(&base, Provider::OpenAI, "gpt-x").await;
+    assert_eq!(r, Err(AiError::Busy));
+    assert_eq!(reqs.await.unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn a_bad_key_is_never_retried_or_switched() {
+    let (base, reqs) = mock_seq(vec![("401 Unauthorized", vec!["{}"])]).await;
+    let (r, _) = resilient(&base, Provider::Gemini, "gemini-3.8-flash").await;
+    assert_eq!(r, Err(AiError::BadKey));
+    assert_eq!(reqs.await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn cancelling_while_waiting_to_retry_stops_at_once() {
+    let (base, _reqs) = mock_seq(vec![("503 Service Unavailable", vec![BUSY_BODY])]).await;
+    let client = build_client().unwrap();
+    let cfg = ProviderConfig {
+        model: "m".into(),
+        ..cfg(Provider::OpenAI, &base)
+    };
+    let token = CancellationToken::new();
+    let slow = Delays {
+        busy: Duration::from_secs(30),
+        quota: Duration::from_secs(30),
+    };
+    let t2 = token.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        t2.cancel();
+    });
+    let started = std::time::Instant::now();
+    let r =
+        stream_resilient_with(&client, &cfg, &hello(), &token, |_| {}, IDLE_TIMEOUT, slow).await;
+    assert_eq!(r, Err(AiError::Cancelled));
+    assert!(started.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
+fn server_errors_are_busy_and_the_default_model_is_the_light_one() {
+    for s in [500u16, 502, 503, 504] {
+        assert_eq!(wire::classify(Some(s), BUSY_BODY), AiError::Busy, "{s}");
+    }
+    assert_eq!(wire::classify(Some(429), "{}"), AiError::Quota);
+    assert_eq!(Provider::Gemini.default_model(), "gemini-flash-lite-latest");
+    assert_eq!(
+        fallback_models(Provider::Gemini, "gemini-3.8-flash"),
+        ["gemini-flash-lite-latest", "gemini-flash-latest"]
+    );
+    assert_eq!(
+        fallback_models(Provider::Gemini, "gemini-flash-lite-latest"),
+        ["gemini-flash-latest"]
+    );
+    assert!(fallback_models(Provider::Anthropic, "claude-haiku-5-5").is_empty());
+    assert!(AiError::Busy.user_message("fr").contains("sollicitée"));
+}
+
+#[test]
+fn only_gemini_chat_models_are_listed() {
+    use serde_json::json;
+    let m = |name: &str| json!({"name": format!("models/{name}"), "supportedGenerationMethods": ["generateContent"]});
+    let list = json!({"models": [
+        m("gemini-flash-lite-latest"), m("gemini-3.8-pro"), m("antigravity-preview-05-2026"),
+        m("gemini-2.5-flash-image"), m("gemini-live-9"), m("gemini-embedding-001"), m("gemini-3.8-flash-tts"),
+        m("gemini-robotics-er-1.5"), m("learnlm-2.0-flash"), m("gemma-3-27b")]});
+    assert_eq!(
+        wire::parse_models(Provider::Gemini, &list),
+        ["gemini-3.8-pro", "gemini-flash-lite-latest"]
+    );
 }

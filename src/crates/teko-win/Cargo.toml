@@ -14,7 +14,7 @@ windows = { version = "0.61", features = [
   "Win32_System_LibraryLoader", "Win32_Graphics_Gdi", "Win32_Security",
   "Win32_Security_Credentials",
   # audio
-  "Win32_Media_Audio", "Win32_Devices_FunctionDiscovery", "Win32_UI_Shell_PropertiesSystem",
+  "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_System_Shutdown", "Win32_Devices_FunctionDiscovery", "Win32_UI_Shell_PropertiesSystem",
   "Win32_System_Com_StructuredStorage", "Win32_System_Variant",
   # tts
   "Media_SpeechSynthesis", "Media_Playback", "Media_Core", "Storage_Streams", "Foundation",

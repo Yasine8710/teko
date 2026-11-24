@@ -15,12 +15,17 @@ use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 static PASSWORD: AtomicIsize = AtomicIsize::new(0);
+static CLICKS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 static SERIAL: Mutex<()> = Mutex::new(());
 
 unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if m == WM_ACTIVATE && wp.0 & 0xFFFF != 0 {
         // Keep focus on the password edit whenever the window is activated.
         let _ = SetFocus(Some(HWND(PASSWORD.load(Ordering::SeqCst) as *mut _)));
+        return LRESULT(0);
+    }
+    if m == WM_COMMAND && wp.0 & 0xFFFF == 101 {
+        CLICKS.fetch_add(1, Ordering::SeqCst);
         return LRESULT(0);
     }
     DefWindowProcW(h, m, wp, lp)
@@ -178,7 +183,12 @@ fn uia_coverage_of_open_windows() {
         let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
         let mut r = RECT::default();
         let _ = GetWindowRect(h, &mut r);
-        if IsWindowVisible(h).as_bool() && GetWindowTextLengthW(h) > 0 && ex & WS_EX_TOOLWINDOW.0 == 0 && r.right - r.left > 100 && r.bottom - r.top > 60 {
+        if IsWindowVisible(h).as_bool()
+            && GetWindowTextLengthW(h) > 0
+            && ex & WS_EX_TOOLWINDOW.0 == 0
+            && r.right - r.left > 100
+            && r.bottom - r.top > 60
+        {
             v.push(h.0 as isize);
         }
         true.into()
@@ -187,9 +197,25 @@ fn uia_coverage_of_open_windows() {
     unsafe {
         let _ = EnumWindows(Some(collect), LPARAM(&mut wins as *mut _ as isize));
     }
-    let interactive = ["Button", "Edit", "CheckBox", "ComboBox", "MenuItem", "TabItem", "ListItem", "Hyperlink", "RadioButton", "SplitButton", "TreeItem", "Slider"];
+    let interactive = [
+        "Button",
+        "Edit",
+        "CheckBox",
+        "ComboBox",
+        "MenuItem",
+        "TabItem",
+        "ListItem",
+        "Hyperlink",
+        "RadioButton",
+        "SplitButton",
+        "TreeItem",
+        "Slider",
+    ];
     let mut seen = std::collections::HashSet::new();
-    println!("{:<22} {:>6} {:>7} {:>9} {:>8}", "program", "nodes", "named", "actionable", "ms");
+    println!(
+        "{:<22} {:>6} {:>7} {:>9} {:>8}",
+        "program", "nodes", "named", "actionable", "ms"
+    );
     for h in wins {
         let name = foreground::process_name(h).unwrap_or_else(|| "?".into());
         if !seen.insert(name.clone()) {
@@ -204,11 +230,66 @@ fn uia_coverage_of_open_windows() {
         match rx.recv_timeout(Duration::from_secs(6)) {
             Ok((Ok(nodes), took)) => {
                 let named = nodes.iter().filter(|n| !n.name.trim().is_empty()).count();
-                let act = nodes.iter().filter(|n| interactive.contains(&n.control_type) && !n.name.trim().is_empty()).count();
-                println!("{name:<22} {:>6} {named:>7} {act:>9} {:>8}", nodes.len(), took.as_millis());
+                let act = nodes
+                    .iter()
+                    .filter(|n| interactive.contains(&n.control_type) && !n.name.trim().is_empty())
+                    .count();
+                println!(
+                    "{name:<22} {:>6} {named:>7} {act:>9} {:>8}",
+                    nodes.len(),
+                    took.as_millis()
+                );
             }
             Ok((Err(e), _)) => println!("{name:<22} error {e}"),
             Err(_) => println!("{name:<22} timed out after 6 s"),
         }
     }
+}
+
+#[test]
+fn press_finds_a_button_by_name_in_any_case_and_clicks_it_without_the_mouse() {
+    let _s = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let w = win();
+    let before = CLICKS.load(Ordering::SeqCst);
+    let r = uia::press(w.hwnd, "send").unwrap();
+    assert_eq!(
+        r,
+        uia::Pressed::Done {
+            name: "Send".into(),
+            how: "pressed"
+        }
+    );
+    thread::sleep(Duration::from_millis(150));
+    assert_eq!(
+        CLICKS.load(Ordering::SeqCst),
+        before + 1,
+        "the window got exactly one click"
+    );
+    // a part of the name is enough
+    assert!(matches!(
+        uia::press(w.hwnd, "Sen").unwrap(),
+        uia::Pressed::Done { .. }
+    ));
+}
+
+#[test]
+fn press_says_what_it_did_find_when_the_name_is_not_there() {
+    let _s = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let w = win();
+    let before = CLICKS.load(Ordering::SeqCst);
+    match uia::press(w.hwnd, "Save as").unwrap() {
+        uia::Pressed::NotFound { seen } => assert!(seen.iter().any(|n| n == "Send"), "{seen:?}"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(CLICKS.load(Ordering::SeqCst), before, "nothing was clicked");
+}
+
+#[test]
+fn name_matching_prefers_exact_then_start_then_inside() {
+    assert_eq!(uia::name_score("Save", "save"), 3);
+    assert_eq!(uia::name_score("Save as...", "save"), 2);
+    assert_eq!(uia::name_score("Auto Save", "save"), 1);
+    assert_eq!(uia::name_score("Open", "save"), 0);
+    assert_eq!(uia::name_score("", "save"), 0);
+    assert_eq!(uia::name_score("Save", ""), 0);
 }

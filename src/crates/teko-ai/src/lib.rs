@@ -7,6 +7,7 @@ use std::time::Duration;
 use reqwest::{Client, Response};
 pub use tokio_util::sync::CancellationToken;
 
+pub mod agent;
 pub mod speech;
 #[cfg(test)]
 mod tests;

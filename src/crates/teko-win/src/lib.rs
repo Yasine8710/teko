@@ -5,6 +5,7 @@ pub mod audio;
 pub mod autostart;
 pub mod capture;
 pub mod clipboard;
+pub mod control;
 pub mod foreground;
 pub mod input;
 pub mod keys;

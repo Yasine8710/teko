@@ -9,7 +9,12 @@ use windows::Win32::Foundation::POINT;
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
 };
-use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, IUIAutomationElement};
+use windows::Win32::UI::Accessibility::{
+    CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationExpandCollapsePattern,
+    IUIAutomationInvokePattern, IUIAutomationSelectionItemPattern, IUIAutomationTogglePattern,
+    UIA_ExpandCollapsePatternId, UIA_InvokePatternId, UIA_SelectionItemPatternId,
+    UIA_TogglePatternId,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UiNode {
@@ -172,4 +177,122 @@ mod tests {
         assert_eq!(control_type_name(50041), "Unknown");
         assert_eq!(control_type_name(0), "Unknown");
     }
+}
+
+/// What pressing a control by name did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Pressed {
+    /// Pressed it: the control's own name, and how ("pressed", "toggled", "selected", "opened").
+    Done { name: String, how: &'static str },
+    /// Nothing in the window has that name; a few names that are there, to try again with.
+    NotFound { seen: Vec<String> },
+    /// The control is a password field: never pressed.
+    Password,
+}
+
+/// Control types a person means by "press" or "click".
+const PRESSABLE: [&str; 12] = [
+    "Button",
+    "CheckBox",
+    "Hyperlink",
+    "ListItem",
+    "MenuItem",
+    "RadioButton",
+    "SplitButton",
+    "TabItem",
+    "TreeItem",
+    "ComboBox",
+    "DataItem",
+    "Custom",
+];
+
+/// How well `name` matches `wanted`: 3 exact, 2 starts with, 1 contains, 0 no (case ignored).
+pub fn name_score(name: &str, wanted: &str) -> u8 {
+    let (n, q) = (name.trim().to_lowercase(), wanted.trim().to_lowercase());
+    if q.is_empty() || n.is_empty() {
+        0
+    } else if n == q {
+        3
+    } else if n.starts_with(&q) {
+        2
+    } else if n.contains(&q) {
+        1
+    } else {
+        0
+    }
+}
+
+/// Presses the control named `wanted` in window `h` without moving the mouse: the best match
+/// among buttons, links, menu items, tabs and the like, using the control's own Invoke, Toggle,
+/// Select or Expand action. Reads at most 3000 controls.
+pub fn press(h: isize, wanted: &str) -> Result<Pressed> {
+    with_uia(|uia| unsafe {
+        let walker = uia.ControlViewWalker()?;
+        let mut stack = vec![uia.ElementFromHandle(hwnd(h))?];
+        let mut best: Option<(u8, usize, IUIAutomationElement, String)> = None;
+        let mut seen = Vec::new();
+        let mut visited = 0usize;
+        while let Some(e) = stack.pop() {
+            visited += 1;
+            if visited > 3000 {
+                break;
+            }
+            if let (Ok(name), Ok(ct)) = (e.CurrentName(), e.CurrentControlType()) {
+                let name = name.to_string();
+                let ct = control_type_name(ct.0);
+                let usable = e.CurrentIsEnabled().is_ok_and(|b| b.as_bool())
+                    && !e.CurrentIsOffscreen().is_ok_and(|b| b.as_bool());
+                if PRESSABLE.contains(&ct) && usable && !name.trim().is_empty() {
+                    if seen.len() < 30 {
+                        seen.push(name.clone());
+                    }
+                    let score = name_score(&name, wanted);
+                    if score > 0
+                        && best.as_ref().is_none_or(|(s, len, _, _)| {
+                            (score, std::cmp::Reverse(name.len())) > (*s, std::cmp::Reverse(*len))
+                        })
+                    {
+                        best = Some((score, name.len(), e.clone(), name.clone()));
+                    }
+                }
+            }
+            let mut kids = Vec::new();
+            let mut child = walker.GetFirstChildElement(&e).ok();
+            while let Some(c) = child {
+                child = walker.GetNextSiblingElement(&c).ok();
+                kids.push(c);
+            }
+            stack.extend(kids.into_iter().rev());
+        }
+        let Some((_, _, e, name)) = best else {
+            return Ok(Pressed::NotFound { seen });
+        };
+        if e.CurrentIsPassword().is_ok_and(|b| b.as_bool()) {
+            return Ok(Pressed::Password);
+        }
+        let how = if let Ok(p) =
+            e.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)
+        {
+            p.Invoke()?;
+            "pressed"
+        } else if let Ok(p) =
+            e.GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId)
+        {
+            p.Toggle()?;
+            "toggled"
+        } else if let Ok(p) =
+            e.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId)
+        {
+            p.Select()?;
+            "selected"
+        } else if let Ok(p) =
+            e.GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(UIA_ExpandCollapsePatternId)
+        {
+            p.Expand()?;
+            "opened"
+        } else {
+            return Ok(Pressed::NotFound { seen });
+        };
+        Ok(Pressed::Done { name, how })
+    })
 }

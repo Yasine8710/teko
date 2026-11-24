@@ -1213,6 +1213,173 @@ async fn streaming_refuses_providers_without_a_voice() {
     assert!(matches!(r, Err(AiError::Other(m)) if m.contains("Ollama")));
 }
 
+// ---- voice commands ----
+
+fn tools_stub() -> serde_json::Value {
+    serde_json::json!([{"functionDeclarations": [{"name": "volume", "description": "x", "parameters": {"type": "object", "properties": {}}}]}])
+}
+
+fn calls_reply(calls: &[(&str, serde_json::Value)]) -> &'static str {
+    let parts: Vec<_> = calls
+        .iter()
+        .map(|(n, a)| serde_json::json!({"functionCall": {"name": n, "args": a}}))
+        .collect();
+    leak(serde_json::json!({"candidates": [{"content": {"role": "model", "parts": parts}}]}))
+}
+
+async fn ask(
+    cfg: &ProviderConfig,
+    input: agent::Input<'_>,
+) -> Result<Vec<agent::FunctionCall>, AiError> {
+    let never = CancellationToken::new();
+    agent::plan_with(
+        &reqwest::Client::new(),
+        cfg,
+        "system words",
+        &tools_stub(),
+        input,
+        &never,
+        Duration::from_secs(5),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn a_spoken_request_goes_to_gemini_as_audio_with_the_functions_and_comes_back_as_calls() {
+    let reply = calls_reply(&[
+        ("heard", serde_json::json!({"text": "set the volume"})),
+        ("volume", serde_json::json!({"set": 30})),
+    ]);
+    let (base, req) = mock("200 OK", vec![reply], false).await;
+    let calls = ask(&gemini_cfg(&base), agent::Input::Audio(b"RIFFfakeWAVE"))
+        .await
+        .unwrap();
+    assert_eq!(calls.len(), 2);
+    assert_eq!(
+        (calls[0].name.as_str(), calls[1].name.as_str()),
+        ("heard", "volume")
+    );
+    assert_eq!(calls[1].args["set"], 30);
+    let req = req.await.unwrap();
+    assert!(
+        req.starts_with("POST /v1beta/models/gemini-flash-lite-latest:generateContent "),
+        "{req}"
+    );
+    assert!(req.to_ascii_lowercase().contains("x-goog-api-key: k-test"));
+    let body: serde_json::Value =
+        serde_json::from_str(req.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+    assert_eq!(
+        body["systemInstruction"]["parts"][0]["text"],
+        "system words"
+    );
+    assert_eq!(
+        body["contents"][0]["parts"][0]["inlineData"]["mimeType"],
+        "audio/wav"
+    );
+    assert_eq!(
+        body["contents"][0]["parts"][0]["inlineData"]["data"],
+        b64(b"RIFFfakeWAVE")
+    );
+    assert!(
+        body["contents"][0]["parts"][1]["text"]
+            .as_str()
+            .unwrap()
+            .contains("EVERY separate thing"),
+        "the audio is told to find every part"
+    );
+    assert_eq!(body["toolConfig"]["functionCallingConfig"]["mode"], "ANY");
+    assert_eq!(
+        body["tools"][0]["functionDeclarations"][0]["name"],
+        "volume"
+    );
+    assert_eq!(body["generationConfig"]["temperature"], 0);
+}
+
+#[tokio::test]
+async fn typed_text_goes_as_text_and_a_reply_without_calls_is_empty_not_an_error() {
+    let (base, req) = mock(
+        "200 OK",
+        vec![r#"{"candidates": [{"content": {"parts": [{"text": "Sorry"}]}}]}"#],
+        false,
+    )
+    .await;
+    let calls = ask(&gemini_cfg(&base), agent::Input::Text("do something odd"))
+        .await
+        .unwrap();
+    assert!(calls.is_empty());
+    let req = req.await.unwrap();
+    let body: serde_json::Value =
+        serde_json::from_str(req.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+    assert_eq!(body["contents"][0]["parts"][0]["text"], "do something odd");
+    assert!(body["contents"][0]["parts"][0].get("inlineData").is_none());
+}
+
+#[tokio::test]
+async fn a_busy_or_limited_model_hands_over_to_the_next_one() {
+    let ok = calls_reply(&[("volume", serde_json::json!({"set": 5}))]);
+    let (base, task) = mock_seq(vec![
+        ("429 Too Many Requests", vec!["{}"]),
+        ("503 Service Unavailable", vec!["{}"]),
+        ("200 OK", vec![ok]),
+    ])
+    .await;
+    // the person's own model first, then the two the chat falls back to
+    let cfg = ProviderConfig {
+        model: "gemini-pro-latest".into(),
+        ..gemini_cfg(&base)
+    };
+    let calls = ask(&cfg, agent::Input::Text("quiet")).await.unwrap();
+    assert_eq!(calls.len(), 1);
+    let reqs = task.await.unwrap();
+    assert_eq!(reqs.len(), 3);
+    assert!(
+        reqs[0].contains("gemini-pro-latest:generateContent")
+            && reqs[1].contains("flash-lite-latest")
+            && reqs[2].contains("gemini-flash-latest")
+    );
+}
+
+#[tokio::test]
+async fn a_bad_key_stops_at_once_and_other_providers_are_refused_before_any_request() {
+    let (base, task) = mock_seq(vec![("403 Forbidden", vec!["{}"])]).await;
+    assert_eq!(
+        ask(&gemini_cfg(&base), agent::Input::Text("x"))
+            .await
+            .unwrap_err(),
+        AiError::BadKey
+    );
+    assert_eq!(task.await.unwrap().len(), 1);
+    let err = ask(&openai_cfg("http://127.0.0.1:1"), agent::Input::Text("x"))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&err, AiError::Other(m) if m.contains("Gemini") && m.contains("OpenAI")),
+        "{err:?}"
+    );
+}
+
+#[tokio::test]
+async fn cancelling_a_slow_plan_stops_it() {
+    let (base, _) = mock("200 OK", vec![], true).await;
+    let cancel = CancellationToken::new();
+    let c2 = cancel.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        c2.cancel();
+    });
+    let r = agent::plan_with(
+        &reqwest::Client::new(),
+        &gemini_cfg(&base),
+        "s",
+        &tools_stub(),
+        agent::Input::Text("x"),
+        &cancel,
+        Duration::from_secs(5),
+    )
+    .await;
+    assert_eq!(r.unwrap_err(), AiError::Cancelled);
+}
+
 // ---- timing probe (not part of the normal run; needs a real key in TEKO_PROBE_KEY) ----
 
 /// Times Gemini speech: how long until the first audio, and until the last. Prints only timings
@@ -1477,5 +1644,94 @@ async fn speech_stream_first_audio() {
             bytes,
             bytes as f64 / 48_000.0
         );
+    }
+}
+
+/// Planning latency: one Gemini call that turns a request (text, or spoken audio) into function
+/// calls. Prints timings and the names of the functions called, never the key or the audio.
+/// Run: TEKO_PROBE_KEY=... TEKO_PROBE_WAV=path cargo test -p teko-ai plan_latency_probe -- --ignored --nocapture
+#[tokio::test]
+#[ignore]
+async fn plan_latency_probe() {
+    use std::time::Instant;
+    let key = std::env::var("TEKO_PROBE_KEY").expect("TEKO_PROBE_KEY");
+    let wav = std::fs::read(std::env::var("TEKO_PROBE_WAV").expect("TEKO_PROBE_WAV")).unwrap();
+    let client = client().unwrap();
+    let tools = serde_json::json!([{ "functionDeclarations": [
+        {"name": "volume", "description": "Set the system volume to a percent (0-100), or change it by a signed amount.", "parameters": {"type": "object", "properties": {"set": {"type": "integer"}, "change": {"type": "integer"}}}},
+        {"name": "mute", "description": "Mute, unmute or toggle the sound.", "parameters": {"type": "object", "properties": {"mode": {"type": "string", "enum": ["on", "off", "toggle"]}}, "required": ["mode"]}},
+        {"name": "open", "description": "Open an app, a website, a file, a folder or a Windows settings page by name or address.", "parameters": {"type": "object", "properties": {"target": {"type": "string"}}, "required": ["target"]}},
+        {"name": "window", "description": "Act on the focused window or all windows.", "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["minimize", "maximize", "restore", "close", "snap_left", "snap_right", "show_desktop"]}}, "required": ["action"]}},
+        {"name": "media", "description": "Media keys.", "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["play_pause", "next", "previous"]}}, "required": ["action"]}},
+        {"name": "type_text", "description": "Type text into the focused field.", "parameters": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}},
+        {"name": "press", "description": "Press a button, menu item or link in the focused window by its visible name.", "parameters": {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}},
+        {"name": "keys", "description": "Press a key combination such as ctrl+s.", "parameters": {"type": "object", "properties": {"combo": {"type": "string"}}, "required": ["combo"]}},
+        {"name": "find_file", "description": "Find files by name on this PC.", "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}},
+        {"name": "timer", "description": "Start a timer.", "parameters": {"type": "object", "properties": {"seconds": {"type": "integer"}, "label": {"type": "string"}}, "required": ["seconds"]}},
+        {"name": "refuse", "description": "Use when the request is unsafe or impossible (payments, passwords, admin windows).", "parameters": {"type": "object", "properties": {"reason": {"type": "string"}}, "required": ["reason"]}}
+    ]}]);
+    let system = "You control a Windows PC. Answer ONLY with function calls, in the order they must run. Prefer the simplest function. Never invent file paths.";
+    let call = |label: &'static str, parts: serde_json::Value| {
+        let body = serde_json::json!({
+            "systemInstruction": {"parts": [{"text": system}]},
+            "contents": [{"role": "user", "parts": parts}],
+            "tools": tools.clone(),
+            "toolConfig": {"functionCallingConfig": {"mode": "ANY"}},
+            "generationConfig": {"temperature": 0, "thinkingConfig": {"thinkingLevel": "minimal"}},
+        });
+        let (client, key) = (client, key.clone());
+        async move {
+            let t0 = Instant::now();
+            let resp = client
+                .post("https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent")
+                .header("x-goog-api-key", key)
+                .header("content-type", "application/json")
+                .body(body.to_string())
+                .send()
+                .await
+                .unwrap();
+            let status = resp.status().as_u16();
+            let text = resp.text().await.unwrap();
+            let ms = t0.elapsed().as_millis();
+            let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+            let calls: Vec<String> = v["candidates"][0]["content"]["parts"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|p| p["functionCall"]["name"].as_str().map(str::to_string))
+                .collect();
+            println!("{label}: status {status}, {ms} ms, calls {calls:?}");
+        }
+    };
+    let text = |t: &str| serde_json::json!([{"text": t}]);
+    for _ in 0..3 {
+        call(
+            "text  two actions ",
+            text("Set the volume to thirty and open Spotify"),
+        )
+        .await;
+    }
+    for _ in 0..2 {
+        call("text  press button", text("Click Save in this window")).await;
+    }
+    call(
+        "text  refusal     ",
+        text("Pay the invoice on the bank website"),
+    )
+    .await;
+    use base64::Engine as _;
+    let audio = base64::engine::general_purpose::STANDARD.encode(&wav);
+    for _ in 0..3 {
+        call("audio two actions ", serde_json::json!([{"inlineData": {"mimeType": "audio/wav", "data": audio}}, {"text": "The audio is the request."}])).await;
+    }
+    for _ in 0..4 {
+        call(
+            "audio v2 explicit   ",
+            serde_json::json!([
+                {"inlineData": {"mimeType": "audio/wav", "data": audio}},
+                {"text": "The audio is what the person said. Work out EVERY separate thing they asked for and make one function call for each, in order. A request with two parts needs two calls."}
+            ]),
+        )
+        .await;
     }
 }

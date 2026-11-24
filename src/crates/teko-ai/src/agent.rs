@@ -1,0 +1,125 @@
+//! Voice commands, AI side: one request that turns what the person said (audio, or text) into
+//! function calls. Only the shape of the exchange lives here; what the functions are, and
+//! whether a call is allowed, is decided by the caller (`teko_core::command`).
+//!
+//! Measured on 2026-11-25 with Gemini's light model: text to plan takes 0.5 to 0.7 s; audio to
+//! plan about 1 s when the service is quiet and 2 to 5 s when it is busy.
+
+use std::time::Duration;
+
+use base64::Engine as _;
+use serde_json::{json, Value};
+
+use crate::{
+    client, fallback_models, guard, ok_or_error, wire, AiError, CancellationToken, Provider,
+    ProviderConfig,
+};
+
+/// A plan is a short answer; wait longer than a chat's first byte, not forever.
+pub const PLAN_TIMEOUT: Duration = Duration::from_secs(25);
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct FunctionCall {
+    pub name: String,
+    pub args: Value,
+}
+
+pub enum Input<'a> {
+    Text(&'a str),
+    /// A WAV recording of the person speaking.
+    Audio(&'a [u8]),
+}
+
+/// What the AI is asked to do with the audio, which an earlier trial showed it must be told
+/// plainly: without it, a two-part request came back as one call.
+const AUDIO_NOTE: &str = "The audio is what the person said. Work out EVERY separate thing they asked for and make one function call for each, in order. A request with two parts needs two calls.";
+
+pub async fn plan(
+    cfg: &ProviderConfig,
+    system: &str,
+    tools: &Value,
+    input: Input<'_>,
+    cancel: &CancellationToken,
+) -> Result<Vec<FunctionCall>, AiError> {
+    plan_with(client()?, cfg, system, tools, input, cancel, PLAN_TIMEOUT).await
+}
+
+fn parts(input: &Input<'_>) -> Value {
+    match input {
+        Input::Text(t) => json!([{"text": t}]),
+        Input::Audio(wav) => json!([
+            {"inlineData": {"mimeType": "audio/wav", "data": base64::engine::general_purpose::STANDARD.encode(wav)}},
+            {"text": AUDIO_NOTE}
+        ]),
+    }
+}
+
+pub(crate) async fn plan_with(
+    client: &reqwest::Client,
+    cfg: &ProviderConfig,
+    system: &str,
+    tools: &Value,
+    input: Input<'_>,
+    cancel: &CancellationToken,
+    idle: Duration,
+) -> Result<Vec<FunctionCall>, AiError> {
+    if cancel.is_cancelled() {
+        return Err(AiError::Cancelled);
+    }
+    if cfg.provider != Provider::Gemini {
+        return Err(AiError::Other(format!(
+            "Voice commands need Gemini; {} can't take them yet.",
+            cfg.provider.name()
+        )));
+    }
+    let key = wire::key(cfg)?;
+    let base = wire::base(cfg);
+    let body = json!({
+        "systemInstruction": {"parts": [{"text": system}]},
+        "contents": [{"role": "user", "parts": parts(&input)}],
+        "tools": tools,
+        "toolConfig": {"functionCallingConfig": {"mode": "ANY"}},
+        "generationConfig": {"temperature": 0, "thinkingConfig": {"thinkingLevel": "minimal"}},
+    })
+    .to_string();
+    let mut models = vec![cfg.model.clone()];
+    models.extend(
+        fallback_models(Provider::Gemini, &cfg.model)
+            .into_iter()
+            .map(String::from),
+    );
+    let mut last = AiError::Busy;
+    for model in models {
+        let rb = client
+            .post(format!("{base}/v1beta/models/{model}:generateContent"))
+            .header("x-goog-api-key", key)
+            .header("content-type", "application/json")
+            .body(body.clone());
+        let resp = guard(cancel, idle, rb.send()).await?;
+        let resp = match ok_or_error(resp, cancel, idle).await {
+            Ok(r) => r,
+            // This model is busy or out of quota: the next one has its own.
+            Err(e @ (AiError::Busy | AiError::Quota)) => {
+                last = e;
+                continue;
+            }
+            Err(e) => return Err(e),
+        };
+        let text = guard(cancel, idle, resp.text()).await?;
+        let v: Value = serde_json::from_str(&text)
+            .map_err(|_| AiError::Other("the AI's answer was not readable".into()))?;
+        return Ok(v["candidates"][0]["content"]["parts"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|p| {
+                let f = p.get("functionCall")?;
+                Some(FunctionCall {
+                    name: f["name"].as_str()?.to_string(),
+                    args: f.get("args").cloned().unwrap_or(Value::Null),
+                })
+            })
+            .collect());
+    }
+    Err(last)
+}

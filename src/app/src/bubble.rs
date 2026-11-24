@@ -35,6 +35,11 @@ pub struct Open {
     pub actions: Vec<ActionView>,
     /// Seconds of quiet after an answer before the bubble closes itself; 0 never.
     pub auto_close: u32,
+    /// "selection" (text from another app), "screen" (text read from a picked area) or "ask".
+    pub source: &'static str,
+    /// A small picture of the picked area, shown so the person sees what "Ask about the picture"
+    /// would send. The full picture stays in the session until they ask.
+    pub shot: Option<String>,
 }
 
 impl Open {
@@ -48,6 +53,31 @@ impl Open {
             voice,
             actions: Vec::new(),
             auto_close: s.auto_close_secs,
+            source: "ask",
+            shot: None,
+        }
+    }
+
+    /// The bubble for text read from a picked screen area. No text: the picture alone, with a
+    /// notice saying why.
+    pub(crate) fn screen(
+        s: &Settings,
+        text: &str,
+        shot: String,
+        notice: Option<&'static str>,
+    ) -> Self {
+        let has_text = !text.trim().is_empty();
+        Open {
+            mode: if has_text { "text" } else { "ask" },
+            actions: if has_text {
+                action_views(s, text)
+            } else {
+                Vec::new()
+            },
+            selection: text.to_string(),
+            source: "screen",
+            shot: Some(shot),
+            ..Open::ask(s, notice, None)
         }
     }
 }
@@ -96,6 +126,8 @@ pub(crate) struct Session {
     /// The finished exchanges so far (what the user asked, what Teko answered): context for a
     /// follow-up and the content of Continue in chat.
     pub history: Vec<(String, String)>,
+    /// The picked screen area as a PNG, sent to the provider only by "Ask about the picture".
+    pub picture: Option<Vec<u8>>,
 }
 
 pub(crate) static SESSION: Mutex<Option<Session>> = Mutex::new(None);
@@ -147,6 +179,7 @@ pub fn show(app: &AppHandle, open: Open, hwnd: isize, pebble: Rect) {
         cancel: None,
         answer: None,
         history: Vec::new(),
+        picture: None,
     });
     let w = match window(app) {
         Ok(w) => w,
@@ -318,6 +351,8 @@ pub fn open_from_capture(app: &AppHandle, res: Result<Captured, CaptureError>) {
         notice,
         voice: None,
         auto_close: s.auto_close_secs,
+        source: "selection",
+        shot: None,
     };
     show(app, open, hwnd, anchor);
 }
@@ -333,6 +368,13 @@ pub(crate) fn anchor_or_cursor(landed: Option<Rect>) -> Rect {
             bottom: y,
         }
     })
+}
+
+/// Keeps the picked area's picture with the open bubble.
+pub fn set_picture(png: Vec<u8>) {
+    if let Some(x) = session().as_mut() {
+        x.picture = Some(png);
+    }
 }
 
 pub fn is_open() -> bool {
@@ -448,7 +490,7 @@ pub fn run_action(app: AppHandle, id: u64, action: Action) -> Result<(), String>
         })?;
     let def = match &action {
         Action::Run { id, .. } => list.iter().find(|a| a.id == *id),
-        Action::Ask { .. } | Action::FollowUp { .. } => None,
+        Action::Ask { .. } | Action::FollowUp { .. } | Action::AskPicture { .. } => None,
     };
     let cfg = ai_config(&settings_for(&s, def))?;
     let ran = Ran {
@@ -465,7 +507,19 @@ pub fn run_action(app: AppHandle, id: u64, action: Action) -> Result<(), String>
         _ => Vec::new(),
     };
     let follow_up = !earlier.is_empty();
-    let req = follow_up_request(&earlier, &prompt.system, &prompt.user);
+    let mut req = follow_up_request(&earlier, &prompt.system, &prompt.user);
+    if matches!(action, Action::AskPicture { .. }) {
+        let png = session()
+            .as_ref()
+            .and_then(|x| x.picture.clone())
+            .ok_or("generic")?;
+        if let Some(last) = req.messages.last_mut() {
+            last.content.push(Part::Image {
+                mime: "image/png".into(),
+                data_b64: crate::chat::base64(&png),
+            });
+        }
+    }
     let token = CancellationToken::new();
     {
         let mut g = session();

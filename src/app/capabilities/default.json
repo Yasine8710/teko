@@ -1,1 +1,1 @@
-{ "identifier": "default", "windows": ["bubble", "settings", "onboarding", "chat", "crash"], "permissions": ["core:default"] }
+{ "identifier": "default", "windows": ["bubble", "settings", "onboarding", "chat", "crash", "region-*"], "permissions": ["core:default"] }

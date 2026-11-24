@@ -93,3 +93,11 @@ Run by the owner on their PC. Tick only after seeing it work. v1.0.0 ships only 
 - [ ] First Esc in the bubble stops speech; second Esc closes it. Holding Esc never closes it.
 - [ ] A cancelled or superseded answer never starts speaking later.
 - [ ] Missing voices and playback failures show plain notices.
+
+## Screen tools (#19)
+- [ ] Tap the shortcut with nothing selected: the Ask bubble shows "Alt+S Screen". Click it or press Alt+S: every monitor dims and a crosshair appears. Drag over some text: the bubble returns with that text quoted and the usual actions (Explain, Translate...).
+- [ ] On two monitors with different scaling (for example 100% and 150%): drag on each one; the picked area matches what you dragged, also on a monitor left of or above the main one.
+- [ ] Esc or a right click cancels the picker on every monitor. A tiny click lets you drag again.
+- [ ] The picked text has no Replace button. "Ask about the picture" shows a small thumbnail first and sends the picture only when you press it; ask it about something that is not text (a chart, a photo).
+- [ ] An area with no text says so and still offers the picture. Windows OCR missing a language says how to add it.
+- [ ] Nothing about the picture is written to teko.log or the chat history.

@@ -5,6 +5,7 @@ pub mod diff;
 pub mod dock;
 pub mod history;
 pub mod languages;
+pub mod region;
 pub mod settings;
 pub mod shortcut;
 pub mod speech;

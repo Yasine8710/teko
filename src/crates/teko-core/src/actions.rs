@@ -322,6 +322,11 @@ pub enum Action {
     Ask {
         question: String,
     },
+    /// A question about a picture of part of the screen. The app attaches the picture, and only
+    /// when the person asks; an empty question asks what is in it.
+    AskPicture {
+        question: String,
+    },
     /// A question about the answer on screen; the app sends the earlier exchange with it.
     FollowUp {
         question: String,
@@ -396,6 +401,13 @@ pub fn language_name(code: &str) -> String {
     }
     .to_string()
 }
+
+pub const PICTURE_SYSTEM: &str = concat!(
+    "You answer questions about a picture of part of the user's screen. Answer briefly and ",
+    "clearly, in the language of the question. If the picture shows text, quote only what matters."
+);
+
+pub const DEFAULT_PICTURE_QUESTION: &str = "What is in this picture?";
 
 /// The system prompt for questions, also used for follow-ups.
 pub const ASK_SYSTEM: &str = "You are Teko, a helpful desktop assistant. Answer briefly and \
@@ -521,6 +533,18 @@ pub fn prompt_for(
     let has_text = !selection.trim().is_empty();
     let ui = language_name(ui_lang);
     match action {
+        Action::AskPicture { question } => {
+            let q = question.trim();
+            Ok(Prompt {
+                system: PICTURE_SYSTEM.to_string(),
+                user: if q.is_empty() {
+                    DEFAULT_PICTURE_QUESTION
+                } else {
+                    q
+                }
+                .to_string(),
+            })
+        }
         Action::FollowUp { question } => {
             let q = question.trim();
             if q.is_empty() {
@@ -584,7 +608,7 @@ pub fn kind_of(action: &Action, list: &[Resolved]) -> Kind {
             .iter()
             .find(|a| a.id == *id)
             .map_or(Kind::Answer, |a| a.kind),
-        Action::Ask { .. } | Action::FollowUp { .. } => Kind::Answer,
+        Action::Ask { .. } | Action::FollowUp { .. } | Action::AskPicture { .. } => Kind::Answer,
     }
 }
 
@@ -601,6 +625,15 @@ pub fn turn_text(action: &Action, list: &[Resolved], selection: &str) -> String 
     match action {
         Action::Ask { question } => with(question.trim().to_string()),
         Action::FollowUp { question } => question.trim().to_string(),
+        Action::AskPicture { question } => {
+            let q = question.trim();
+            let q = if q.is_empty() {
+                DEFAULT_PICTURE_QUESTION
+            } else {
+                q
+            };
+            format!("About a picture of my screen: {q}")
+        }
         Action::Run { id, target_lang } => {
             let head = match id.as_str() {
                 "fix" => "Fix this text:".to_string(),
@@ -935,6 +968,35 @@ mod tests {
         );
         assert_eq!(kind_of(&f, &all()), Kind::Answer);
         assert_eq!(turn_text(&f, &all(), "ignored selection"), "and in French?");
+    }
+
+    #[test]
+    fn a_picture_question_defaults_and_is_an_answer() {
+        let go = |q: &str| {
+            let a = Action::AskPicture { question: q.into() };
+            (
+                prompt_for(&a, &all(), "", "en", &PromptOpts::default()).unwrap(),
+                turn_text(&a, &all(), ""),
+            )
+        };
+        let (p, turn) = go("  what does this error say? ");
+        assert_eq!(
+            (p.system.as_str(), p.user.as_str()),
+            (PICTURE_SYSTEM, "what does this error say?")
+        );
+        assert_eq!(
+            turn,
+            "About a picture of my screen: what does this error say?"
+        );
+        let (p, turn) = go("   ");
+        assert_eq!(
+            p.user, DEFAULT_PICTURE_QUESTION,
+            "an empty question asks what is in it"
+        );
+        assert!(turn.ends_with(DEFAULT_PICTURE_QUESTION));
+        let json: Action =
+            serde_json::from_str(r#"{"kind":"ask_picture","question":"x"}"#).unwrap();
+        assert_eq!(kind_of(&json, &all()), Kind::Answer);
     }
 
     #[test]

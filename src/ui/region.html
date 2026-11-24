@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Teko</title>
+<link rel="stylesheet" href="theme.css">
+<style>
+  html, body { background: transparent; height: 100%; overflow: hidden; user-select: none; cursor: crosshair; }
+  /* Before dragging, the whole screen is dimmed a little. */
+  .dim { position: fixed; inset: 0; background: rgba(5, 6, 8, 0.38); }
+  .dim[hidden], .sel[hidden], .size[hidden] { display: none; }
+  /* While dragging, the rectangle is clear and the huge shadow dims everything around it. */
+  .sel {
+    position: fixed; border: 1.5px solid var(--accent); border-radius: 3px;
+    box-shadow: 0 0 0 100vmax rgba(5, 6, 8, 0.52);
+  }
+  .size {
+    position: fixed; padding: 3px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600;
+    color: var(--on-accent); background: var(--accent); pointer-events: none; white-space: nowrap;
+  }
+  .hint {
+    position: fixed; top: 22px; left: 50%; transform: translateX(-50%);
+    padding: 9px 16px; border-radius: 999px; background: var(--surface); color: var(--text);
+    box-shadow: inset 0 0 0 1px var(--line), 0 8px 24px rgba(0, 0, 0, 0.45);
+    font-size: 13px; pointer-events: none; display: flex; gap: 10px; align-items: center;
+  }
+</style>
+</head>
+<body>
+  <div class="dim" id="dim"></div>
+  <div class="sel" id="sel" hidden></div>
+  <div class="size" id="size" hidden></div>
+  <div class="hint"><span data-i18n="region.hint"></span><kbd>Esc</kbd></div>
+<script type="module" src="lib/region.js"></script>
+</body>
+</html>

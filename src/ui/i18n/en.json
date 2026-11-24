@@ -199,5 +199,14 @@
   "set.tts_preview.help": "Hear the saved voice and speed. Press Esc to stop.",
   "set.tts_preview.text": "Hello, I am Teko. I can read your answers aloud.",
   "set.read_answers": "Read answers aloud",
-  "set.read_answers.help": "Read finished answers, or the first paragraphs of long answers. Esc stops speech first."
+  "set.read_answers.help": "Read finished answers, or the first paragraphs of long answers. Esc stops speech first.",
+  "tool.screen": "Screen",
+  "shot.help": "Only you decide: the picture is sent when you press this.",
+  "shot.ask": "Ask about the picture",
+  "region.hint": "Drag over what you want to read or ask about.",
+  "region.size": "{w} × {h}",
+  "err.no_text": "No text found in that area. You can still ask about the picture.",
+  "err.ocr_language": "Windows has no text-reading language installed for that. Add one in Windows Settings > Language.",
+  "err.ocr_failed": "Teko could not read the text in that area. You can still ask about the picture.",
+  "err.screen_failed": "Teko could not take a picture of that area. Try again."
 }

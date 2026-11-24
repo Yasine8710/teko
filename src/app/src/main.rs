@@ -10,6 +10,7 @@ mod log_audit;
 mod onboarding;
 mod pebble;
 mod read_aloud;
+mod screen_tools;
 mod settings_win;
 mod shortcut;
 mod voice;
@@ -95,6 +96,9 @@ fn main() {
             commands::validate_key,
             commands::provider_models,
             commands::get_settings,
+            screen_tools::screen_pick,
+            screen_tools::region_done,
+            screen_tools::region_cancel,
             commands::get_autostart,
             commands::set_autostart,
             commands::search_languages,

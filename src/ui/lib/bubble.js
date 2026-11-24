@@ -104,6 +104,28 @@ function caret() {
   return b;
 }
 
+/** In the Ask box (no selection): the tools that start somewhere else, like picking a screen area. */
+function renderTools(on) {
+  const box = $("tools");
+  box.hidden = !on;
+  box.replaceChildren();
+  if (!on) return;
+  const b = document.createElement("button");
+  b.className = "chip";
+  b.dataset.tool = "screen";
+  const k = document.createElement("kbd");
+  k.textContent = "Alt+S";
+  const label = document.createElement("span");
+  label.textContent = t("tool.screen");
+  b.append(k, label);
+  b.addEventListener("click", pickScreen);
+  box.append(b);
+}
+
+function pickScreen() {
+  invoke("screen_pick").catch((e) => noticeText(String(e)));
+}
+
 /** The best-fitting actions as chips; the rest sit behind "More". */
 function renderChips(actions) {
   const primary = actions.filter((a) => a.primary).map(chip);
@@ -160,6 +182,9 @@ function open(s) {
     setState("streaming", "thinking");
   } else setState("idle", "idle");
   $("lang-pop").hidden = true;
+  $("shot").hidden = !s.shot;
+  if (s.shot) $("shot-img").src = s.shot;
+  renderTools(s.mode === "ask" && !s.voice && !s.shot);
   showNotice(s.notice);
   bubble.classList.remove("shown");
   requestAnimationFrame(() => bubble.classList.add("shown"));
@@ -177,9 +202,11 @@ async function run(actionId, question, targetLang, followUp = false) {
   notice(null);
   setState("streaming", "thinking");
   const action =
-    actionId === "ask"
-      ? { kind: followUp ? "follow_up" : "ask", question }
-      : { kind: "run", id: actionId, ...(targetLang ? { target_lang: targetLang } : {}) };
+    actionId === "ask_picture"
+      ? { kind: "ask_picture", question: question ?? "" }
+      : actionId === "ask"
+        ? { kind: followUp ? "follow_up" : "ask", question }
+        : { kind: "run", id: actionId, ...(targetLang ? { target_lang: targetLang } : {}) };
   try {
     await invoke("run_action", { id, action });
   } catch (code) {
@@ -209,7 +236,9 @@ function onDone({ id, text, diff }) {
   const unchanged = diff && diff.every((s) => s.kind === "same");
   const key = unchanged ? "status.unchanged" : DONE_STATUS[current.action];
   $("status").textContent = key ? t(key) : "";
-  $("replace").hidden = !(current.kind !== "answer" && session.mode === "text") || unchanged;
+  // Text read from the screen has no window to paste back into.
+  const pasteable = session.mode === "text" && session.source !== "screen";
+  $("replace").hidden = !(current.kind !== "answer" && pasteable) || unchanged;
   $("copy").textContent = t("button.copy");
   $("to-chat").hidden = false;
   ask.placeholder = t("ask.follow_up");
@@ -305,6 +334,11 @@ document.addEventListener("keydown", (e) => {
     if (q) run("ask", q, undefined, bubble.dataset.state === "done");
     return;
   }
+  // Alt+S in the Ask box (a bare S would fire while you start typing a question).
+  if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === "s" && !$("tools").hidden) {
+    e.preventDefault();
+    return pickScreen();
+  }
   const plain = !e.ctrlKey && !e.altKey && !e.metaKey && e.key.length === 1;
   // Only the chips you can see have keys: the rest would fire while you start typing a question.
   const shown = (a) => a.primary || !$("more").hidden;
@@ -321,6 +355,7 @@ ask.addEventListener("input", () => (typed = ask.value !== ""));
 $("replace").addEventListener("click", replace);
 $("copy").addEventListener("click", copy);
 $("expand").addEventListener("click", toggleExpand);
+$("ask-picture").addEventListener("click", () => run("ask_picture", ask.value.trim()));
 $("to-chat").addEventListener("click", () => invoke("continue_in_chat").catch((e) => noticeText(String(e))));
 
 // The window is sized to the bubble (plus the shadow padding around it).

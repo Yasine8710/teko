@@ -415,6 +415,59 @@ def test_the_content_security_policy_is_enforced_by_the_harness(browser, base):
     b.errors.clear()
 
 
+PIXEL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+
+
+def test_screen_tool_in_the_ask_box(browser, base):
+    b = Bubble(browser, base, ask_state())
+    assert b.visible("#tools") and b.text("#tools").replace(chr(10), " ") == "Alt+S Screen"
+    b.page.click('#tools .chip[data-tool="screen"]')
+    assert len(b.calls("screen_pick")) == 1
+    b.page.keyboard.press("Alt+s")
+    assert len(b.calls("screen_pick")) == 2, "Alt+S starts the picker"
+    typing = Bubble(browser, base, ask_state())
+    typing.page.keyboard.type("ssh keys")
+    assert typing.page.input_value("#ask") == "ssh keys" and typing.calls("screen_pick") == []
+    for st in [text_state(), ask_state(voice=3), ask_state(shot=PIXEL, source="screen")]:
+        assert not Bubble(browser, base, st).visible("#tools")
+
+
+def test_text_read_from_the_screen_has_no_replace_and_shows_the_picture(browser, base):
+    b = Bubble(browser, base, text_state(selection="Error 404: page not found", source="screen", shot=PIXEL))
+    assert b.visible("#shot") and b.page.get_attribute("#shot-img", "src") == PIXEL
+    assert "Error 404" in b.text("#quote")
+    b.page.keyboard.press("f")
+    rid = b.last_run_id()
+    b.emit("ai://done", {"id": rid, "text": "Error 404: page not found.", "diff": diff_segs("Error 404: page not found", "Error 404: page not found.")})
+    b.page.wait_for_selector("#copy", state="visible")
+    assert not b.visible("#replace"), "there is no window to paste screen text back into"
+    b.shot("17-screen-text.png")
+
+
+def test_the_picture_is_asked_about_only_when_the_button_is_pressed(browser, base):
+    b = Bubble(browser, base, text_state(selection="Error 404", source="screen", shot=PIXEL))
+    assert b.calls("run_action") == [], "opening the bubble sends nothing"
+    b.page.fill("#ask", "what does this error mean?")
+    b.page.click("#ask-picture")
+    assert b.calls("run_action")[-1]["action"] == {"kind": "ask_picture", "question": "what does this error mean?"}
+    plain = Bubble(browser, base, text_state(selection="Error 404", source="screen", shot=PIXEL))
+    plain.page.click("#ask-picture")
+    assert plain.calls("run_action")[-1]["action"] == {"kind": "ask_picture", "question": ""}, "an empty box asks what is in it"
+
+
+def test_an_area_without_text_offers_the_picture_alone(browser, base):
+    b = Bubble(browser, base, ask_state(shot=PIXEL, source="screen", notice="no_text"))
+    assert "No text found in that area" in b.text("#notice-text")
+    assert b.visible("#shot") and not b.visible("#chips") and not b.visible("#tools")
+    b.shot("18-screen-no-text.png")
+    for code, words in [("ocr_language", "no text-reading language"), ("ocr_failed", "could not read"), ("screen_failed", "could not take a picture")]:
+        assert words in Bubble(browser, base, ask_state(notice=code)).text("#notice-text"), code
+
+
+def test_no_picture_row_for_ordinary_selections(browser, base):
+    assert not Bubble(browser, base, text_state()).visible("#shot")
+
+
 def test_paste_failure_says_copied(browser, base):
     b = Bubble(browser, base, text_state(), bubble_replace={"reject": "copied"})
     b.page.keyboard.press("r")
@@ -431,8 +484,8 @@ def test_paste_failure_says_copied(browser, base):
 def test_ask_mode_types_letters_and_sends(browser, base):
     b = Bubble(browser, base, ask_state())
     assert not b.visible("#chips") and not b.visible("#quote")
-    for k in ["S", "D", "C"]:
-        assert f"{k}\n" not in b.text("#bubble"), "S/D/C hidden until they exist"
+    for k in ["D", "C"]:
+        assert f"{k}\n" not in b.text("#bubble"), "D and C stay hidden until Find and the agent exist"
     b.page.keyboard.type("find my notes")
     assert b.page.input_value("#ask") == "find my notes"
     assert b.calls("run_action") == []

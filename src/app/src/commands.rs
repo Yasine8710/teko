@@ -57,6 +57,13 @@ fn validate(s: &Settings) -> Result<(), String> {
     if !LANGS.contains(&s.ui_lang.as_str()) {
         return Err(format!("unknown language {}", s.ui_lang));
     }
+    s.actions.validate()?;
+    if !["default", "formal", "casual", "short"].contains(&s.rewrite_tone.as_str()) {
+        return Err(format!("unknown tone {}", s.rewrite_tone));
+    }
+    if s.translate_target.chars().count() > 40 {
+        return Err("That language name is too long.".into());
+    }
     if s.mic.chars().count() > 300 {
         return Err("That microphone id is too long.".into());
     }
@@ -89,7 +96,8 @@ pub fn save_settings(
 ) -> Result<Settings, String> {
     validate(&new)?;
     let old = state.0.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let new = keep_server_fields(&old, new);
+    let mut new = keep_server_fields(&old, new);
+    new.actions.tidy();
     shortcut::rebind(&app, &old.shortcut, &new.shortcut)?;
     *state.0.lock().unwrap_or_else(|e| e.into_inner()) = new.clone();
     crate::sync_tray(&app, &new);

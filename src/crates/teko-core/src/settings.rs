@@ -1,3 +1,4 @@
+use crate::actions::ActionsConfig;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -26,6 +27,12 @@ pub struct Settings {
     pub model: String,
     /// UI language code: en, fr, ar, es or de.
     pub ui_lang: String,
+    /// Changes to the built-in actions and the user's own (Settings > Actions).
+    pub actions: ActionsConfig,
+    /// Rewrite tone: default, formal, casual or short.
+    pub rewrite_tone: String,
+    /// Where Translate goes: a language name or code; empty is the UI language.
+    pub translate_target: String,
     /// Microphone id from Windows; empty is the default microphone.
     pub mic: String,
     /// Write a crash report when Teko panics and offer to send it next start. Off by default.
@@ -43,6 +50,9 @@ impl Default for Settings {
             provider: "gemini".into(),
             model: String::new(),
             ui_lang: "en".into(),
+            actions: ActionsConfig::default(),
+            rewrite_tone: "default".into(),
+            translate_target: String::new(),
             mic: String::new(),
             crash_reports: false,
             onboarded: false,

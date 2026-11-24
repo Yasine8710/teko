@@ -174,6 +174,7 @@ fn open_bubble(app: &AppHandle, voice: u64, notice: Option<&'static str>) {
         selection: String::new(),
         notice,
         voice: (voice != 0).then_some(voice),
+        actions: Vec::new(),
     };
     bubble::show(app, open, 0, bubble::anchor_or_cursor(anchor));
 }

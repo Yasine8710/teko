@@ -66,6 +66,9 @@
     transition: background 0.12s, box-shadow 0.12s, color 0.12s;
   }
   .chip kbd { min-width: 18px; height: 18px; border-radius: 999px; }
+  .chip.more-btn { padding: 0 12px; color: var(--muted); }
+  .chip.more-btn[aria-expanded="true"] { color: var(--text); }
+  .chips + .chips { margin-top: 6px; }
   .chip:hover { background: rgba(255, 255, 255, 0.08); }
   .chip:focus-visible, .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .chip.on { background: var(--accent); color: var(--on-accent); font-weight: 600; box-shadow: none; }
@@ -140,12 +143,8 @@
     <span class="esc"><kbd>Esc</kbd></span>
   </header>
   <div class="quote" id="quote" hidden></div>
-  <div class="chips" id="chips">
-    <button class="chip" data-key="f" data-kind="fix"><kbd>F</kbd><span data-i18n="action.fix"></span></button>
-    <button class="chip" data-key="r" data-kind="rewrite"><kbd>R</kbd><span data-i18n="action.rewrite"></span></button>
-    <button class="chip" data-key="t" data-kind="translate"><kbd>T</kbd><span data-i18n="action.translate"></span></button>
-    <button class="chip" data-key="e" data-kind="explain"><kbd>E</kbd><span data-i18n="action.explain"></span></button>
-  </div>
+  <div class="chips" id="chips"></div>
+  <div class="chips" id="more" hidden></div>
   <div class="ask-row">
     <input class="ask" id="ask" autocomplete="off" spellcheck="false" data-i18n-placeholder="ask.placeholder_text">
     <kbd aria-hidden="true">↵</kbd>

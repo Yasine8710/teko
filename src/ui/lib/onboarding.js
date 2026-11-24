@@ -15,8 +15,8 @@ const EXAMPLES = {
   ask: "“Moved” means the meeting was changed to a different day. Here it is now on Thursday.",
 };
 const TASKS = [
-  { id: "fix", action: () => ({ kind: "fix" }), button: "action.fix" },
-  { id: "rewrite", action: () => ({ kind: "rewrite" }), button: "action.rewrite" },
+  { id: "fix", action: () => ({ kind: "run", id: "fix" }), button: "action.fix" },
+  { id: "rewrite", action: () => ({ kind: "run", id: "rewrite" }), button: "action.rewrite" },
   { id: "ask", action: (q) => ({ kind: "ask", question: q }), button: "ask.send" },
 ];
 

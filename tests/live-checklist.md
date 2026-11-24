@@ -50,3 +50,8 @@ Run by the owner on their PC. Tick only after seeing it work. v1.0.0 ships only 
 - [ ] After a crash (ask the developer for a build with a test crash), the next start shows "Teko closed unexpectedly" with the report. It has no chat text, key or your user name (the home folder reads %USERPROFILE%).
 - [ ] "Send report" opens a GitHub issue page with the text filled in and sends nothing by itself. (Needs the public teko-releases repo from #23.) "No thanks" deletes the report.
 - [ ] With the setting off, a crash leaves no file in %APPDATA%\Teko\crashes.
+
+## Actions (#30)
+- [ ] Select a single word: the first chips are Synonyms, Examples, Translate, Explain. Select a sentence: Fix, Rewrite, Translate, Explain. Select a paragraph: Summarize first. Select code or a link: Explain first.
+- [ ] "More" opens the other four actions. Their letter keys work only while More is open (typing a question that starts with S, I, X or Y never fires an action).
+- [ ] Summarize, Examples and Synonyms show an answer with Copy but never offer Replace. Simplify shows a word diff and Tab replaces.

@@ -102,8 +102,22 @@ class Bubble:
         return self.page.is_visible(sel)
 
 
+KEYS = {"fix": "f", "rewrite": "r", "translate": "t", "explain": "e", "summarize": "s", "simplify": "i", "examples": "x", "synonyms": "y"}
+KINDS = {"fix": "edit", "rewrite": "edit", "translate": "translate", "explain": "answer", "summarize": "answer",
+         "simplify": "edit", "examples": "answer", "synonyms": "answer"}
+
+
+def views(order=("fix", "rewrite", "translate", "explain", "summarize", "simplify", "examples", "synonyms"), custom=()):
+    """The action list the app sends: best fit first, the first four are chips."""
+    out = [{"id": i, "label": None, "key": KEYS[i], "kind": KINDS[i]} for i in order]
+    out += [{"id": f"custom{n}", "label": name, "key": str(n), "kind": "edit"} for n, name in custom]
+    for n, v in enumerate(out):
+        v["primary"] = n < 4
+    return out
+
+
 def text_state(**kw):
-    return {"lang": "en", "mode": "text", "selection": SELECTION, "notice": None, **kw}
+    return {"lang": "en", "mode": "text", "selection": SELECTION, "notice": None, "actions": views(), **kw}
 
 
 def ask_state(**kw):
@@ -119,7 +133,8 @@ def no_raw_keys(b):
 def test_text_mode_open(browser, base):
     b = Bubble(browser, base, text_state())
     assert [b.visible(f'.chip[data-key="{k}"]') for k in "frte"] == [True] * 4
-    assert b.text(".chips").replace("\n", " ").split() == ["F", "Fix", "R", "Rewrite", "T", "Translate", "E", "Explain"]
+    assert b.text("#chips").replace("\n", " ").split() == ["F", "Fix", "R", "Rewrite", "T", "Translate", "E", "Explain", "More"]
+    assert not b.visible("#more"), "the other actions wait behind More"
     assert SELECTION in b.text("#quote")
     assert b.page.evaluate("document.activeElement.id") == "ask"
     assert not b.visible(".actions") and not b.visible("#answer")
@@ -134,7 +149,7 @@ def test_fix_streams_then_diff_then_tab_replaces(browser, base):
     b = Bubble(browser, base, text_state())
     b.page.keyboard.press("f")
     run = b.calls("run_action")[-1]
-    assert run["action"] == {"kind": "fix"}, run
+    assert run["action"] == {"kind": "run", "id": "fix"}, run
     assert b.page.input_value("#ask") == "", "F must not type into Ask"
     rid = run["id"]
     for piece in ["Our meeting is moved ", "to Thursday because ", "the client"]:
@@ -173,11 +188,68 @@ def test_continue_in_chat_appears_after_an_answer(browser, base):
     assert len(b.calls("continue_in_chat")) == 1
 
 
+def test_more_expands_the_other_actions(browser, base):
+    b = Bubble(browser, base, text_state())
+    b.page.click(".more-btn")
+    assert b.visible("#more") and b.page.get_attribute(".more-btn", "aria-expanded") == "true"
+    assert b.text("#more").replace("\n", " ").split() == ["S", "Summarize", "I", "Simplify", "X", "Examples", "Y", "Synonyms"]
+    b.shot("12-more-actions.png")
+    b.page.click('#more .chip[data-id="summarize"]')
+    assert b.calls("run_action")[-1]["action"] == {"kind": "run", "id": "summarize"}
+    b.page.click(".more-btn")
+    assert not b.visible("#more")
+
+
+def test_only_visible_chips_have_keys(browser, base):
+    b = Bubble(browser, base, text_state())
+    b.page.keyboard.type("yes")
+    assert b.page.input_value("#ask") == "yes" and b.calls("run_action") == [], "Y is a letter while More is closed"
+    b = Bubble(browser, base, text_state())
+    b.page.click(".more-btn")
+    b.page.keyboard.press("y")
+    assert b.calls("run_action")[-1]["action"] == {"kind": "run", "id": "synonyms"}
+    assert b.page.locator('.chip[data-id="synonyms"].on').count() == 1
+
+
+def test_chip_order_follows_the_list_and_custom_names_show(browser, base):
+    word = views(order=("synonyms", "examples", "translate", "explain", "fix", "rewrite", "summarize", "simplify"),
+                 custom=[(1, "Tweet")])
+    b = Bubble(browser, base, text_state(selection="serendipity", actions=word))
+    assert b.page.locator("#chips .chip[data-id]").evaluate_all("c => c.map(x => x.dataset.id)") == ["synonyms", "examples", "translate", "explain"]
+    b.page.click(".more-btn")
+    assert "Tweet" in b.text("#more") and b.visible('#more .chip[data-key="1"]')
+    b.page.keyboard.press("1")
+    assert b.calls("run_action")[-1]["action"] == {"kind": "run", "id": "custom1"}
+    b.shot("13-word-actions.png")
+
+
+def test_answer_actions_never_offer_replace_edit_actions_do(browser, base):
+    b = Bubble(browser, base, text_state())
+    b.page.click(".more-btn")
+    b.page.keyboard.press("s")
+    rid = b.last_run_id()
+    b.emit("ai://done", {"id": rid, "text": "A short summary.", "diff": None})
+    b.page.wait_for_selector("#copy", state="visible")
+    assert not b.visible("#replace") and b.text("#status") == ""
+    b.page.keyboard.press("i")
+    rid = b.last_run_id()
+    b.emit("ai://done", {"id": rid, "text": "Simple words.", "diff": diff_segs(SELECTION, FIXED)})
+    b.page.wait_for_selector("#replace", state="visible")
+    assert b.text("#status") == "Simplified"
+
+
+def test_no_actions_in_ask_mode(browser, base):
+    b = Bubble(browser, base, ask_state())
+    assert b.page.locator("#chips .chip").count() == 0 and not b.visible("#more")
+    b.page.keyboard.type("fresh")
+    assert b.page.input_value("#ask") == "fresh" and b.calls("run_action") == []
+
+
 def test_paste_failure_says_copied(browser, base):
     b = Bubble(browser, base, text_state(), bubble_replace={"reject": "copied"})
     b.page.keyboard.press("r")
     rid = b.last_run_id()
-    assert b.calls("run_action")[-1]["action"] == {"kind": "rewrite"}
+    assert b.calls("run_action")[-1]["action"] == {"kind": "run", "id": "rewrite"}
     b.emit("ai://done", {"id": rid, "text": FIXED, "diff": diff_segs(SELECTION, FIXED)})
     b.page.keyboard.press("Tab")
     b.page.wait_for_selector(".notice.on")
@@ -211,7 +283,7 @@ def test_typing_first_makes_frte_letters(browser, base):
     assert b.calls("run_action") == []
     b.page.fill("#ask", "")
     b.page.keyboard.press("e")
-    assert b.calls("run_action")[-1]["action"] == {"kind": "explain"}
+    assert b.calls("run_action")[-1]["action"] == {"kind": "run", "id": "explain"}
 
 
 def test_no_key_offers_add_key(browser, base):

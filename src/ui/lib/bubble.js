@@ -8,15 +8,19 @@ const $ = (id) => document.getElementById(id);
 const bubble = $("bubble");
 const ask = $("ask");
 const answer = $("answer");
-const ACTIONS = { f: "fix", r: "rewrite", t: "translate", e: "explain" };
-const DONE_STATUS = { fix: "status.fixed", rewrite: "status.rewritten", translate: "status.translated" };
-const REPLACES = new Set(["fix", "rewrite", "translate"]);
+// What the status line says when an action that edits the text is done. Answers say nothing.
+const DONE_STATUS = {
+  fix: "status.fixed",
+  rewrite: "status.rewritten",
+  translate: "status.translated",
+  simplify: "status.simplified",
+};
 
-let session = { selection: "", mode: "ask" };
+let session = { selection: "", mode: "ask", actions: [] };
 let runId = 0; // events for older runs are ignored
-let current = null; // { id, kind, text }
+let current = null; // { id, action, kind, text }
 let voiceId = null; // the transcription this bubble waits for
-let typed = false; // once the user types, F/R/T/E are letters again
+let typed = false; // once the user types, the action keys are letters again
 
 function setState(state, mood) {
   bubble.dataset.state = state;
@@ -51,6 +55,43 @@ function showNotice(code) {
   else notice(null);
 }
 
+function chip(a) {
+  const b = document.createElement("button");
+  b.className = "chip";
+  b.dataset.id = a.id;
+  b.dataset.key = a.key;
+  const k = document.createElement("kbd");
+  k.textContent = a.key.toUpperCase();
+  const label = document.createElement("span");
+  label.textContent = a.label ?? t(`action.${a.id}`);
+  b.append(k, label);
+  b.addEventListener("click", () => run(a.id));
+  return b;
+}
+
+/** The best-fitting actions as chips; the rest sit behind "More". */
+function renderChips(actions) {
+  const primary = actions.filter((a) => a.primary).map(chip);
+  const extra = actions.filter((a) => !a.primary).map(chip);
+  $("chips").replaceChildren(...primary);
+  $("more").replaceChildren(...extra);
+  if (!extra.length) return;
+  const more = document.createElement("button");
+  more.className = "chip more-btn";
+  more.setAttribute("aria-expanded", "false");
+  more.textContent = t("chip.more");
+  more.addEventListener("click", () => {
+    const open = $("more").hidden;
+    $("more").hidden = !open;
+    more.setAttribute("aria-expanded", String(open));
+  });
+  $("chips").append(more);
+}
+
+function markChip(id) {
+  for (const c of document.querySelectorAll(".chip[data-id]")) c.classList.toggle("on", c.dataset.id === id);
+}
+
 /** Resets the bubble for a new selection (or none: Ask mode). */
 function open(s) {
   session = s;
@@ -59,14 +100,17 @@ function open(s) {
   runId++;
   const text = s.mode === "text";
   bubble.dataset.mode = s.mode;
+  session.actions ??= [];
+  renderChips(text ? session.actions : []);
   $("chips").hidden = !text;
+  $("more").hidden = true;
   $("quote").hidden = !text;
   $("quote").textContent = text ? s.selection.trim() : "";
   ask.value = "";
   ask.placeholder = t(text ? "ask.placeholder_text" : "ask.placeholder");
   answer.textContent = "";
   $("status").textContent = "";
-  for (const c of document.querySelectorAll(".chip")) c.classList.remove("on");
+  markChip(null);
   voiceId = s.voice ?? null;
   if (voiceId) {
     // A spoken question: wait for the transcript, then answer it like a typed one.
@@ -79,22 +123,23 @@ function open(s) {
   ask.focus();
 }
 
-async function run(kind, question) {
+async function run(actionId, question) {
   const id = ++runId;
-  current = { id, kind, text: "" };
-  for (const c of document.querySelectorAll(".chip")) c.classList.toggle("on", c.dataset.kind === kind);
+  const view = session.actions.find((a) => a.id === actionId);
+  current = { id, action: actionId, kind: view?.kind ?? "answer", text: "" };
+  markChip(actionId);
   answer.textContent = "";
   $("status").textContent = t("status.thinking");
   notice(null);
   setState("streaming", "thinking");
-  const action = kind === "ask" ? { kind, question } : { kind };
+  const action = actionId === "ask" ? { kind: "ask", question } : { kind: "run", id: actionId };
   try {
     await invoke("run_action", { id, action });
   } catch (code) {
     if (id !== runId) return;
     current = null;
     $("status").textContent = "";
-    for (const c of document.querySelectorAll(".chip")) c.classList.remove("on");
+    markChip(null);
     setState("idle", "oops");
     showNotice(String(code));
   }
@@ -115,9 +160,9 @@ function onDone({ id, text, diff }) {
   if (diff) renderDiff(diff);
   else answer.textContent = text;
   const unchanged = diff && diff.every((s) => s.kind === "same");
-  const key = unchanged ? "status.unchanged" : DONE_STATUS[current.kind];
+  const key = unchanged ? "status.unchanged" : DONE_STATUS[current.action];
   $("status").textContent = key ? t(key) : "";
-  $("replace").hidden = !(REPLACES.has(current.kind) && session.mode === "text") || unchanged;
+  $("replace").hidden = !(current.kind !== "answer" && session.mode === "text") || unchanged;
   $("copy").textContent = t("button.copy");
   $("to-chat").hidden = false;
   setState("done", "happy");
@@ -154,17 +199,18 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   const plain = !e.ctrlKey && !e.altKey && !e.metaKey && e.key.length === 1;
-  const kind = ACTIONS[e.key.toLowerCase()];
-  if (plain && kind && session.mode === "text" && !typed && ask.value === "") {
+  // Only the chips you can see have keys: the rest would fire while you start typing a question.
+  const shown = (a) => a.primary || !$("more").hidden;
+  const action = session.mode === "text" ? session.actions.find((a) => shown(a) && a.key === e.key.toLowerCase()) : null;
+  if (plain && action && !typed && ask.value === "") {
     e.preventDefault();
-    run(kind);
+    run(action.id);
   } else if (plain) {
     typed = true;
   }
 });
 ask.addEventListener("input", () => (typed = ask.value !== ""));
 
-for (const c of document.querySelectorAll(".chip")) c.addEventListener("click", () => run(c.dataset.kind));
 $("replace").addEventListener("click", replace);
 $("copy").addEventListener("click", copy);
 $("to-chat").addEventListener("click", () => invoke("continue_in_chat").catch((e) => noticeText(String(e))));

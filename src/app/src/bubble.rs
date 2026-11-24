@@ -11,9 +11,10 @@ use teko_ai::{
     retry_on_quota, stream, AiError, CancellationToken, ChatRequest, Message, Part, Provider,
     ProviderConfig, Role, QUOTA_RETRY_DELAY,
 };
-use teko_core::actions::{build_prompt, tidy, Action};
+use teko_core::actions::{self, tidy, Action, Kind, PromptOpts, Resolved};
 use teko_core::diff::{word_diff, Seg};
 use teko_core::dock::{bubble_origin, Rect};
+use teko_core::settings::Settings;
 use teko_pebble::window::{cursor_pos, work_area_at};
 use teko_pebble::Mood;
 use teko_win::{keys, CaptureError, Captured, PasteError};
@@ -30,6 +31,36 @@ pub struct Open {
     pub notice: Option<&'static str>,
     /// Set when the question was spoken: the id of the transcription the bubble is waiting for.
     pub voice: Option<u64>,
+    /// The actions to offer for this selection, best fit first; the first few are chips.
+    pub actions: Vec<ActionView>,
+}
+
+/// One action as the bubble needs it.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+pub struct ActionView {
+    pub id: String,
+    /// The user's name for it; None means the translated built-in name (`action.<id>`).
+    pub label: Option<String>,
+    pub key: String,
+    pub kind: Kind,
+    /// A chip; the rest wait under More.
+    pub primary: bool,
+}
+
+/// The actions for `selection`: the user's list, ordered by what was selected.
+pub(crate) fn action_views(s: &Settings, selection: &str) -> Vec<ActionView> {
+    let mut list = actions::resolve(&s.actions);
+    actions::order(&mut list, actions::classify(selection));
+    list.into_iter()
+        .enumerate()
+        .map(|(i, a)| ActionView {
+            primary: i < actions::PRIMARY,
+            key: a.key.to_string(),
+            label: a.name,
+            kind: a.kind,
+            id: a.id,
+        })
+        .collect()
 }
 
 pub(crate) struct Session {
@@ -235,8 +266,13 @@ pub fn open_from_capture(app: &AppHandle, res: Result<Captured, CaptureError>) {
         }
     });
     let open = Open {
-        lang: s.ui_lang,
+        lang: s.ui_lang.clone(),
         mode: if text { "text" } else { "ask" },
+        actions: if text {
+            action_views(&s, &selection)
+        } else {
+            Vec::new()
+        },
         selection,
         notice,
         voice: None,
@@ -294,6 +330,29 @@ pub(crate) fn ai_request(system: String, user: String) -> ChatRequest {
     }
 }
 
+/// The settings as one action sees them: its own provider and model when it has them. A model
+/// belongs to its provider, so a different provider without a model uses that provider's default.
+fn settings_for(s: &Settings, def: Option<&Resolved>) -> Settings {
+    let mut s = s.clone();
+    if let Some(d) = def {
+        if let Some(p) = d.provider.as_deref().filter(|p| *p != s.provider) {
+            s.provider = p.to_string();
+            s.model.clear();
+        }
+        if let Some(m) = &d.model {
+            s.model = m.clone();
+        }
+    }
+    s
+}
+
+pub(crate) fn prompt_opts(s: &Settings) -> PromptOpts {
+    PromptOpts {
+        tone: actions::Tone::parse(&s.rewrite_tone),
+        translate_target: s.translate_target.clone(),
+    }
+}
+
 /// The provider, saved key and chosen model from the settings. Err is a UI code: no_key or generic.
 pub(crate) fn ai_config(s: &teko_core::settings::Settings) -> Result<ProviderConfig, &'static str> {
     let Some(prov) = provider(&s.provider) else {
@@ -309,28 +368,6 @@ pub(crate) fn ai_config(s: &teko_core::settings::Settings) -> Result<ProviderCon
         cfg.model = s.model.trim().to_string();
     }
     Ok(cfg)
-}
-
-/// What the user asked, as a chat message: the action in words with the selection under it.
-pub(crate) fn turn_text(action: &Action, selection: &str) -> String {
-    let sel = selection.trim();
-    let with = |head: String| {
-        if sel.is_empty() {
-            head
-        } else {
-            format!("{head}\n\n{sel}")
-        }
-    };
-    match action {
-        Action::Ask { question } => with(question.trim().to_string()),
-        Action::Fix => with("Fix this text:".into()),
-        Action::Rewrite => with("Rewrite this text:".into()),
-        Action::Explain => with("Explain this:".into()),
-        Action::Translate {
-            target_lang: Some(l),
-        } => with(format!("Translate this into {l}:")),
-        Action::Translate { target_lang: None } => with("Translate this:".into()),
-    }
 }
 
 /// "Continue in chat": the last exchange becomes a thread and the chat window opens on it.
@@ -358,8 +395,25 @@ pub fn run_action(app: AppHandle, id: u64, action: Action) -> Result<(), String>
         Some(x) => (x.open.selection.clone(), x.open.lang.clone()),
         None => return Err("generic".into()),
     };
-    let prompt = build_prompt(&action, &selection, &lang).ok_or("empty")?;
-    let cfg = ai_config(&s)?;
+    let list = actions::resolve(&s.actions);
+    let prompt =
+        actions::prompt_for(&action, &list, &selection, &lang, &prompt_opts(&s)).map_err(|e| {
+            match e {
+                actions::PromptError::Empty => "empty",
+                actions::PromptError::Unknown => "generic",
+            }
+        })?;
+    let def = match &action {
+        Action::Run { id, .. } => list.iter().find(|a| a.id == *id),
+        Action::Ask { .. } => None,
+    };
+    let cfg = ai_config(&settings_for(&s, def))?;
+    let ran = Ran {
+        kind: actions::kind_of(&action, &list),
+        turn: actions::turn_text(&action, &list, &selection),
+        selection: selection.clone(),
+        lang: lang.clone(),
+    };
     let req = ai_request(prompt.system, prompt.user);
     let token = CancellationToken::new();
     {
@@ -380,27 +434,35 @@ pub fn run_action(app: AppHandle, id: u64, action: Action) -> Result<(), String>
             })
         })
         .await;
-        finish(&app, id, &action, &selection, &lang, res);
+        finish(&app, id, &ran, res);
     });
     Ok(())
 }
 
-fn finish(
-    app: &AppHandle,
-    id: u64,
-    action: &Action,
-    selection: &str,
-    lang: &str,
-    res: Result<String, AiError>,
-) {
+/// What a finished run needs to know about the request that started it.
+struct Ran {
+    kind: Kind,
+    /// The request as a chat message, for Continue in chat.
+    turn: String,
+    selection: String,
+    lang: String,
+}
+
+fn finish(app: &AppHandle, id: u64, ran: &Ran, res: Result<String, AiError>) {
+    let Ran {
+        kind,
+        turn,
+        selection,
+        lang,
+    } = ran;
     {
         let mut g = session();
         match g.as_mut() {
             Some(x) if x.run == id => {
                 x.cancel = None;
                 if let Ok(text) = &res {
-                    x.answer = action.replaces().then(|| tidy(selection, text));
-                    x.last = Some((turn_text(action, selection), text.trim().to_string()));
+                    x.answer = kind.replaces().then(|| tidy(selection, text));
+                    x.last = Some((turn.clone(), text.trim().to_string()));
                 }
             }
             _ => return, // closed or superseded
@@ -409,7 +471,7 @@ fn finish(
     match res {
         Ok(text) => {
             let text = text.trim().to_string();
-            let diff = action.is_edit().then(|| word_diff(selection.trim(), &text));
+            let diff = kind.is_edit().then(|| word_diff(selection.trim(), &text));
             let _ = app.emit_to(LABEL, "ai://done", Done { id, text, diff });
             set_mood(app, Mood::Happy);
         }
@@ -481,24 +543,6 @@ pub async fn bubble_replace(app: AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn turn_text_names_the_action_and_keeps_the_selection() {
-        assert_eq!(
-            turn_text(&Action::Fix, " teh cat "),
-            "Fix this text:\n\nteh cat"
-        );
-        let ask = Action::Ask {
-            question: " why? ".into(),
-        };
-        assert_eq!(turn_text(&ask, ""), "why?");
-        assert_eq!(turn_text(&ask, "some text"), "why?\n\nsome text");
-        let tr = Action::Translate {
-            target_lang: Some("French".into()),
-        };
-        assert_eq!(turn_text(&tr, "hi"), "Translate this into French:\n\nhi");
-        assert_eq!(turn_text(&Action::Explain, ""), "Explain this:");
-    }
 
     #[test]
     fn every_settings_provider_maps() {

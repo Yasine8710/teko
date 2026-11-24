@@ -5,7 +5,7 @@ use crate::bubble::{ai_config, ai_request, Delta, Done, Failed};
 use crate::{log, pebble, State};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 use teko_ai::{retry_on_quota, stream, AiError, CancellationToken, QUOTA_RETRY_DELAY};
-use teko_core::actions::{build_prompt, Action};
+use teko_core::actions::{self, Action, ActionsConfig, PromptOpts};
 use teko_core::diff::word_diff;
 use teko_core::settings;
 
@@ -46,7 +46,13 @@ pub fn practice_run(
         return Err("generic".into());
     }
     let s = state.0.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let prompt = build_prompt(&action, &text, &s.ui_lang).ok_or("empty")?;
+    // The practice teaches the built-in actions, whatever the user later changes.
+    let list = actions::resolve(&ActionsConfig::default());
+    let prompt = actions::prompt_for(&action, &list, &text, &s.ui_lang, &PromptOpts::default())
+        .map_err(|e| match e {
+            actions::PromptError::Empty => "empty",
+            actions::PromptError::Unknown => "generic",
+        })?;
     let cfg = ai_config(&s)?;
     let req = ai_request(prompt.system, prompt.user);
     let lang = s.ui_lang;
@@ -61,7 +67,9 @@ pub fn practice_run(
         match res {
             Ok(out) => {
                 let out = out.trim().to_string();
-                let diff = action.is_edit().then(|| word_diff(text.trim(), &out));
+                let diff = actions::kind_of(&action, &list)
+                    .is_edit()
+                    .then(|| word_diff(text.trim(), &out));
                 let _ = app.emit_to(
                     LABEL,
                     "practice://done",

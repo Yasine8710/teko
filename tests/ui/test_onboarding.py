@@ -149,7 +149,7 @@ def test_practice_three_tasks_stream_diff_and_never_touch_other_apps(browser, ba
     assert SELECTION in o.text("#sample")
     o.page.click("#task-run")
     run = o.calls("practice_run")[-1]
-    assert run["action"] == {"kind": "fix"} and run["text"] == SELECTION
+    assert run["action"] == {"kind": "run", "id": "fix"} and run["text"] == SELECTION
     o.emit("practice://delta", {"id": run["id"], "text": "Our meeting is moved "})
     assert o.text("#result") == "Our meeting is moved "
     o.emit("practice://delta", {"id": run["id"] + 99, "text": "stale"})
@@ -163,7 +163,7 @@ def test_practice_three_tasks_stream_diff_and_never_touch_other_apps(browser, ba
     assert o.text("#task-count") == "Try 2 of 3"
     o.page.click("#task-run")
     run = o.calls("practice_run")[-1]
-    assert run["action"] == {"kind": "rewrite"}
+    assert run["action"] == {"kind": "run", "id": "rewrite"}
     o.emit("practice://done", {"id": run["id"], "text": "Rewritten.", "diff": diff_segs(SELECTION, FIXED)})
     o.page.click("#task-next")
 

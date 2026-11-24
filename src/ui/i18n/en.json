@@ -150,5 +150,11 @@
   "crash.send": "Send report",
   "crash.copy": "Copy",
   "crash.copied": "Copied",
-  "crash.discard": "No thanks, delete it"
+  "crash.discard": "No thanks, delete it",
+  "chip.more": "More",
+  "action.summarize": "Summarize",
+  "action.simplify": "Simplify",
+  "action.examples": "Examples",
+  "action.synonyms": "Synonyms",
+  "status.simplified": "Simplified"
 }

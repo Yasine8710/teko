@@ -17,10 +17,23 @@ DEFAULTS = {
     "tts_voice": "", "tts_speed": 1.0, "read_answers": False,
     "chat_shortcut": "Alt+Q", "speak_shortcut": "Ctrl+Alt+R", "translate_shortcut": "Ctrl+Alt+T",
     "voice_engine": "provider", "provider_voice": "", "sfx_enabled": True, "sfx_volume": 60,
+    "pebble_life": {"personality": "playful", "custom": [], "energy": 6},
     "provider": "gemini", "model": "", "ui_lang": "en", "mic": "", "crash_reports": False, "rewrite_tone": "default", "translate_target": "", "auto_close_secs": 0,
 }
 MODELS = {"default": "gemini-3.8-flash", "models": ["gemini-3.8-flash", "gemini-3.8-pro"], "error": None}
 PROVIDER_VOICES = {"provider": "Gemini", "available": True, "voices": ["Zephyr", "Puck", "Kore", "Fenrir"]}
+def _preset(name, on, energy):
+    return {"personality": name, "behaviors": on, "energy": energy}
+
+
+LIFE_PRESETS = [
+    _preset("calm", ["blink"], 0),
+    _preset("lively", ["float", "blink", "wander", "tilt", "notice", "poke", "think", "teko", "clock"], 5),
+    _preset("playful", ["float", "blink", "wander", "tilt", "notice", "poke", "hop", "wiggle", "spin", "stretch", "giggle", "hum", "teko", "clock"], 6),
+    _preset("curious", ["float", "blink", "wander", "tilt", "notice", "follow", "poke", "stretch", "giggle", "think", "butterfly", "stars", "teko", "clock"], 6),
+    _preset("sleepy", ["float", "blink", "tilt", "notice", "sleepy", "stars", "teko", "clock"], 4),
+    _preset("showtime", ["float", "blink", "wander", "tilt", "notice", "follow", "poke", "hop", "wiggle", "spin", "stretch", "giggle", "think", "sleepy", "silly", "butterfly", "bubble", "stars", "hum", "teko", "clock"], 9),
+]
 NO_VOICES = {"provider": "Claude", "available": False, "voices": []}
 VOICES = [{"id": "en1", "name": "English voice", "lang": "en-US"}, {"id": "fr1", "name": "French voice", "lang": "fr-FR"}]
 MICS = [{"id": "{0.0.1}.abc", "name": "Headset (USB)", "is_default": True}, {"id": "{0.0.1}.def", "name": "Webcam mic", "is_default": False}]
@@ -57,7 +70,7 @@ class Settings:
         self.page = browser.new_page(viewport={"width": 840, "height": 620}, device_scale_factor=2)
         self.errors = []
         self.page.on("pageerror", lambda e: self.errors.append(str(e)))
-        res = {"get_settings": {**DEFAULTS, **(settings or {})}, "has_key": False, "provider_models": MODELS, "list_mics": MICS, "get_autostart": False, "list_voices": VOICES, "provider_voices": PROVIDER_VOICES}
+        res = {"get_settings": {**DEFAULTS, **(settings or {})}, "has_key": False, "provider_models": MODELS, "list_mics": MICS, "get_autostart": False, "list_voices": VOICES, "provider_voices": PROVIDER_VOICES, "life_presets": LIFE_PRESETS}
         res.update(responses)
         self.page.add_init_script(STUB % json.dumps(res))
         self.page.add_init_script(LANG_FAKE)
@@ -178,6 +191,54 @@ def test_sound_effects_switch_volume_and_test_button(browser, base):
     s.page.click("#sfx-test")
     assert s.calls("sfx_preview")[-1] == {"volume": 30}, "the test plays at the slider's volume even with the switch off"
     s.shot("82-settings-sound.png")
+
+
+def test_pebble_personality_is_playful_by_default_and_each_one_shows_its_switches(browser, base):
+    s = Settings(browser, base)
+    s.tab("pebble")
+    assert s.page.input_value("#life_personality") == "playful"
+    assert s.page.locator("#life_personality option").count() == 7
+    assert "hops" in s.text("#life-help")
+    checked = lambda: sorted(s.page.eval_on_selector_all("[data-life]:checked", "els => els.map(e => e.dataset.life)"))
+    assert checked() == sorted(LIFE_PRESETS[2]["behaviors"])
+    assert s.page.locator("[data-life]").count() == 21
+    s.page.select_option("#life_personality", "calm")
+    assert s.calls("save_settings")[-1]["new"]["pebble_life"]["personality"] == "calm"
+    s.page.select_option("#life_personality", "showtime")
+    assert s.calls("save_settings")[-1]["new"]["pebble_life"]["personality"] == "showtime"
+
+
+def test_changing_a_switch_makes_the_personality_your_own(browser, base):
+    s = Settings(browser, base)
+    s.tab("pebble")
+    s.page.click("#life-adv summary")
+    s.page.uncheck('[data-life="hop"]')
+    life = s.calls("save_settings")[-1]["new"]["pebble_life"]
+    assert life["personality"] == "custom" and "hop" not in life["custom"] and "hum" in life["custom"] and life["energy"] == 6
+    assert len(life["custom"]) == len(LIFE_PRESETS[2]["behaviors"]) - 1
+
+
+def test_energy_slider_and_picking_your_own_keep_the_current_switches(browser, base):
+    s = Settings(browser, base, settings={"pebble_life": {"personality": "custom", "custom": ["blink", "hop"], "energy": 3}})
+    s.tab("pebble")
+    assert s.page.input_value("#life_personality") == "custom"
+    assert s.page.eval_on_selector_all("[data-life]:checked", "els => els.map(e => e.dataset.life).sort()") == ["blink", "hop"]
+    assert s.page.input_value("#life_energy") == "3"
+    s.page.evaluate("() => { const r = document.getElementById('life_energy'); r.value = 8; r.dispatchEvent(new Event('change', { bubbles: true })); }")
+    life = s.calls("save_settings")[-1]["new"]["pebble_life"]
+    assert life == {"personality": "custom", "custom": ["blink", "hop"], "energy": 8}
+
+
+def test_show_me_buttons_play_every_move_by_name(browser, base):
+    s = Settings(browser, base)
+    s.tab("pebble")
+    names = s.page.eval_on_selector_all("[data-move]", "els => els.map(e => e.dataset.move)")
+    assert len(names) == 37 and len(set(names)) == 37
+    for n in ["hop", "hearts", "butterfly", "answer"]:
+        s.page.click(f'[data-move="{n}"]')
+    assert [c["name"] for c in s.calls("pebble_play")] == ["hop", "hearts", "butterfly", "answer"]
+    assert not re.search(r"\b(gesture|life)\.[a-z_]+\b", s.text("#life-moves")), "no raw keys"
+    s.shot("83-settings-pebble-life.png")
 
 
 def test_dock_and_show_save_at_once(browser, base):

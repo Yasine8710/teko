@@ -131,6 +131,56 @@ pub fn mood_svg(mood: Mood, look: (i8, i8), blink: bool) -> String {
     format!("{}{}{}", &master[..start], g, &master[end..])
 }
 
+/// The eye shapes for one of life's faces (Pebble at rest, nothing else going on).
+fn face_eyes(face: teko_core::life::Face) -> String {
+    use teko_core::life::Face;
+    let stroke = r##"fill="none" stroke="#0b1b2c" stroke-width="3.2" stroke-linecap="round""##;
+    match face {
+        Face::Open => r#"<rect x="47" y="40" width="6" height="12" rx="3"/><rect x="71" y="40" width="6" height="12" rx="3"/>"#.into(),
+        Face::Big => r##"<ellipse cx="50" cy="46" rx="5.5" ry="9"/><ellipse cx="74" cy="46" rx="5.5" ry="9"/><circle cx="51.8" cy="42.5" r="1.9" fill="#fff"/><circle cx="75.8" cy="42.5" r="1.9" fill="#fff"/>"##.into(),
+        Face::Half => r#"<rect x="47" y="45" width="6" height="5" rx="2.5"/><rect x="71" y="45" width="6" height="5" rx="2.5"/>"#.into(),
+        Face::Shut => format!(r#"<path d="M45 46 h10" {stroke}/><path d="M69 46 h10" {stroke}/>"#),
+        Face::Happy => format!(r#"<path d="M45 48 q5 -8 10 0" {stroke}/><path d="M69 48 q5 -8 10 0" {stroke}/>"#),
+        Face::Sad => format!(r#"<path d="M45 44 q5 7 10 0" {stroke}/><path d="M69 44 q5 7 10 0" {stroke}/><path d="M44 38 l9 3" {stroke}/><path d="M80 38 l-9 3" {stroke}/>"#),
+        Face::Wink => format!(r#"<rect x="47" y="40" width="6" height="12" rx="3"/><path d="M69 48 q5 -8 10 0" {stroke}/>"#),
+        Face::Heart => r##"<g fill="#e0457b"><path d="M50 52 C41 46 43 38 48 39 C50 39.5 50 41 50 41 C50 41 50 39.5 52 39 C57 38 59 46 50 52Z"/><path d="M74 52 C65 46 67 38 72 39 C74 39.5 74 41 74 41 C74 41 74 39.5 76 39 C81 38 83 46 74 52Z"/></g>"##.into(),
+        Face::Star => r##"<g fill="#fff3b8" stroke="#0b1b2c" stroke-width="1.4"><path d="M50 38 l2.4 5.2 5.6 .6 -4.2 3.8 1.2 5.6 -5 -2.9 -5 2.9 1.2 -5.6 -4.2 -3.8 5.6 -.6z"/><path d="M74 38 l2.4 5.2 5.6 .6 -4.2 3.8 1.2 5.6 -5 -2.9 -5 2.9 1.2 -5.6 -4.2 -3.8 5.6 -.6z"/></g>"##.into(),
+        Face::Dizzy => r##"<g fill="none" stroke="#0b1b2c" stroke-width="2.2" stroke-linecap="round"><path d="M50 46 m-1 0 a1.5 1.5 0 1 1 3 0 a3.5 3.5 0 1 1 -7 0 a5.5 5.5 0 1 1 11 0"/><path d="M74 46 m-1 0 a1.5 1.5 0 1 1 3 0 a3.5 3.5 0 1 1 -7 0 a5.5 5.5 0 1 1 11 0"/></g>"##.into(),
+    }
+}
+
+/// Pebble at rest with one of life's faces. Only the round-eyed faces follow `look`.
+pub fn face_svg(face: teko_core::life::Face, look: (i8, i8)) -> String {
+    use teko_core::life::Face;
+    if face == Face::Open {
+        return mood_svg(Mood::Idle, look, false);
+    }
+    let master = std::str::from_utf8(PEBBLE_SVG).unwrap_or_default();
+    let (Some(start), Some(end)) = (
+        master.find(r#"  <g id="eyes""#),
+        master
+            .find(r#"<g id="eyes""#)
+            .and_then(|i| master[i..].find("</g>").map(|j| i + j + "</g>\n".len())),
+    ) else {
+        return master.to_owned();
+    };
+    let looks = matches!(face, Face::Big | Face::Half);
+    let (dx, dy) = (
+        look.0.clamp(-LOOK_MAX, LOOK_MAX),
+        look.1.clamp(-LOOK_MAX, LOOK_MAX),
+    );
+    let transform = if looks && (dx, dy) != (0, 0) {
+        format!(r#" transform="translate({dx} {dy})""#)
+    } else {
+        String::new()
+    };
+    let g = format!(
+        "  <g id=\"eyes\" fill=\"#0b1b2c\"{transform}>\n    {}\n  </g>\n",
+        face_eyes(face)
+    );
+    format!("{}{}{}", &master[..start], g, &master[end..])
+}
+
 /// Eye offset that looks from Pebble's eyes at `eye` (screen px) toward `target` (screen px).
 pub fn look_toward(eye: (i32, i32), target: (i32, i32)) -> (i8, i8) {
     let (dx, dy) = ((target.0 - eye.0) as f32, (target.1 - eye.1) as f32);
@@ -208,5 +258,38 @@ mod tests {
             (1, 0),
             "near target, small glance"
         );
+    }
+
+    #[test]
+    fn every_life_face_is_a_valid_picture_and_they_all_differ() {
+        use teko_core::life::Face;
+        let faces = [
+            Face::Open,
+            Face::Big,
+            Face::Half,
+            Face::Shut,
+            Face::Happy,
+            Face::Sad,
+            Face::Wink,
+            Face::Heart,
+            Face::Star,
+            Face::Dizzy,
+        ];
+        let mut seen = std::collections::HashSet::new();
+        for f in faces {
+            let svg = face_svg(f, (0, 0));
+            let img = crate::render::render_bgra(svg.as_bytes(), 96)
+                .unwrap_or_else(|e| panic!("{f:?}: {e}"));
+            assert!(seen.insert(img), "{f:?} looks like another face");
+        }
+    }
+
+    #[test]
+    fn only_round_eyed_faces_follow_the_look() {
+        use teko_core::life::Face;
+        assert_ne!(face_svg(Face::Big, (2, 1)), face_svg(Face::Big, (0, 0)));
+        assert_ne!(face_svg(Face::Open, (2, 1)), face_svg(Face::Open, (0, 0)));
+        assert_eq!(face_svg(Face::Happy, (2, 1)), face_svg(Face::Happy, (0, 0)));
+        assert_eq!(face_svg(Face::Open, (0, 0)).as_bytes(), PEBBLE_SVG);
     }
 }

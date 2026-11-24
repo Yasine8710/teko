@@ -138,6 +138,7 @@ pub fn region_done(app: AppHandle, window: WebviewWindow, x: f64, y: f64, w: f64
         let _ = app.clone().run_on_main_thread(move || match shot {
             Ok(img) => {
                 crate::sfx::play(&app, teko_core::sfx::Sfx::Shutter);
+                pebble::react(&app, teko_core::life::TekoEvent::Captured);
                 open_result(&app, &img)
             }
             Err(e) => {

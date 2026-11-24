@@ -2,7 +2,9 @@
 
 use crate::log;
 use std::cell::RefCell;
+use tauri::AppHandle;
 use teko_core::dock::{beside, dock_origin, Rect};
+use teko_core::life::{Gesture, TekoEvent};
 use teko_core::settings::Settings;
 use teko_pebble::window::{cursor_pos, dpi_scale, primary_work_area, work_area_at, PebbleWindow};
 use teko_pebble::Mood;
@@ -44,19 +46,14 @@ pub fn apply(s: &Settings) {
         let size = (PEBBLE_DIP * scale).round() as u32;
         let margin = (MARGIN_DIP * scale).round() as i32;
         let (x, y) = dock_origin(primary_work_area(), s.dock, size as i32, margin);
+        // Life always has the person's choice; it only runs while Pebble is on screen.
+        p.set_life(s.pebble_life.clone());
         match p.set_dock(x, y).and_then(|_| p.set_size(size)) {
-            Ok(()) if s.show_pebble => {
-                p.show();
-                p.set_idle_gestures(true);
-            }
-            Ok(()) => {
-                p.hide();
-                p.set_idle_gestures(false);
-            }
+            Ok(()) if s.show_pebble => p.show(),
+            Ok(()) => p.hide(),
             Err(e) => {
                 log(&format!("pebble paint failed: {e}"));
                 p.hide();
-                p.set_idle_gestures(false);
             }
         }
     });
@@ -84,6 +81,43 @@ pub fn summon(mood: Mood) -> Option<Rect> {
         });
     });
     landed
+}
+
+/// Pebble reacts to something Teko did (an answer, an error, a copy...), if the person wants it to.
+pub fn react(app: &AppHandle, e: TekoEvent) {
+    let _ = app.run_on_main_thread(move || with(|p| p.life_event(e)));
+}
+
+/// The Settings preview: Pebble plays one of its moves now.
+#[tauri::command]
+pub fn pebble_play(app: AppHandle, name: String) -> Result<(), String> {
+    let g = Gesture::parse(&name).ok_or("unknown move")?;
+    app.run_on_main_thread(move || with(|p| p.play(g)))
+        .map_err(|e| e.to_string())
+}
+
+/// What each personality switches on, for Settings (so the page never keeps its own copy).
+#[derive(serde::Serialize)]
+pub struct Preset {
+    personality: teko_core::life::Personality,
+    behaviors: Vec<teko_core::life::Behavior>,
+    energy: u8,
+}
+
+#[tauri::command]
+pub fn life_presets() -> Vec<Preset> {
+    use teko_core::life::Personality::*;
+    [Calm, Lively, Playful, Curious, Sleepy, Showtime]
+        .into_iter()
+        .map(|personality| {
+            let (behaviors, energy) = personality.preset();
+            Preset {
+                personality,
+                behaviors,
+                energy,
+            }
+        })
+        .collect()
 }
 
 /// Changes the mood in place.

@@ -78,6 +78,17 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Settings > Pebble > Sound effects: on by default. "Play a sound" plays at the slider's volume. Off: nothing plays anywhere. Listen for each: Pebble flying in, menu opening, moving, picking, answer arriving, Replace, Copy, an error, closing, hold-to-talk start and stop, read-aloud start and stop, screen area captured, chat send and reply. Say which sound you dislike or cannot hear.
 - [ ] The sounds never click, never play twice for one action, and stay quiet when the switch is off.
 
+## Pebble's life (personalities, moves, effects)
+- [ ] Settings > Pebble: Pebble's personality is Playful by default. In the corner Pebble floats gently, blinks every few seconds (sometimes twice), looks around and tilts its head, and does a small move every ten seconds or so.
+- [ ] Move the pointer near Pebble: its eyes follow and it tilts toward you. Click it: it reacts (giggle, hop, wink or wiggle). Click it five times fast: it gets dizzy. Leave the pointer away for 15 seconds then come back: it waves.
+- [ ] Settings > Pebble > Show me: press each move, face, hobby and "When Teko does something" button. All 37 play; hearts, notes, sparkles, a bubble, a butterfly, sweat, zz and the rest appear above Pebble and disappear. Nothing is left on screen afterwards, and clicks pass through the effects to the app underneath.
+- [ ] Switch personality: Calm (blinks only, as before), Lively, Curious (follows the pointer anywhere), Sleepy, Showtime. Open "Switch each behaviour on or off" and untick one: the personality becomes "Your own" and that behaviour stops.
+- [ ] Teko reactions: an answer arrives (hearts and a hop), an error (sad shiver), thinking (eyes circle), hold-to-talk (big eyes, leans), reading aloud (notes, sways), Copy (nod), screen area (wink).
+- [ ] Time of day (uses the PC clock): late evening and night give heavy eyelids and more yawns; the first morning start gives a stretch.
+- [ ] Pebble pauses: start a full-screen video or game, lock the PC (Win+L), turn on battery saver, or leave the PC alone for 10 minutes: Pebble stops moving and costs nothing. It resumes by itself.
+- [ ] Windows Settings > Accessibility > Visual effects > Animation effects off: Pebble behaves as Calm.
+- [ ] CPU: open Task Manager > Details, find teko.exe, leave the PC alone for a minute in each personality: Calm stays 0, Playful about 0.4% or less (one core = 100%). Tell me the numbers you see. Pebble should also not make fans spin up.
+
 ## Rewrite tone and Translate target (#32)
 - [ ] Settings > General > Rewrite tone: Formal, Casual and Shorter visibly change a Rewrite result (Natural is the old behaviour).
 - [ ] Settings > General > Translate to: search "deu" finds German, "francais" finds French, an Arabic or Tunisian Arabic target writes right to left in the bubble. "Same as my language" goes back to the UI language.

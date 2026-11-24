@@ -59,7 +59,7 @@ Core loop: shortcut → `teko-win` captures the selection → Pebble flies to th
 2. Copy and paste send no stray Alt key-up. In Notepad, Orbit triggered KeyTips and Ctrl+C was swallowed.
 3. Teko never spawns PowerShell per action. Orbit's capture took 1-2 s because of it.
 4. No layered full-size windows. Orbit showed an opaque band.
-5. No looping idle animations. Atoll's Pip cost about 4% CPU.
+5. Idle motion has a CPU budget, not a ban: every window update costs about 0.5 ms of CPU, so Pebble's life is limited to 20 redraws and 10 moves a second, floats in about 3.5 one-pixel steps a second, pauses when a full-screen app, the lock screen, battery saver or ten quiet minutes hide or ignore it, and Calm (a blink every 20 to 40 s) costs nothing. Atoll's Pip cost about 4% CPU; Teko's Playful default is measured and stays near 0.4%.
 6. Exactly one WebView2 environment. A second one doubled memory in orbit-rs.
 7. No countdown or progress-drain lines anywhere (owner rule).
 8. The default shortcut is checked for conflicts at startup, with a plain-words warning and a rebind option.

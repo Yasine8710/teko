@@ -76,6 +76,61 @@ pub fn deform(src: &[u8], size: u32, sx: f32, sy: f32, angle: f32) -> Vec<u8> {
     out
 }
 
+/// Rotates `src` by `rot` degrees and scales it by `sx`, `sy` about the centre, keeping the size:
+/// the pose of Pebble's idle life. Resampled, not re-rendered. Walks the source along each row
+/// with fixed steps and blends in integers, which is several times faster than `deform`.
+pub fn transform(src: &[u8], size: u32, rot: f32, sx: f32, sy: f32) -> Vec<u8> {
+    let n = size as usize;
+    let mut out = vec![0u8; n * n * 4];
+    let (sx, sy) = (sx.max(0.05), sy.max(0.05));
+    let a = rot.to_radians();
+    let (c, s) = (a.cos(), a.sin());
+    let mid = (size as f32 - 1.0) / 2.0;
+    // Destination (x, y) to source: u = (dx*c + dy*s)/sx + mid, v = (-dx*s + dy*c)/sy + mid.
+    let (ux, uy, vx, vy) = (c / sx, s / sx, -s / sy, c / sy);
+    let last = n as i32 - 1;
+    for y in 0..n {
+        let dy = y as f32 - mid;
+        let mut u = (-mid) * ux + dy * uy + mid;
+        let mut v = (-mid) * vx + dy * vy + mid;
+        let row = y * n * 4;
+        for x in 0..n {
+            let (ix, iy) = (u.floor() as i32, v.floor() as i32);
+            if ix >= -1 && iy >= -1 && ix <= last && iy <= last {
+                let fx = ((u - ix as f32) * 256.0) as u32;
+                let fy = ((v - iy as f32) * 256.0) as u32;
+                let at = |px: i32, py: i32| -> [u32; 4] {
+                    if px < 0 || py < 0 || px > last || py > last {
+                        return [0; 4];
+                    }
+                    let i = (py as usize * n + px as usize) * 4;
+                    [
+                        u32::from(src[i]),
+                        u32::from(src[i + 1]),
+                        u32::from(src[i + 2]),
+                        u32::from(src[i + 3]),
+                    ]
+                };
+                let (p00, p10, p01, p11) = (
+                    at(ix, iy),
+                    at(ix + 1, iy),
+                    at(ix, iy + 1),
+                    at(ix + 1, iy + 1),
+                );
+                let o = row + x * 4;
+                for k in 0..4 {
+                    let top = p00[k] * (256 - fx) + p10[k] * fx;
+                    let bottom = p01[k] * (256 - fx) + p11[k] * fx;
+                    out[o + k] = ((top * (256 - fy) + bottom * fy + 32_768) >> 16) as u8;
+                }
+            }
+            u += ux;
+            v += vx;
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -198,5 +253,53 @@ mod tests {
     #[test]
     fn zero_size_is_an_error() {
         assert!(render_bgra(PEBBLE_SVG, 0).is_err());
+    }
+
+    #[test]
+    fn transform_with_no_change_keeps_the_picture() {
+        let b = render_bgra(PEBBLE_SVG, 64).unwrap();
+        let t = transform(&b, 64, 0.0, 1.0, 1.0);
+        let diff = b
+            .iter()
+            .zip(&t)
+            .filter(|(a, b)| a.abs_diff(**b) > 2)
+            .count();
+        assert!(diff < b.len() / 200, "{diff} bytes differ");
+    }
+
+    #[test]
+    fn a_half_turn_mirrors_the_body_through_the_centre() {
+        let b = render_bgra(PEBBLE_SVG, 100).unwrap();
+        let t = transform(&b, 100, 180.0, 1.0, 1.0);
+        assert_eq!(t.len(), b.len());
+        let centroid = |v: &[u8]| {
+            let (mut sx, mut sy, mut sum) = (0.0f64, 0.0f64, 0.0f64);
+            for (i, p) in v.as_chunks::<4>().0.iter().enumerate() {
+                let a = f64::from(p[3]);
+                sx += a * (i % 100) as f64;
+                sy += a * (i / 100) as f64;
+                sum += a;
+            }
+            (sx / sum, sy / sum)
+        };
+        let (bx, by) = centroid(&b);
+        let (tx, ty) = centroid(&t);
+        assert!(
+            (tx - (99.0 - bx)).abs() < 1.5 && (ty - (99.0 - by)).abs() < 1.5,
+            "({bx},{by}) -> ({tx},{ty})"
+        );
+    }
+
+    #[test]
+    fn scaling_down_shrinks_the_covered_area() {
+        let b = render_bgra(PEBBLE_SVG, 80).unwrap();
+        let area = |v: &[u8]| v.as_chunks::<4>().0.iter().filter(|p| p[3] > 128).count();
+        let small = transform(&b, 80, 0.0, 0.7, 0.7);
+        assert!(
+            area(&small) < area(&b) * 6 / 10,
+            "{} vs {}",
+            area(&small),
+            area(&b)
+        );
     }
 }

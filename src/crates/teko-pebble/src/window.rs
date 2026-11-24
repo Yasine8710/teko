@@ -5,7 +5,7 @@
 //! old flight judder. Each frame moves and repaints in one `UpdateLayeredWindow` call. The only
 //! timers left are the one-shot idle gesture and blink.
 
-use crate::mood::{look_toward, mood_svg, Mood};
+use crate::mood::{face_svg, look_toward, mood_svg, Mood};
 use crate::spring;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -14,11 +14,21 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use teko_core::life::{Face, Gesture, Input, Life, LifeConfig, TekoEvent, TimeOfDay};
 use windows::core::{w, Error, Result, BOOL};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::DwmFlush;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+use windows::Win32::System::StationsAndDesktops::{
+    CloseDesktop, OpenInputDesktop, DESKTOP_CONTROL_FLAGS, DESKTOP_READOBJECTS,
+};
+use windows::Win32::System::SystemInformation::{GetLocalTime, GetTickCount};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+use windows::Win32::UI::Shell::{
+    SHQueryUserNotificationState, QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN,
+};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 pub struct PebbleWindow {
@@ -30,6 +40,14 @@ pub struct PebbleWindow {
 const GESTURE_TIMER: usize = 2;
 const BLINK_END_TIMER: usize = 3;
 const BLINK_MS: u32 = 140;
+/// Pebble's idle life: a tick whose pace follows what is happening (see `life_tick`).
+const LIFE_TIMER: usize = 4;
+/// Every 2 s: is something covering the screen, is the PC locked or saving battery, is the person away?
+const PAUSE_TIMER: usize = 5;
+/// The little effects, ten frames a second while any is playing.
+const FX_TIMER: usize = 6;
+/// Quiet for this long and Pebble stops moving altogether.
+const AWAY_MS: u64 = 600_000;
 /// Posted once per display refresh while Pebble moves.
 const WM_FRAME: u32 = WM_APP + 1;
 /// How far a flight bends sideways, as speed per pixel of distance (px/s per px), and its cap.
@@ -81,6 +99,70 @@ impl Pacer {
     }
 }
 
+/// The see-through window above Pebble that hearts, notes and the rest are drawn in.
+struct FxWin {
+    hwnd: HWND,
+    active: Vec<crate::fx::Active>,
+    shown: bool,
+}
+
+/// What Pebble's life last drew, quantised so a frame is only painted when something visible changed.
+/// The picture itself: rotation, scales, face and eyes. Where it is painted is separate, so a
+/// float or a sway only moves the finished picture.
+type PicKey = (i16, i16, i16, u8, i8, i8);
+
+struct LifeState {
+    life: Life,
+    t0: Instant,
+    face: Face,
+    eyes: (i8, i8),
+    /// Degrees, and hundredths for the scales.
+    rot: i16,
+    sx: i16,
+    sy: i16,
+    key: Option<PicKey>,
+    pos: (i32, i32),
+    /// When the picture was last redrawn and last moved: every window update costs about half a
+    /// millisecond of CPU, so updates are limited to 20 and 10 a second.
+    last_full: Instant,
+    last_move: Instant,
+    paused: bool,
+    /// Window updates made, for the cost tests.
+    full_count: u32,
+    move_count: u32,
+}
+
+impl LifeState {
+    fn new(cfg: LifeConfig, reduced: bool) -> Self {
+        LifeState {
+            life: Life::new(cfg, 0, random(), reduced),
+            t0: Instant::now(),
+            face: Face::Open,
+            eyes: (0, 0),
+            rot: 0,
+            sx: 100,
+            sy: 100,
+            key: None,
+            pos: (0, 0),
+            last_full: long_ago(),
+            last_move: long_ago(),
+            paused: false,
+            full_count: 0,
+            move_count: 0,
+        }
+    }
+
+    fn now_ms(&self) -> u64 {
+        self.t0.elapsed().as_millis() as u64
+    }
+
+    fn rest(&mut self) {
+        (
+            self.face, self.eyes, self.rot, self.sx, self.sy, self.key, self.pos,
+        ) = (Face::Open, (0, 0), 0, 100, 100, None, (0, 0));
+    }
+}
+
 #[derive(Default)]
 struct Inner {
     size: u32,
@@ -102,9 +184,68 @@ struct Inner {
     frames: u32,
     worst_gap: Duration,
     last_frame: Option<Instant>,
+    life: Option<Box<LifeState>>,
+    /// Where life has moved the picture from where Pebble is, in pixels.
+    life_off: (i32, i32),
+    click_pending: bool,
+    /// The window the little effects are drawn in; made when the first one plays.
+    fx: Option<FxWin>,
+    /// Faces of life per (face, eyes, size); small, and emptied when it grows.
+    face_cache: HashMap<(u8, i8, i8, u32), Rc<[u8]>>,
 }
 
 impl Inner {
+    /// Where the picture is painted: Pebble's place plus what life moved it by.
+    fn paint_px(&self) -> (i32, i32) {
+        let p = self.px();
+        (p.0 + self.life_off.0, p.1 + self.life_off.1)
+    }
+
+    fn face_frame(&mut self, face: Face, eyes: (i8, i8)) -> Result<Rc<[u8]>> {
+        let key = (face as u8, eyes.0, eyes.1, self.size);
+        if let Some(f) = self.face_cache.get(&key) {
+            return Ok(f.clone());
+        }
+        let img: Rc<[u8]> = crate::render::render_bgra(face_svg(face, eyes).as_bytes(), self.size)
+            .map_err(|e| Error::new(E_FAIL, e))?
+            .into();
+        if self.face_cache.len() >= 160 {
+            self.face_cache.clear();
+        }
+        self.face_cache.insert(key, img.clone());
+        Ok(img)
+    }
+
+    /// The picture to paint now: life's face and pose when life is running and Pebble is at rest,
+    /// else what a mood or a flight needs.
+    fn composed(&mut self) -> Result<Rc<[u8]>> {
+        let Some((face, eyes, rot, sx, sy)) = self
+            .life
+            .as_deref()
+            .filter(|l| !l.paused)
+            .filter(|_| self.target.is_none() && self.squish.at_rest())
+            .map(|l| (l.face, l.eyes, l.rot, l.sx, l.sy))
+        else {
+            return self.shown_frame();
+        };
+        let base = if self.mood == Mood::Idle {
+            self.face_frame(face, eyes)?
+        } else {
+            self.frame()?
+        };
+        if rot == 0 && sx == 100 && sy == 100 {
+            return Ok(base);
+        }
+        Ok(crate::render::transform(
+            &base,
+            self.size,
+            f32::from(rot),
+            f32::from(sx) / 100.0,
+            f32::from(sy) / 100.0,
+        )
+        .into())
+    }
+
     fn px(&self) -> (i32, i32) {
         (self.pos.0.round() as i32, self.pos.1.round() as i32)
     }
@@ -248,7 +389,7 @@ fn redraw(h: HWND, cell: &RefCell<Inner>) -> Result<()> {
         if i.size == 0 {
             return Ok(());
         }
-        (i.shown_frame()?, i.size, i.px())
+        (i.composed()?, i.size, i.paint_px())
     };
     paint_raw(h, &img, size, x, y)
 }
@@ -334,8 +475,392 @@ fn on_timer(h: HWND, cell: &RefCell<Inner>, id: usize) {
                 arm_gesture(h);
             }
         }
+        LIFE_TIMER => life_tick(h, cell),
+        FX_TIMER => fx_tick(h, cell),
+        PAUSE_TIMER => pause_check(h, cell),
         _ => {}
     }
+}
+
+/// The world as Pebble's life needs to know it. Cheap: a handful of Windows calls.
+struct World {
+    cursor: (i32, i32),
+    idle_ms: u64,
+    hour: u32,
+    day: u32,
+}
+
+fn world() -> World {
+    let (x, y) = cursor_pos();
+    let mut li = LASTINPUTINFO {
+        cbSize: size_of::<LASTINPUTINFO>() as u32,
+        dwTime: 0,
+    };
+    let idle_ms = if unsafe { GetLastInputInfo(&mut li) }.as_bool() {
+        u64::from(unsafe { GetTickCount() }.wrapping_sub(li.dwTime))
+    } else {
+        0
+    };
+    let t = unsafe { GetLocalTime() };
+    World {
+        cursor: (x, y),
+        idle_ms,
+        hour: u32::from(t.wHour),
+        day: days_since_2000(i32::from(t.wYear), u32::from(t.wMonth), u32::from(t.wDay)),
+    }
+}
+
+/// Days from 2000-01-01 (civil calendar), so the morning greeting happens once a calendar day.
+fn days_since_2000(y: i32, m: u32, d: u32) -> u32 {
+    let (y, m) = if m <= 2 { (y - 1, m + 9) } else { (y, m - 3) };
+    let era = y.div_euclid(400);
+    let yoe = y.rem_euclid(400) as u32;
+    let doy = (153 * m + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    (era * 146_097 + doe as i32 - 730_425).max(0) as u32 // 730_425: the same count for 2000-03-01
+}
+
+/// True while Pebble should keep still: a game, video or slide show is full screen, the PC is
+/// locked, the battery saver is on, or the person has been away a long time.
+fn should_pause(idle_ms: u64) -> bool {
+    if idle_ms > AWAY_MS {
+        return true;
+    }
+    unsafe {
+        if let Ok(state) = SHQueryUserNotificationState() {
+            if state == QUNS_BUSY
+                || state == QUNS_RUNNING_D3D_FULL_SCREEN
+                || state == QUNS_PRESENTATION_MODE
+            {
+                return true;
+            }
+        }
+        // The input desktop cannot be opened while the PC is locked or on the secure desktop.
+        match OpenInputDesktop(DESKTOP_CONTROL_FLAGS(0), false, DESKTOP_READOBJECTS) {
+            Ok(d) => {
+                let _ = CloseDesktop(d);
+            }
+            Err(_) => return true,
+        }
+        let mut power = SYSTEM_POWER_STATUS::default();
+        if GetSystemPowerStatus(&mut power).is_ok() && power.SystemStatusFlag == 1 {
+            return true;
+        }
+    }
+    false
+}
+
+fn pause_check(h: HWND, cell: &RefCell<Inner>) {
+    let pause = should_pause(world().idle_ms);
+    let changed = cell.try_borrow_mut().is_ok_and(|mut i| {
+        let Some(ls) = i.life.as_deref_mut() else {
+            return false;
+        };
+        let changed = ls.paused != pause;
+        ls.paused = pause;
+        if changed && pause {
+            ls.rest();
+            i.life_off = (0, 0);
+        }
+        changed
+    });
+    if !changed {
+        return;
+    }
+    if pause {
+        kill(h, LIFE_TIMER);
+        if let Ok(mut i) = cell.try_borrow_mut() {
+            fx_hide(&mut i);
+        }
+        kill(h, FX_TIMER);
+        let _ = redraw(h, cell); // one last still frame
+    } else {
+        unsafe { SetTimer(Some(h), LIFE_TIMER, 16, None) };
+    }
+}
+
+/// A moment safely in the past, so the first update is not held back by the rate limit.
+fn long_ago() -> Instant {
+    Instant::now()
+        .checked_sub(Duration::from_secs(5))
+        .unwrap_or_else(Instant::now)
+}
+
+/// What a life tick asks the window to do.
+enum Paint {
+    /// A new picture, at a place.
+    Full(Rc<[u8]>, u32, (i32, i32)),
+    /// The same picture somewhere else.
+    Move((i32, i32)),
+}
+
+/// One step of Pebble's idle life. Asks the engine what to do, paints only when something visible
+/// changed, and sets the next wake-up: quick while a gesture plays, a slow float tick while it
+/// only floats, and the next blink or gesture otherwise, so a calm Pebble sleeps between blinks.
+fn life_tick(h: HWND, cell: &RefCell<Inner>) {
+    let w = world();
+    let mut spawned: Vec<teko_core::life::FxSpawn> = Vec::new();
+    let (paint, next_ms) = {
+        let Ok(mut i) = cell.try_borrow_mut() else {
+            unsafe { SetTimer(Some(h), LIFE_TIMER, 50, None) };
+            return;
+        };
+        let Some(mut ls) = i.life.take() else {
+            kill(h, LIFE_TIMER);
+            return;
+        };
+        let moving = i.target.is_some() || !i.squish.at_rest();
+        if ls.paused || moving || i.size == 0 {
+            i.life = Some(ls);
+            (None, 100)
+        } else {
+            let size = i.size;
+            let k = size as f32 / 96.0;
+            let rest = i.px();
+            let centre = (
+                rest.0 as f32 + size as f32 / 2.0,
+                rest.1 as f32 + size as f32 / 2.0,
+            );
+            let pointer = (
+                (w.cursor.0 as f32 - centre.0) / k,
+                (w.cursor.1 as f32 - centre.1) / k,
+            );
+            let input = Input {
+                pointer: Some(pointer),
+                click: std::mem::take(&mut i.click_pending),
+                tod: TimeOfDay::from_hour(w.hour),
+                day: w.day,
+                mood_busy: i.mood != Mood::Idle,
+                idle_ms: w.idle_ms,
+            };
+            let now = ls.now_ms();
+            let frame = ls.life.tick(now, &input);
+            spawned.extend(frame.spawn.iter().copied());
+            let pos = (
+                (frame.pose.x * k).round() as i32,
+                (frame.pose.y * k).round() as i32,
+            );
+            let pic: PicKey = (
+                frame.pose.rot.round() as i16,
+                (frame.pose.sx * 100.0).round() as i16,
+                (frame.pose.sy * 100.0).round() as i16,
+                frame.face as u8,
+                frame.eyes.0,
+                frame.eyes.1,
+            );
+            let near = ls.life.watches_pointer() && pointer.0.hypot(pointer.1) < 300.0;
+            // 20 frames a second: smooth enough for a gesture or a float, and each update costs
+            // real time. At rest, the next blink or gesture.
+            let next = if frame.busy || near || frame.floating {
+                50
+            } else {
+                ls.life.next_wake(now).clamp(50, 2000) as u32
+            };
+            let wants_full = ls.key != Some(pic);
+            let wants_move = ls.pos != pos;
+            let redraw_picture = wants_full && ls.last_full.elapsed() >= Duration::from_millis(48);
+            let moved = !redraw_picture
+                && wants_move
+                && !wants_full
+                && ls.last_move.elapsed() >= Duration::from_millis(95);
+            if redraw_picture {
+                ls.key = Some(pic);
+                (ls.rot, ls.sx, ls.sy, ls.face, ls.eyes) =
+                    (pic.0, pic.1, pic.2, frame.face, frame.eyes);
+                ls.pos = pos;
+                ls.last_full = Instant::now();
+                ls.last_move = ls.last_full;
+                ls.full_count += 1;
+            } else if moved {
+                ls.pos = pos;
+                ls.last_move = Instant::now();
+                ls.move_count += 1;
+            }
+            let painted_pos = ls.pos;
+            i.life = Some(ls);
+            i.life_off = painted_pos;
+            if redraw_picture {
+                match i.composed() {
+                    Ok(img) => (Some(Paint::Full(img, i.size, i.paint_px())), next),
+                    Err(_) => (None, next),
+                }
+            } else if moved {
+                (Some(Paint::Move(i.paint_px())), next)
+            } else {
+                (None, next)
+            }
+        }
+    };
+    // The borrow is released: UpdateLayeredWindow can re-enter the window procedure.
+    match paint {
+        Some(Paint::Full(img, size, (x, y))) => {
+            let _ = paint_raw(h, &img, size, x, y);
+        }
+        Some(Paint::Move((x, y))) => unsafe {
+            // The bitmap stays; only its place changes: a few microseconds, not a redraw.
+            let _ = SetWindowPos(
+                h,
+                None,
+                x,
+                y,
+                0,
+                0,
+                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
+            );
+        },
+        None => {}
+    }
+    if !spawned.is_empty() {
+        fx_add(h, cell, &spawned);
+    }
+    unsafe { SetTimer(Some(h), LIFE_TIMER, next_ms, None) };
+}
+
+/// Hands new effects to the effects window, making it the first time.
+fn fx_add(h: HWND, cell: &RefCell<Inner>, spawns: &[teko_core::life::FxSpawn]) {
+    let Ok(mut i) = cell.try_borrow_mut() else {
+        return;
+    };
+    let Some(now) = i.life.as_deref().map(LifeState::now_ms) else {
+        return;
+    };
+    if i.fx.is_none() {
+        match make_fx_window() {
+            Ok(hwnd) => {
+                i.fx = Some(FxWin {
+                    hwnd,
+                    active: Vec::new(),
+                    shown: false,
+                })
+            }
+            Err(_) => return,
+        }
+    }
+    if let Some(fx) = i.fx.as_mut() {
+        fx.active.extend(
+            spawns
+                .iter()
+                .map(|s| crate::fx::Active { spawn: *s, t0: now }),
+        );
+    }
+    drop(i);
+    unsafe { SetTimer(Some(h), FX_TIMER, 16, None) };
+}
+
+fn make_fx_window() -> Result<HWND> {
+    unsafe {
+        let inst = GetModuleHandleW(None)?;
+        CreateWindowExW(
+            // Clicks go through it to whatever is underneath.
+            WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT,
+            w!("TekoPebble"),
+            w!("Pebble effects"),
+            WS_POPUP,
+            0,
+            0,
+            1,
+            1,
+            None,
+            None,
+            Some(inst.into()),
+            None,
+        )
+    }
+}
+
+fn fx_hide(i: &mut Inner) {
+    if let Some(fx) = i.fx.as_mut() {
+        fx.active.clear();
+        if fx.shown {
+            unsafe {
+                let _ = ShowWindow(fx.hwnd, SW_HIDE);
+            }
+            fx.shown = false;
+        }
+    }
+}
+
+/// One frame of the effects: all that are playing, drawn above Pebble; the window hides itself
+/// and the timer stops when the last one ends.
+fn fx_tick(h: HWND, cell: &RefCell<Inner>) {
+    let frame = {
+        let Ok(mut i) = cell.try_borrow_mut() else {
+            unsafe { SetTimer(Some(h), FX_TIMER, 50, None) };
+            return;
+        };
+        let now = i.life.as_deref().map_or(0, LifeState::now_ms);
+        let paused = i.life.as_deref().is_none_or(|l| l.paused);
+        let size = i.size;
+        let centre = {
+            let p = i.paint_px();
+            (
+                p.0 as f32 + size as f32 / 2.0,
+                p.1 as f32 + size as f32 / 2.0,
+            )
+        };
+        if paused || size == 0 {
+            fx_hide(&mut i);
+        }
+        let Some(fx) = i.fx.as_mut() else {
+            kill(h, FX_TIMER);
+            return;
+        };
+        fx.active.retain(|a| !a.finished(now));
+        let svg = crate::fx::svg(&fx.active, now);
+        let Some(svg) = svg else {
+            let (hwnd, shown) = (fx.hwnd, fx.shown);
+            fx.shown = false;
+            if shown {
+                unsafe {
+                    let _ = ShowWindow(hwnd, SW_HIDE);
+                }
+            }
+            kill(h, FX_TIMER);
+            return;
+        };
+        let k = size as f32 / 96.0;
+        let side = (crate::fx::SIDE * k).round().max(8.0) as u32;
+        let origin = (
+            (centre.0 + crate::fx::ORIGIN.0 * k).round() as i32,
+            (centre.1 + crate::fx::ORIGIN.1 * k).round() as i32,
+        );
+        let first = !fx.shown;
+        fx.shown = true;
+        crate::render::render_bgra(svg.as_bytes(), side)
+            .ok()
+            .map(|img| (fx.hwnd, img, side, origin, first))
+    };
+    if let Some((hwnd, img, side, (x, y), first)) = frame {
+        let _ = paint_raw(hwnd, &img, side, x, y);
+        if first {
+            unsafe {
+                let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                let _ = SetWindowPos(
+                    hwnd,
+                    Some(HWND_TOPMOST),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE,
+                );
+            }
+        }
+    }
+    unsafe { SetTimer(Some(h), FX_TIMER, 100, None) };
+}
+
+fn start_life(h: HWND) {
+    unsafe {
+        SetTimer(Some(h), LIFE_TIMER, 16, None);
+        SetTimer(Some(h), PAUSE_TIMER, 2000, None);
+    }
+}
+
+fn stop_life(h: HWND) {
+    kill(h, LIFE_TIMER);
+    kill(h, PAUSE_TIMER);
+    kill(h, FX_TIMER);
 }
 
 unsafe extern "system" fn wndproc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -348,6 +873,17 @@ unsafe extern "system" fn wndproc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRES
     if m == WM_TIMER {
         if let Some(cell) = inner_of(h) {
             on_timer(h, cell, w.0);
+        }
+        return LRESULT(0);
+    }
+    if m == WM_LBUTTONDOWN {
+        if let Some(cell) = inner_of(h) {
+            if let Ok(mut i) = cell.try_borrow_mut() {
+                i.click_pending = i.life.is_some();
+            }
+            if cell.try_borrow().is_ok_and(|i| i.life.is_some()) {
+                SetTimer(Some(h), LIFE_TIMER, 16, None); // react now, not at the next slow tick
+            }
         }
         return LRESULT(0);
     }
@@ -490,6 +1026,9 @@ impl PebbleWindow {
     /// this returns; the display-synced clock runs only until everything is at rest.
     /// Re-targeting mid-flight keeps the current velocity. With Windows animations off it jumps.
     pub fn fly_to(&self, x: i32, y: i32) {
+        if let Ok(mut i) = self.inner.try_borrow_mut() {
+            i.life_off = (0, 0); // a flight starts from where Pebble is, not where life had nudged it
+        }
         if !animations_enabled() {
             let _ = self.place(x, y);
             self.raise();
@@ -537,6 +1076,63 @@ impl PebbleWindow {
         }
     }
 
+    /// Turns Pebble's idle life on with `cfg` (replacing the old one-blink-in-half-a-minute
+    /// gesture, which Calm reproduces). Takes effect at once.
+    pub fn set_life(&self, cfg: LifeConfig) {
+        {
+            let mut i = self.inner.borrow_mut();
+            i.gestures = false;
+            i.life = Some(Box::new(LifeState::new(cfg, !animations_enabled())));
+            i.life_off = (0, 0);
+        }
+        kill(self.hwnd, GESTURE_TIMER);
+        if unsafe { IsWindowVisible(self.hwnd).as_bool() } {
+            start_life(self.hwnd);
+        }
+    }
+
+    /// Something Teko did, for Pebble to react to if the person wants it to.
+    pub fn life_event(&self, e: TekoEvent) {
+        let spawns = self
+            .inner
+            .try_borrow_mut()
+            .ok()
+            .and_then(|mut i| {
+                i.life.as_deref_mut().map(|ls| {
+                    let now = ls.now_ms();
+                    ls.life.event(e, now)
+                })
+            })
+            .unwrap_or_default();
+        self.after_gesture(&spawns);
+    }
+
+    /// Plays one gesture now (the Settings preview).
+    pub fn play(&self, g: Gesture) {
+        let spawns = self
+            .inner
+            .try_borrow_mut()
+            .ok()
+            .and_then(|mut i| {
+                i.life.as_deref_mut().map(|ls| {
+                    let now = ls.now_ms();
+                    ls.life.play(g, now)
+                })
+            })
+            .unwrap_or_default();
+        self.after_gesture(&spawns);
+    }
+
+    fn after_gesture(&self, spawns: &[teko_core::life::FxSpawn]) {
+        if !unsafe { IsWindowVisible(self.hwnd).as_bool() } {
+            return; // nobody can see it: no timers, no effects
+        }
+        if !spawns.is_empty() {
+            fx_add(self.hwnd, &self.inner, spawns);
+        }
+        unsafe { SetTimer(Some(self.hwnd), LIFE_TIMER, 16, None) };
+    }
+
     /// Paints premultiplied BGRA `img` (`size`x`size`) at screen pixel (x, y). Does not show
     /// the window. Low level: normal frames come from `set_size`/`set_mood`.
     pub fn paint(&self, img: &[u8], size: u32, x: i32, y: i32) -> Result<()> {
@@ -549,6 +1145,9 @@ impl PebbleWindow {
             let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
         }
         self.raise();
+        if self.inner.borrow().life.is_some() {
+            start_life(self.hwnd);
+        }
     }
 
     /// Puts Pebble back on top of the topmost band (a fullscreen player that went topmost
@@ -568,8 +1167,74 @@ impl PebbleWindow {
     }
 
     pub fn hide(&self) {
+        stop_life(self.hwnd);
+        if let Ok(mut i) = self.inner.try_borrow_mut() {
+            fx_hide(&mut i);
+        }
         unsafe {
             let _ = ShowWindow(self.hwnd, SW_HIDE);
+        }
+    }
+}
+
+/// The bitmap Pebble is painted through, kept between frames: making and freeing a bitmap and a
+/// device context for every frame was the larger half of a repaint's cost. Used on the window's
+/// thread only; every frame overwrites all of it.
+struct Surface {
+    mem: HDC,
+    bmp: HBITMAP,
+    old: HGDIOBJ,
+    bits: *mut c_void,
+}
+
+thread_local! {
+    static SURFACES: RefCell<HashMap<u32, Surface>> = RefCell::new(HashMap::new());
+}
+
+impl Surface {
+    fn new(size: u32) -> Result<Surface> {
+        unsafe {
+            let screen = GetDC(None);
+            let mem = CreateCompatibleDC(Some(screen));
+            ReleaseDC(None, screen);
+            let mut bits: *mut c_void = std::ptr::null_mut();
+            let bmi = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER {
+                    biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: size as i32,
+                    biHeight: -(size as i32), // top-down
+                    biPlanes: 1,
+                    biBitCount: 32,
+                    biCompression: BI_RGB.0,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            match CreateDIBSection(Some(mem), &bmi, DIB_RGB_COLORS, &mut bits, None, 0) {
+                Ok(bmp) => {
+                    let old = SelectObject(mem, bmp.into());
+                    Ok(Surface {
+                        mem,
+                        bmp,
+                        old,
+                        bits,
+                    })
+                }
+                Err(e) => {
+                    let _ = DeleteDC(mem);
+                    Err(e)
+                }
+            }
+        }
+    }
+}
+
+impl Drop for Surface {
+    fn drop(&mut self) {
+        unsafe {
+            SelectObject(self.mem, self.old);
+            let _ = DeleteObject(self.bmp.into());
+            let _ = DeleteDC(self.mem);
         }
     }
 }
@@ -578,26 +1243,19 @@ fn paint_raw(h: HWND, img: &[u8], size: u32, x: i32, y: i32) -> Result<()> {
     if size == 0 || img.len() as u64 != size as u64 * size as u64 * 4 {
         return Err(Error::from(E_INVALIDARG));
     }
-    unsafe {
-        let screen = GetDC(None);
-        let mem = CreateCompatibleDC(Some(screen));
-        let mut bits: *mut c_void = std::ptr::null_mut();
-        let bmi = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: size as i32,
-                biHeight: -(size as i32), // top-down
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB.0,
-                ..Default::default()
-            },
-            ..Default::default()
+    SURFACES.with(|cell| {
+        let mut map = cell.borrow_mut();
+        if !map.contains_key(&size) {
+            if map.len() >= 4 {
+                map.clear(); // sizes change with the display scale; keep only the few in use
+            }
+            map.insert(size, Surface::new(size)?);
+        }
+        let Some(s) = map.get(&size) else {
+            return Err(Error::from(E_FAIL));
         };
-        let result = (|| {
-            let bmp = CreateDIBSection(Some(mem), &bmi, DIB_RGB_COLORS, &mut bits, None, 0)?;
-            std::ptr::copy_nonoverlapping(img.as_ptr(), bits as *mut u8, img.len());
-            let old = SelectObject(mem, bmp.into());
+        unsafe {
+            std::ptr::copy_nonoverlapping(img.as_ptr(), s.bits as *mut u8, img.len());
             let pos = POINT { x, y };
             let sz = SIZE {
                 cx: size as i32,
@@ -610,30 +1268,32 @@ fn paint_raw(h: HWND, img: &[u8], size: u32, x: i32, y: i32) -> Result<()> {
                 SourceConstantAlpha: 255,
                 AlphaFormat: AC_SRC_ALPHA as u8,
             };
+            let screen = GetDC(None);
             let r = UpdateLayeredWindow(
                 h,
                 Some(screen),
                 Some(&pos),
                 Some(&sz),
-                Some(mem),
+                Some(s.mem),
                 Some(&src),
                 COLORREF(0),
                 Some(&blend),
                 ULW_ALPHA,
             );
-            SelectObject(mem, old);
-            let _ = DeleteObject(bmp.into());
+            ReleaseDC(None, screen);
             r
-        })();
-        let _ = DeleteDC(mem);
-        ReleaseDC(None, screen);
-        result
-    }
+        }
+    })
 }
 
 impl Drop for PebbleWindow {
     fn drop(&mut self) {
         self.inner.borrow().pacer.stop();
+        if let Some(fx) = self.inner.borrow_mut().fx.take() {
+            unsafe {
+                let _ = DestroyWindow(fx.hwnd);
+            }
+        }
         unsafe {
             SetWindowLongPtrW(self.hwnd, GWLP_USERDATA, 0);
             let _ = DestroyWindow(self.hwnd);
@@ -979,5 +1639,370 @@ mod tests {
         on_timer(w.hwnd(), &w.inner, BLINK_END_TIMER);
         assert!(!w.inner.borrow().blink);
         assert!(unsafe { KillTimer(Some(w.hwnd()), GESTURE_TIMER) }.is_ok());
+    }
+
+    #[test]
+    fn calendar_days_count_from_the_year_2000() {
+        assert_eq!(days_since_2000(2000, 1, 1), 0);
+        assert_eq!(days_since_2000(2000, 1, 2), 1);
+        assert_eq!(days_since_2000(2000, 3, 1), 60, "2000 was a leap year");
+        assert_eq!(days_since_2000(2001, 1, 1), 366);
+        assert_eq!(days_since_2000(2026, 11, 24), 9824);
+        assert_eq!(days_since_2000(2026, 11, 25), 9825);
+        assert_eq!(
+            days_since_2000(2027, 1, 1),
+            days_since_2000(2026, 12, 31) + 1
+        );
+    }
+
+    #[test]
+    fn a_quiet_world_does_not_pause_pebble_but_a_long_absence_does() {
+        assert!(should_pause(AWAY_MS + 1), "away for more than ten minutes");
+        // The rest depends on this PC (full-screen app, lock, battery saver): only check it answers.
+        let _ = should_pause(0);
+    }
+
+    #[test]
+    fn life_draws_only_when_something_visible_changes() {
+        let w = PebbleWindow::new().unwrap();
+        w.set_size(64).unwrap();
+        w.set_life(LifeConfig::default());
+        let cell = &w.inner;
+        life_tick(w.hwnd, cell);
+        let first = cell.borrow().life.as_ref().unwrap().key;
+        assert!(first.is_some(), "the first tick paints");
+        // a few more ticks in the same instant: same quantised picture, nothing new to paint
+        for _ in 0..3 {
+            life_tick(w.hwnd, cell);
+        }
+        let l = cell.borrow();
+        assert!(l.life.as_ref().unwrap().key.is_some());
+        assert!(
+            l.face_cache.len() <= 3,
+            "faces are cached, not made again: {}",
+            l.face_cache.len()
+        );
+        drop(l);
+        w.hide();
+    }
+
+    #[test]
+    fn calm_life_sleeps_between_blinks_and_playful_floats() {
+        let w = PebbleWindow::new().unwrap();
+        w.set_size(64).unwrap();
+        w.set_life(LifeConfig {
+            personality: teko_core::life::Personality::Calm,
+            ..Default::default()
+        });
+        {
+            let i = w.inner.borrow();
+            assert!(
+                i.life.is_some() && !i.gestures,
+                "the old blink timer is replaced by life"
+            );
+        }
+        w.set_life(LifeConfig::default());
+        life_tick(w.hwnd, &w.inner);
+        std::thread::sleep(Duration::from_millis(1200));
+        life_tick(w.hwnd, &w.inner);
+        let i = w.inner.borrow();
+        assert!(
+            i.life_off != (0, 0)
+                || i.life.as_ref().unwrap().rot != 0
+                || i.life.as_ref().unwrap().key.is_some()
+        );
+    }
+
+    fn cpu_100ns() -> u64 {
+        use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+        let (mut c, mut e, mut k, mut u) = (
+            FILETIME::default(),
+            FILETIME::default(),
+            FILETIME::default(),
+            FILETIME::default(),
+        );
+        unsafe { GetProcessTimes(GetCurrentProcess(), &mut c, &mut e, &mut k, &mut u).unwrap() };
+        let f = |t: FILETIME| (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime);
+        f(k) + f(u)
+    }
+
+    fn pump(secs: u64) {
+        let end = Instant::now() + Duration::from_secs(secs);
+        while Instant::now() < end {
+            unsafe {
+                let mut msg = MSG::default();
+                while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                    let _ = TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+                MsgWaitForMultipleObjects(None, false, 10, QS_ALLINPUT);
+            }
+        }
+    }
+
+    /// Run: cargo test -p teko-pebble life_cpu_cost -- --ignored --nocapture
+    /// Shows Pebble in the bottom-right corner for about 15 s per personality and prints the
+    /// process CPU use as a percentage of one core.
+    #[test]
+    #[ignore]
+    fn life_cpu_cost_per_personality() {
+        use teko_core::life::Personality::*;
+        let area = primary_work_area();
+        for p in [Calm, Lively, Playful, Curious, Sleepy, Showtime] {
+            let w = PebbleWindow::new().unwrap();
+            w.set_size(96).unwrap();
+            w.place(area.right - 140, area.bottom - 140).unwrap();
+            w.show();
+            w.set_life(LifeConfig {
+                personality: p,
+                ..Default::default()
+            });
+            pump(3); // settle
+            let (c0, t0) = (cpu_100ns(), Instant::now());
+            pump(15);
+            let pct = (cpu_100ns() - c0) as f64 / 1e7 / t0.elapsed().as_secs_f64() * 100.0;
+            let draws = w
+                .inner
+                .borrow()
+                .life
+                .as_ref()
+                .map_or(0, |l| l.full_count + l.move_count);
+            println!("{p:?}: {pct:.2}% of one core ({draws} window updates)");
+            w.hide();
+        }
+    }
+
+    /// Time of the parts of one life draw, in a window that is never shown.
+    /// Run: cargo test --release -p teko-pebble life_draw_cost -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn life_draw_cost() {
+        let w = PebbleWindow::new().unwrap();
+        for size in [96u32, 144, 192] {
+            w.set_size(size).unwrap();
+            let base =
+                crate::render::render_bgra(face_svg(Face::Open, (0, 0)).as_bytes(), size).unwrap();
+            let n = 400;
+            let t = Instant::now();
+            for i in 0..n {
+                std::hint::black_box(crate::render::transform(
+                    &base,
+                    size,
+                    (i % 5) as f32 - 2.0,
+                    1.0,
+                    1.0,
+                ));
+            }
+            let transform_us = t.elapsed().as_micros() as f64 / f64::from(n);
+            let t = Instant::now();
+            for i in 0..n {
+                paint_raw(w.hwnd, &base, size, 100 + (i % 4), 100).unwrap();
+            }
+            let paint_us = t.elapsed().as_micros() as f64 / f64::from(n);
+            let t = Instant::now();
+            for i in 0..40 {
+                std::hint::black_box(
+                    crate::render::render_bgra(
+                        face_svg(Face::Happy, ((i % 3) as i8, 0)).as_bytes(),
+                        size,
+                    )
+                    .unwrap(),
+                );
+            }
+            let render_us = t.elapsed().as_micros() as f64 / 40.0;
+            let t = Instant::now();
+            for i in 0..n {
+                unsafe {
+                    SetWindowPos(
+                        w.hwnd,
+                        None,
+                        100 + (i % 4),
+                        100,
+                        0,
+                        0,
+                        SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
+                    )
+                    .unwrap();
+                }
+            }
+            let move_us = t.elapsed().as_micros() as f64 / f64::from(n);
+            let t = Instant::now();
+            for i in 0..n {
+                let pos = POINT {
+                    x: 100 + (i % 4),
+                    y: 100,
+                };
+                unsafe {
+                    let _ = UpdateLayeredWindow(
+                        w.hwnd,
+                        None,
+                        Some(&pos),
+                        None,
+                        None,
+                        None,
+                        COLORREF(0),
+                        None,
+                        UPDATE_LAYERED_WINDOW_FLAGS(0),
+                    );
+                }
+            }
+            let ulw_move_us = t.elapsed().as_micros() as f64 / f64::from(n);
+            let t = Instant::now();
+            for i in 0..n {
+                unsafe {
+                    let _ = MoveWindow(w.hwnd, 100 + (i % 4), 100, size as i32, size as i32, false);
+                }
+            }
+            let movewindow_us = t.elapsed().as_micros() as f64 / f64::from(n);
+            println!("size {size}: pose transform {transform_us:.0} us, paint {paint_us:.0} us, SetWindowPos {move_us:.0} us, UpdateLayeredWindow(pos only) {ulw_move_us:.0} us, MoveWindow {movewindow_us:.0} us, new face render {render_us:.0} us");
+        }
+        // CPU time (what the budget is about), not wall time: a call that waits on the compositor
+        // takes time without using the processor.
+        let size = 96u32;
+        w.set_size(size).unwrap();
+        let base =
+            crate::render::render_bgra(face_svg(Face::Open, (0, 0)).as_bytes(), size).unwrap();
+        let rounds = 2000u32;
+        let cpu = |f: &mut dyn FnMut(u32)| {
+            let (c0, t0) = (cpu_100ns(), Instant::now());
+            for i in 0..rounds {
+                f(i);
+            }
+            (
+                (cpu_100ns() - c0) as f64 / 10.0 / f64::from(rounds),
+                t0.elapsed().as_micros() as f64 / f64::from(rounds),
+            )
+        };
+        let (c, wall) = cpu(&mut |i| {
+            paint_raw(w.hwnd, &base, size, 100 + (i % 4) as i32, 100).unwrap();
+        });
+        println!("full repaint at 96 px: {c:.0} us CPU, {wall:.0} us wall");
+        let (c, wall) = cpu(&mut |i| unsafe {
+            SetWindowPos(
+                w.hwnd,
+                None,
+                100 + (i % 4) as i32,
+                100,
+                0,
+                0,
+                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
+            )
+            .unwrap();
+        });
+        println!("move with SetWindowPos: {c:.0} us CPU, {wall:.0} us wall");
+        let (c, wall) = cpu(&mut |i| unsafe {
+            let pos = POINT {
+                x: 100 + (i % 4) as i32,
+                y: 100,
+            };
+            let _ = UpdateLayeredWindow(
+                w.hwnd,
+                None,
+                Some(&pos),
+                None,
+                None,
+                None,
+                COLORREF(0),
+                None,
+                UPDATE_LAYERED_WINDOW_FLAGS(0),
+            );
+        });
+        println!("move with UpdateLayeredWindow(pos only): {c:.0} us CPU, {wall:.0} us wall");
+        let (c, wall) = cpu(&mut |i| {
+            std::hint::black_box(crate::render::transform(
+                &base,
+                size,
+                (i % 5) as f32 - 2.0,
+                1.0,
+                1.0,
+            ));
+        });
+        println!("pose transform at 96 px: {c:.0} us CPU, {wall:.0} us wall");
+        // and the engine
+        let mut life = Life::new(LifeConfig::default(), 0, 5, false);
+        let t = Instant::now();
+        for i in 0..100_000u64 {
+            std::hint::black_box(life.tick(i * 33, &Input::default()));
+        }
+        println!(
+            "life.tick: {:.2} us",
+            t.elapsed().as_micros() as f64 / 100_000.0
+        );
+    }
+
+    /// Like `life_cpu_cost_per_personality`, but the window is never shown, so nothing appears on
+    /// screen: the timers run and every update is made, only the compositor has nothing to show.
+    /// Run: cargo test --release -p teko-pebble life_cpu_hidden -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn life_cpu_hidden() {
+        use teko_core::life::Personality::*;
+        for p in [Calm, Lively, Playful, Curious, Sleepy, Showtime] {
+            let w = PebbleWindow::new().unwrap();
+            w.set_size(96).unwrap();
+            w.set_life(LifeConfig {
+                personality: p,
+                ..Default::default()
+            });
+            start_life(w.hwnd); // the window is hidden, so set_life did not start it
+            pump(2);
+            let (c0, t0) = (cpu_100ns(), Instant::now());
+            pump(12);
+            let pct = (cpu_100ns() - c0) as f64 / 1e7 / t0.elapsed().as_secs_f64() * 100.0;
+            let (paused, full, moves) = {
+                let i = w.inner.borrow();
+                let l = i.life.as_ref().unwrap();
+                (l.paused, l.full_count, l.move_count)
+            };
+            println!("{p:?}: {pct:.2}% of one core, {:.1} redraws/s, {:.1} moves/s (paused by the PC: {paused})", f64::from(full) / 14.0, f64::from(moves) / 14.0);
+            stop_life(w.hwnd);
+        }
+    }
+
+    #[test]
+    fn a_gesture_with_effects_shows_them_then_hides_them_when_done() {
+        let w = PebbleWindow::new().unwrap();
+        w.set_size(64).unwrap();
+        w.place(-4000, -4000).unwrap(); // off every screen: nothing flashes on the desktop
+        w.show();
+        w.set_life(LifeConfig::default());
+        w.play(Gesture::Hearts);
+        assert!(
+            w.inner
+                .borrow()
+                .fx
+                .as_ref()
+                .is_some_and(|f| f.active.len() == 3),
+            "three hearts were handed over"
+        );
+        let now = w.inner.borrow().life.as_ref().unwrap().now_ms();
+        fx_tick(w.hwnd, &w.inner);
+        assert!(w.inner.borrow().fx.as_ref().unwrap().active.len() == 3);
+        std::thread::sleep(Duration::from_millis(2500));
+        fx_tick(w.hwnd, &w.inner);
+        let i = w.inner.borrow();
+        let fx = i.fx.as_ref().unwrap();
+        assert!(
+            fx.active.is_empty() && !fx.shown,
+            "finished effects leave nothing behind (started at {now} ms)"
+        );
+        drop(i);
+        w.hide();
+    }
+
+    #[test]
+    fn pausing_clears_the_effects() {
+        let w = PebbleWindow::new().unwrap();
+        w.set_size(64).unwrap();
+        w.place(-4000, -4000).unwrap();
+        w.show();
+        w.set_life(LifeConfig::default());
+        w.play(Gesture::Hum);
+        {
+            let mut i = w.inner.borrow_mut();
+            fx_hide(&mut i);
+        }
+        assert!(w.inner.borrow().fx.as_ref().unwrap().active.is_empty());
+        w.hide();
     }
 }

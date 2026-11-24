@@ -77,6 +77,8 @@ pub struct Settings {
     pub onboarded: bool,
     /// Ring, arc or dial (Settings > Pebble).
     pub menu_style: MenuStyle,
+    /// How alive Pebble looks in its corner: a personality, or the person's own switches.
+    pub pebble_life: crate::life::LifeConfig,
     /// 0 for a file written before Orbit's shortcuts were adopted; `load` migrates it once.
     #[serde(default = "no_keys_version")]
     pub keys_version: u32,
@@ -116,6 +118,7 @@ impl Default for Settings {
             crash_reports: false,
             onboarded: false,
             menu_style: MenuStyle::Ring,
+            pebble_life: crate::life::LifeConfig::default(),
             keys_version: KEYS_VERSION,
         }
     }
@@ -414,6 +417,32 @@ mod tests {
         assert!(std::fs::read_to_string(&p).unwrap().contains("\"windows\""));
         fs::write(&p, r#"{"sfx_volume":4000}"#).unwrap();
         assert_eq!(load(&p).sfx_volume, 100);
+    }
+
+    #[test]
+    fn pebble_life_defaults_to_playful_and_round_trips() {
+        use crate::life::{Behavior, LifeConfig, Personality};
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("settings.json");
+        fs::write(&p, r#"{"dock":"top_left"}"#).unwrap();
+        assert_eq!(
+            load(&p).pebble_life.personality,
+            Personality::Playful,
+            "an older file gets the default"
+        );
+        let s = Settings {
+            pebble_life: LifeConfig {
+                personality: Personality::Custom,
+                custom: [Behavior::Hop, Behavior::Hum].into(),
+                energy: 3,
+            },
+            ..Default::default()
+        };
+        save(&p, &s).unwrap();
+        assert_eq!(load(&p), s);
+        fs::write(&p, r#"{"pebble_life":{"personality":"sleepy"}}"#).unwrap();
+        let l = load(&p).pebble_life;
+        assert_eq!((l.personality, l.energy()), (Personality::Sleepy, 4));
     }
 
     #[test]

@@ -34,6 +34,7 @@ function fill() {
   $("crash").checked = cur.crash_reports;
   $("dock").value = cur.dock;
   $("menu_style").value = cur.menu_style ?? "ring";
+  fillLife();
   $("voice_engine").value = cur.voice_engine ?? "provider";
   $("sfx_enabled").checked = cur.sfx_enabled ?? true;
   $("sfx_volume").value = cur.sfx_volume ?? 60;
@@ -63,6 +64,7 @@ async function save(patch) {
 async function relabel() {
   await init(cur.ui_lang);
   apply();
+  buildLife();
   fillAutoClose();
   $("advanced").label = t("set.advanced");
   await loadVoices();
@@ -290,6 +292,49 @@ async function runChecks() {
   run.disabled = false;
 }
 
+const LIFE_GROUPS = [
+  ["life", ["float", "blink", "wander", "tilt"]],
+  ["pointer", ["notice", "follow", "poke"]],
+  ["moves", ["hop", "wiggle", "spin", "stretch"]],
+  ["faces", ["giggle", "think", "sleepy", "silly"]],
+  ["hobbies", ["butterfly", "bubble", "stars", "hum"]],
+  ["teko", ["teko", "clock"]],
+];
+const LIFE_MOVES = [
+  ["moves", ["hop", "double_hop", "bounce", "wiggle", "shiver", "shake", "spin", "roll", "stretch", "nod", "peekaboo"]],
+  ["faces", ["giggle", "wink", "hearts", "sparkle", "surprise", "curious", "think", "yawn", "sigh", "dizzy"]],
+  ["hobbies", ["butterfly", "bubble", "stargaze", "hum", "sneeze", "hiccup", "wave", "morning", "doze"]],
+  ["teko", ["answer", "error", "thinking", "listening", "reading", "copied", "captured"]],
+];
+let lifePresets = [];
+
+function lifeEffective() {
+  const l = cur.pebble_life ?? { personality: "playful", custom: [], energy: 6 };
+  if (l.personality === "custom") return { on: new Set(l.custom), energy: l.energy ?? 5 };
+  const p = lifePresets.find((x) => x.personality === l.personality);
+  return { on: new Set(p?.behaviors ?? []), energy: p?.energy ?? 0 };
+}
+
+function buildLife() {
+  $("life-groups").innerHTML = LIFE_GROUPS.map(([g, list]) => `<div><h4>${t(`life.g.${g}`)}</h4>${list.map((k) => `<label><input type="checkbox" data-life="${k}"> ${t(`life.b.${k}`)}</label>`).join("")}</div>`).join("");
+  $("life-moves").innerHTML = LIFE_MOVES.map(([g, list]) => `<div class="group"><span>${t(`life.m.${g}`)}</span>${list.map((n) => `<button class="btn" type="button" data-move="${n}">${t(`gesture.${n}`)}</button>`).join("")}</div>`).join("");
+}
+
+function fillLife() {
+  const l = cur.pebble_life ?? { personality: "playful" };
+  $("life_personality").value = l.personality;
+  const { on, energy } = lifeEffective();
+  document.querySelectorAll("[data-life]").forEach((c) => (c.checked = on.has(c.dataset.life)));
+  $("life_energy").value = Math.max(1, energy || 1);
+  $("life_energy").disabled = l.personality === "calm";
+  $("life-help").textContent = t(`life.h.${l.personality}`);
+}
+
+/** A change to any switch makes the personality "Your own": the current switches, one changed. */
+function saveLifeCustom(on, energy) {
+  save({ pebble_life: { personality: "custom", custom: [...on], energy } });
+}
+
 /** Which voice rows show, and what the help under the engine says (privacy included). */
 function showEngine(info) {
   const provider = (cur.voice_engine ?? "provider") === "provider";
@@ -333,6 +378,7 @@ async function loadVoices() {
 
 async function main() {
   cur = await invoke("get_settings");
+  lifePresets = await invoke("life_presets").catch(() => []);
   await relabel();
   fill();
   for (const b of document.querySelectorAll("[data-tab]")) b.addEventListener("click", () => showTab(b.dataset.tab));
@@ -363,6 +409,22 @@ async function main() {
   $("crash").addEventListener("change", (e) => save({ crash_reports: e.target.checked }));
   $("dock").addEventListener("change", (e) => save({ dock: e.target.value }));
   $("menu_style").addEventListener("change", (e) => save({ menu_style: e.target.value }));
+  $("life_personality").addEventListener("change", (e) => {
+    if (e.target.value === "custom") return saveLifeCustom(lifeEffective().on, lifeEffective().energy);
+    save({ pebble_life: { ...(cur.pebble_life ?? {}), personality: e.target.value } });
+  });
+  $("life-groups").addEventListener("change", (e) => {
+    const c = e.target.closest("[data-life]");
+    if (!c) return;
+    const { on, energy } = lifeEffective();
+    c.checked ? on.add(c.dataset.life) : on.delete(c.dataset.life);
+    saveLifeCustom(on, energy);
+  });
+  $("life_energy").addEventListener("change", (e) => saveLifeCustom(lifeEffective().on, Number(e.target.value)));
+  $("life-moves").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-move]");
+    if (b) invoke("pebble_play", { name: b.dataset.move }).catch((err) => say(String(err), "oops"));
+  });
   $("model").addEventListener("change", (e) => save({ model: e.target.value }));
   $("model-text").addEventListener("change", (e) => save({ model: e.target.value.trim() }));
   $("key-test").addEventListener("click", testKey);

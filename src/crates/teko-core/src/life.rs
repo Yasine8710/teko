@@ -259,6 +259,53 @@ impl Gesture {
         Gesture::Captured,
     ];
 
+    /// The name pages use for it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Gesture::Hop => "hop",
+            Gesture::DoubleHop => "double_hop",
+            Gesture::Bounce => "bounce",
+            Gesture::Wiggle => "wiggle",
+            Gesture::Shiver => "shiver",
+            Gesture::Shake => "shake",
+            Gesture::Spin => "spin",
+            Gesture::Roll => "roll",
+            Gesture::Stretch => "stretch",
+            Gesture::Nod => "nod",
+            Gesture::Peekaboo => "peekaboo",
+            Gesture::Giggle => "giggle",
+            Gesture::Wink => "wink",
+            Gesture::Hearts => "hearts",
+            Gesture::Sparkle => "sparkle",
+            Gesture::Curious => "curious",
+            Gesture::Think => "think",
+            Gesture::Surprise => "surprise",
+            Gesture::Yawn => "yawn",
+            Gesture::Sigh => "sigh",
+            Gesture::Doze => "doze",
+            Gesture::Sneeze => "sneeze",
+            Gesture::Hiccup => "hiccup",
+            Gesture::Dizzy => "dizzy",
+            Gesture::Hum => "hum",
+            Gesture::Stargaze => "stargaze",
+            Gesture::Bubble => "bubble",
+            Gesture::Butterfly => "butterfly",
+            Gesture::Wave => "wave",
+            Gesture::Morning => "morning",
+            Gesture::Answer => "answer",
+            Gesture::Error => "error",
+            Gesture::Thinking => "thinking",
+            Gesture::Listening => "listening",
+            Gesture::Reading => "reading",
+            Gesture::Copied => "copied",
+            Gesture::Captured => "captured",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Gesture> {
+        Gesture::ALL.into_iter().find(|g| g.name() == name)
+    }
+
     pub fn duration_ms(self) -> u64 {
         use Gesture::*;
         match self {
@@ -648,6 +695,8 @@ pub struct Input {
     pub day: u32,
     /// Another mood (thinking, listening, ...) owns Pebble's face; life only moves it.
     pub mood_busy: bool,
+    /// Milliseconds since the person last touched the keyboard or mouse.
+    pub idle_ms: u64,
 }
 
 /// A small effect to draw: `kind` starts `delay_ms` from now and lasts `life_ms`, around
@@ -714,6 +763,7 @@ pub struct Life {
     clicks: Vec<u64>,
     greeted: Option<u32>,
     last_tod: TimeOfDay,
+    napped: bool,
 }
 
 impl Life {
@@ -742,6 +792,7 @@ impl Life {
             clicks: Vec::new(),
             greeted: None,
             last_tod: TimeOfDay::Day,
+            napped: false,
             cfg,
         };
         l.configure(l.cfg.clone(), now_ms);
@@ -880,6 +931,16 @@ impl Life {
         self.play(g, now)
     }
 
+    #[cfg(test)]
+    fn napped_for_test(&self) -> bool {
+        self.napped
+    }
+
+    /// True when the pointer changes what Pebble does (so the window should look often).
+    pub fn watches_pointer(&self) -> bool {
+        self.has(Behavior::Notice) || self.has(Behavior::Poke)
+    }
+
     /// The gesture playing, with how far through it is (0 to 1).
     pub fn playing(&self, now: u64) -> Option<(Gesture, f32)> {
         let (g, t0) = self.current?;
@@ -907,6 +968,17 @@ impl Life {
         {
             self.greeted = Some(input.day);
             spawn.extend(self.play(Gesture::Morning, now));
+        }
+
+        // a nap after five quiet minutes, a stretch when the person comes back
+        if !self.calm() {
+            if input.idle_ms > 300_000 && !self.napped && self.current.is_none() {
+                self.napped = true;
+                spawn.extend(self.play(Gesture::Doze, now));
+            } else if input.idle_ms < 5_000 && self.napped {
+                self.napped = false;
+                spawn.extend(self.play(Gesture::Stretch, now));
+            }
         }
 
         // clicks
@@ -1056,39 +1128,26 @@ impl Life {
         } else {
             1.0
         };
+        // Each window update costs about half a millisecond of CPU, so the bob is small and slow
+        // (about 3.5 one-pixel steps a second): alive, not busy.
         let amp = if !self.has(Behavior::Float) || self.calm() {
             0.0
         } else {
             match self.cfg.personality {
-                Personality::Sleepy => 2.2,
-                Personality::Showtime => 4.8,
-                _ => 2.4 + f32::from(self.energy) * 0.35,
+                Personality::Sleepy => 2.0,
+                Personality::Showtime => 4.0,
+                _ => 3.0,
             }
         };
         let tau = std::f32::consts::TAU;
         let bob = (t * tau / (3.4 * slow)).sin() * amp;
-        let sway = if amp > 0.0 {
-            (t * tau / 5.3).sin() * (1.0 + f32::from(self.energy) * 0.15)
-        } else {
-            0.0
-        };
-        let breathe = if amp > 0.0 {
-            1.0 + (t * tau / (3.4 * slow) + 1.0).sin() * 0.012
-        } else {
-            1.0
-        };
+        // Float is a pure position change: the window moves the finished picture, with no redraw.
         let pose = Pose {
-            x: pose.x + sway,
+            x: pose.x,
             y: pose.y - bob,
-            rot: pose.rot
-                + self.tilt
-                + if amp > 0.0 {
-                    (t * tau / 4.7).sin() * 1.2
-                } else {
-                    0.0
-                },
+            rot: pose.rot + self.tilt,
             sx: pose.sx,
-            sy: pose.sy * breathe * if face == Face::Half { 0.985 } else { 1.0 },
+            sy: pose.sy,
         };
 
         if now < self.blink_until && matches!(face, Face::Open | Face::Half) {
@@ -1409,6 +1468,52 @@ mod tests {
     }
 
     #[test]
+    fn a_nap_after_five_quiet_minutes_and_a_stretch_on_return() {
+        let mut l = life(Personality::Playful, 3);
+        l.tick(0, &Input::default());
+        l.tick(
+            200_000,
+            &Input {
+                idle_ms: 200_000,
+                ..Default::default()
+            },
+        );
+        assert!(!l.napped_for_test());
+        l.tick(
+            301_000,
+            &Input {
+                idle_ms: 301_000,
+                ..Default::default()
+            },
+        );
+        assert_eq!(l.current.map(|c| c.0), Some(Gesture::Doze));
+        l.tick(
+            320_000,
+            &Input {
+                idle_ms: 320_000,
+                ..Default::default()
+            },
+        );
+        l.tick(
+            330_000,
+            &Input {
+                idle_ms: 100,
+                ..Default::default()
+            },
+        );
+        assert_eq!(l.current.map(|c| c.0), Some(Gesture::Stretch));
+        let mut calm = life(Personality::Calm, 3);
+        calm.tick(
+            301_000,
+            &Input {
+                idle_ms: 301_000,
+                ..Default::default()
+            },
+        );
+        assert!(calm.current.is_none());
+    }
+
+    #[test]
     fn time_of_day_from_the_hour() {
         let h = |x| TimeOfDay::from_hour(x);
         assert_eq!(
@@ -1471,6 +1576,18 @@ mod tests {
             let _ = (g.behavior(), g.face(), g.fx());
         }
         assert_eq!(Behavior::ALL.len(), 21);
+    }
+
+    #[test]
+    fn gesture_names_are_unique_and_round_trip() {
+        let mut seen = std::collections::HashSet::new();
+        for g in Gesture::ALL {
+            assert!(seen.insert(g.name()), "{}", g.name());
+            assert_eq!(Gesture::parse(g.name()), Some(g));
+        }
+        assert_eq!(Gesture::parse("Hop"), None);
+        assert_eq!(Gesture::parse(""), None);
+        assert_eq!(Gesture::parse("../x"), None);
     }
 
     #[test]

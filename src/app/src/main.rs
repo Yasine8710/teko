@@ -120,6 +120,8 @@ fn main() {
             bubble::bubble_menu_room,
             bubble::bubble_menu_place,
             read_aloud::provider_voices,
+            pebble::pebble_play,
+            pebble::life_presets,
             sfx::sfx,
             sfx::sfx_preview,
             bubble::bubble_close,

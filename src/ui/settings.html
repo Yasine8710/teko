@@ -32,6 +32,16 @@
     background: var(--surface); border: 1px solid var(--line); border-radius: 16px;
   }
   .row > div:first-child { min-width: 0; }
+  .life-adv { display: block; }
+  .life-adv summary { cursor: pointer; font-weight: 600; }
+  .life-energy { display: flex; gap: 10px; align-items: center; margin-top: 12px; color: var(--muted); font-size: 12.5px; }
+  .life-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px 20px; margin-top: 12px; }
+  .life-groups h4 { margin: 0 0 4px; font-size: 11.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+  .life-groups label { display: flex; gap: 8px; align-items: center; padding: 3px 0; font-size: 13px; }
+  .life-show { display: block; }
+  #life-moves { display: grid; gap: 10px; margin-top: 10px; }
+  #life-moves .group { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  #life-moves .group > span { flex: 0 0 100%; font-size: 11.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
   .keylist { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin-top: 10px; align-items: center; }
   .keylist dt { display: flex; gap: 4px; align-items: center; white-space: nowrap; }
   .keylist dd { margin: 0; color: var(--muted); font-size: 12.5px; }
@@ -233,6 +243,33 @@
           <option value="bottom_right" data-i18n="dock.bottom_right"></option>
         </select>
       </div>
+    </div>
+    <div class="row">
+      <div><label class="label" for="life_personality" data-i18n="set.life"></label><div class="help" id="life-help"></div></div>
+      <div class="ctl">
+        <select id="life_personality">
+          <option value="calm" data-i18n="life.p.calm"></option>
+          <option value="lively" data-i18n="life.p.lively"></option>
+          <option value="playful" data-i18n="life.p.playful"></option>
+          <option value="curious" data-i18n="life.p.curious"></option>
+          <option value="sleepy" data-i18n="life.p.sleepy"></option>
+          <option value="showtime" data-i18n="life.p.showtime"></option>
+          <option value="custom" data-i18n="life.p.custom"></option>
+        </select>
+      </div>
+    </div>
+    <div class="row life-adv">
+      <div style="width: 100%">
+        <div class="help" data-i18n="life.advanced.help"></div>
+        <details id="life-adv">
+          <summary data-i18n="life.advanced"></summary>
+          <div class="life-energy"><label for="life_energy" data-i18n="life.energy"></label><span data-i18n="life.rare"></span><input id="life_energy" type="range" min="1" max="10" step="1"><span data-i18n="life.often"></span></div>
+          <div class="life-groups" id="life-groups"></div>
+        </details>
+      </div>
+    </div>
+    <div class="row life-show">
+      <div><div class="label" data-i18n="life.show"></div><div class="help" data-i18n="life.show.help"></div><div id="life-moves"></div></div>
     </div>
     <div class="row">
       <div><label class="label" for="sfx_enabled" data-i18n="set.sfx"></label><div class="help" data-i18n="set.sfx.help"></div></div>

@@ -210,6 +210,7 @@ fn provider_voice(s: &Settings) -> Option<teko_ai::ProviderConfig> {
 /// The first sound is playing: Pebble looks pleased and the start chime plays.
 fn started(app: &AppHandle, run: &Run) {
     crate::sfx::play(app, teko_core::sfx::Sfx::SpeakOn);
+    pebble::react(app, teko_core::life::TekoEvent::Reading);
     let run = run.clone();
     let _ = app.run_on_main_thread(move || {
         if !run.speech.cancelled() && !run.speech.finished() {

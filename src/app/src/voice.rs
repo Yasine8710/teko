@@ -107,6 +107,7 @@ pub fn hold_start(app: &AppHandle) {
             *active() = Some(Active::Recording(r));
             crate::sfx::play(app, teko_core::sfx::Sfx::RecOn);
             pebble::summon(Mood::Listening);
+            pebble::react(app, teko_core::life::TekoEvent::Listening);
         }
         Err(e) => {
             log(&format!("microphone failed: {e}"));

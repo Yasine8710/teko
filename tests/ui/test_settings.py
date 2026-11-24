@@ -14,7 +14,7 @@ from test_bubble import LANG_FAKE, OPEN, OUT, STUB, serve  # noqa: E402
 
 DEFAULTS = {
     "dock": "bottom_right", "show_pebble": True, "shortcut": "Ctrl+Shift+Space",
-    "provider": "gemini", "model": "", "ui_lang": "en", "mic": "", "crash_reports": False, "rewrite_tone": "default", "translate_target": "",
+    "provider": "gemini", "model": "", "ui_lang": "en", "mic": "", "crash_reports": False, "rewrite_tone": "default", "translate_target": "", "auto_close_secs": 0,
 }
 MODELS = {"default": "gemini-3.8-flash", "models": ["gemini-3.8-flash", "gemini-3.8-pro"], "error": None}
 MICS = [{"id": "{0.0.1}.abc", "name": "Headset (USB)", "is_default": True}, {"id": "{0.0.1}.def", "name": "Webcam mic", "is_default": False}]
@@ -141,6 +141,16 @@ def test_shortcut_needs_a_modifier_and_escape_cancels(browser, base):
     assert s.calls("save_settings") == []
     s.page.keyboard.press("Escape")
     assert s.text("#shortcut") == "Ctrl+Shift+Space"
+
+
+def test_auto_close_choices_save_seconds(browser, base):
+    s = Settings(browser, base)
+    assert s.page.locator("#autoclose option").all_inner_texts() == [
+        "Never", "After 5 seconds", "After 10 seconds", "After 15 seconds", "After 30 seconds", "After 60 seconds", "After 120 seconds"]
+    assert s.page.input_value("#autoclose") == "0"
+    s.page.select_option("#autoclose", "30")
+    assert s.calls("save_settings")[-1]["new"]["auto_close_secs"] == 30
+    assert s.page.input_value("#autoclose") == "30"
 
 
 def test_rewrite_tone_saves(browser, base):

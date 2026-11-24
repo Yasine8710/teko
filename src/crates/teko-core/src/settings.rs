@@ -27,6 +27,8 @@ pub struct Settings {
     pub model: String,
     /// UI language code: en, fr, ar, es or de.
     pub ui_lang: String,
+    /// Close the bubble this many seconds after an answer when nothing is going on; 0 is never.
+    pub auto_close_secs: u32,
     /// Changes to the built-in actions and the user's own (Settings > Actions).
     pub actions: ActionsConfig,
     /// Rewrite tone: default, formal, casual or short.
@@ -50,6 +52,7 @@ impl Default for Settings {
             provider: "gemini".into(),
             model: String::new(),
             ui_lang: "en".into(),
+            auto_close_secs: 0,
             actions: ActionsConfig::default(),
             rewrite_tone: "default".into(),
             translate_target: String::new(),

@@ -54,18 +54,20 @@ impl ChatState {
         })
     }
 
-    /// A thread holding one finished exchange, for the bubble's "Continue in chat".
+    /// A thread holding the exchanges (question, answer) from the bubble, for "Continue in chat".
     pub(crate) fn create_thread_with(
         &self,
         s: &Settings,
-        user: &str,
-        answer: &str,
+        exchanges: &[(String, String)],
     ) -> Result<i64, String> {
+        let first = exchanges.first().map_or("", |(q, _)| q.as_str());
         let model = stored_model(&s.provider, &s.model);
         self.with_store(|st| {
-            let t = st.new_thread(&title_from(user), &model)?;
-            st.add_message(t.id, "user", user, &Value::Null)?;
-            st.add_message(t.id, "assistant", answer, &Value::Null)?;
+            let t = st.new_thread(&title_from(first), &model)?;
+            for (user, answer) in exchanges {
+                st.add_message(t.id, "user", user, &Value::Null)?;
+                st.add_message(t.id, "assistant", answer, &Value::Null)?;
+            }
             Ok(t.id)
         })
     }

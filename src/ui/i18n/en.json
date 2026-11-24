@@ -168,5 +168,13 @@
   "lang.search": "Search languages",
   "lang.auto": "Same as my language",
   "lang.none": "No language found.",
-  "chip.translate_to": "Translate into another language"
+  "chip.translate_to": "Translate into another language",
+  "ask.follow_up": "Ask a follow-up…",
+  "button.show_full": "Show full answer",
+  "button.show_less": "Show less",
+  "button.copy_hint": "Copy (Ctrl+Shift+C)",
+  "set.autoclose": "Close the bubble by itself",
+  "set.autoclose.help": "After an answer, when you are not typing or moving the pointer over it.",
+  "autoclose.never": "Never",
+  "autoclose.secs": "After {n} seconds"
 }

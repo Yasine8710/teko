@@ -33,6 +33,8 @@ pub struct Open {
     pub voice: Option<u64>,
     /// The actions to offer for this selection, best fit first; the first few are chips.
     pub actions: Vec<ActionView>,
+    /// Seconds of quiet after an answer before the bubble closes itself; 0 never.
+    pub auto_close: u32,
 }
 
 /// One action as the bubble needs it.
@@ -76,8 +78,9 @@ pub(crate) struct Session {
     pub cancel: Option<CancellationToken>,
     /// What Replace pastes (the answer with the selection's edge whitespace).
     pub answer: Option<String>,
-    /// The last finished exchange (what the user asked, what Teko answered), for Continue in chat.
-    pub last: Option<(String, String)>,
+    /// The finished exchanges so far (what the user asked, what Teko answered): context for a
+    /// follow-up and the content of Continue in chat.
+    pub history: Vec<(String, String)>,
 }
 
 pub(crate) static SESSION: Mutex<Option<Session>> = Mutex::new(None);
@@ -124,7 +127,7 @@ pub fn show(app: &AppHandle, open: Open, hwnd: isize, pebble: Rect) {
         run: 0,
         cancel: None,
         answer: None,
-        last: None,
+        history: Vec::new(),
     });
     let w = match window(app) {
         Ok(w) => w,
@@ -276,6 +279,7 @@ pub fn open_from_capture(app: &AppHandle, res: Result<Captured, CaptureError>) {
         selection,
         notice,
         voice: None,
+        auto_close: s.auto_close_secs,
     };
     show(app, open, hwnd, anchor);
 }
@@ -373,14 +377,15 @@ pub(crate) fn ai_config(s: &teko_core::settings::Settings) -> Result<ProviderCon
 /// "Continue in chat": the last exchange becomes a thread and the chat window opens on it.
 #[tauri::command]
 pub fn continue_in_chat(app: AppHandle) -> Result<(), String> {
-    let (user, answer) = session()
+    let exchanges = session()
         .as_ref()
-        .and_then(|x| x.last.clone())
+        .map(|x| x.history.clone())
+        .filter(|h| !h.is_empty())
         .ok_or("generic")?;
     let s = settings(&app);
     let id = app
         .state::<crate::chat::ChatState>()
-        .create_thread_with(&s, &user, &answer)?;
+        .create_thread_with(&s, &exchanges)?;
     close(&app);
     crate::chat::open_thread(&app, id);
     Ok(())
@@ -405,7 +410,7 @@ pub fn run_action(app: AppHandle, id: u64, action: Action) -> Result<(), String>
         })?;
     let def = match &action {
         Action::Run { id, .. } => list.iter().find(|a| a.id == *id),
-        Action::Ask { .. } => None,
+        Action::Ask { .. } | Action::FollowUp { .. } => None,
     };
     let cfg = ai_config(&settings_for(&s, def))?;
     let ran = Ran {
@@ -414,7 +419,15 @@ pub fn run_action(app: AppHandle, id: u64, action: Action) -> Result<(), String>
         selection: selection.clone(),
         lang: lang.clone(),
     };
-    let req = ai_request(prompt.system, prompt.user);
+    let earlier = match &action {
+        Action::FollowUp { .. } => session()
+            .as_ref()
+            .map(|x| x.history.clone())
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    };
+    let follow_up = !earlier.is_empty();
+    let req = follow_up_request(&earlier, &prompt.system, &prompt.user);
     let token = CancellationToken::new();
     {
         let mut g = session();
@@ -424,7 +437,9 @@ pub fn run_action(app: AppHandle, id: u64, action: Action) -> Result<(), String>
         }
         x.run = id;
         x.answer = None;
-        x.last = None;
+        if !follow_up {
+            x.history.clear();
+        }
     }
     set_mood(&app, Mood::Thinking);
     tauri::async_runtime::spawn(async move {
@@ -437,6 +452,31 @@ pub fn run_action(app: AppHandle, id: u64, action: Action) -> Result<(), String>
         finish(&app, id, &ran, res);
     });
     Ok(())
+}
+
+/// How many earlier exchanges a follow-up carries.
+const FOLLOW_UP_PAIRS: usize = 4;
+
+/// The request for `user`: with earlier exchanges as real turns (newest few), else a single message.
+pub(crate) fn follow_up_request(
+    earlier: &[(String, String)],
+    system: &str,
+    user: &str,
+) -> ChatRequest {
+    let skip = earlier.len().saturating_sub(FOLLOW_UP_PAIRS);
+    let msg = |role, text: &str| Message {
+        role,
+        content: vec![Part::Text(text.to_string())],
+    };
+    let mut messages: Vec<Message> = earlier[skip..]
+        .iter()
+        .flat_map(|(q, a)| [msg(Role::User, q), msg(Role::Assistant, a)])
+        .collect();
+    messages.push(msg(Role::User, user));
+    ChatRequest {
+        system: Some(system.to_string()),
+        messages,
+    }
 }
 
 /// What a finished run needs to know about the request that started it.
@@ -462,7 +502,7 @@ fn finish(app: &AppHandle, id: u64, ran: &Ran, res: Result<String, AiError>) {
                 x.cancel = None;
                 if let Ok(text) = &res {
                     x.answer = kind.replaces().then(|| tidy(selection, text));
-                    x.last = Some((turn.clone(), text.trim().to_string()));
+                    x.history.push((turn.clone(), text.trim().to_string()));
                 }
             }
             _ => return, // closed or superseded
@@ -543,6 +583,29 @@ pub async fn bubble_replace(app: AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_follow_up_carries_the_newest_exchanges_as_turns() {
+        let pair = |n: usize| (format!("q{n}"), format!("a{n}"));
+        let none = follow_up_request(&[], "sys", "now");
+        assert_eq!(none.messages.len(), 1);
+        let earlier: Vec<_> = (1..=6).map(pair).collect();
+        let r = follow_up_request(&earlier, "sys", "now");
+        let texts: Vec<String> = r
+            .messages
+            .iter()
+            .map(|m| match &m.content[0] {
+                Part::Text(t) => t.clone(),
+                _ => String::new(),
+            })
+            .collect();
+        assert_eq!(
+            texts,
+            ["q3", "a3", "q4", "a4", "q5", "a5", "q6", "a6", "now"]
+        );
+        assert_eq!(r.system.as_deref(), Some("sys"));
+        assert!(r.messages.iter().step_by(2).all(|m| m.role == Role::User));
+    }
 
     #[test]
     fn every_settings_provider_maps() {

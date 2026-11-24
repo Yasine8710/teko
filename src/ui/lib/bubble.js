@@ -21,6 +21,8 @@ let session = { selection: "", mode: "ask", actions: [] };
 let runId = 0; // events for older runs are ignored
 let current = null; // { id, action, kind, text }
 let voiceId = null; // the transcription this bubble waits for
+let autoClose = 0; // seconds of quiet after an answer before the bubble closes itself; 0 never
+let closeTimer = null;
 let typed = false; // once the user types, the action keys are letters again
 
 function setState(state, mood) {
@@ -137,6 +139,10 @@ function open(s) {
   const text = s.mode === "text";
   bubble.dataset.mode = s.mode;
   session.actions ??= [];
+  autoClose = s.auto_close ?? 0;
+  stopAutoClose();
+  answer.classList.remove("collapsed");
+  $("expand").hidden = true;
   renderChips(text ? session.actions : []);
   $("chips").hidden = !text;
   $("more").hidden = true;
@@ -160,8 +166,9 @@ function open(s) {
   ask.focus();
 }
 
-async function run(actionId, question, targetLang) {
+async function run(actionId, question, targetLang, followUp = false) {
   const id = ++runId;
+  stopAutoClose();
   const view = session.actions.find((a) => a.id === actionId);
   current = { id, action: actionId, kind: view?.kind ?? "answer", text: "" };
   markChip(actionId);
@@ -171,7 +178,7 @@ async function run(actionId, question, targetLang) {
   setState("streaming", "thinking");
   const action =
     actionId === "ask"
-      ? { kind: "ask", question }
+      ? { kind: followUp ? "follow_up" : "ask", question }
       : { kind: "run", id: actionId, ...(targetLang ? { target_lang: targetLang } : {}) };
   try {
     await invoke("run_action", { id, action });
@@ -205,7 +212,45 @@ function onDone({ id, text, diff }) {
   $("replace").hidden = !(current.kind !== "answer" && session.mode === "text") || unchanged;
   $("copy").textContent = t("button.copy");
   $("to-chat").hidden = false;
+  ask.placeholder = t("ask.follow_up");
   setState("done", "happy");
+  collapseIfLong();
+  armAutoClose();
+}
+
+/** A long finished answer collapses to its first lines with a Show full answer button. */
+function collapseIfLong() {
+  const long = answer.scrollHeight > 150;
+  answer.classList.toggle("collapsed", long);
+  const b = $("expand");
+  b.hidden = !long;
+  b.textContent = t("button.show_full");
+}
+
+function toggleExpand() {
+  const collapsed = answer.classList.toggle("collapsed");
+  $("expand").textContent = t(collapsed ? "button.show_full" : "button.show_less");
+}
+
+/** Closes the bubble after `autoClose` quiet seconds; any key, pointer move or focus starts over. */
+function armAutoClose() {
+  stopAutoClose();
+  if (!autoClose) return;
+  closeTimer = setTimeout(() => {
+    if (ask.value === "") close();
+    else armAutoClose(); // they are typing a follow-up: keep waiting
+  }, autoClose * 1000);
+}
+
+function stopAutoClose() {
+  clearTimeout(closeTimer);
+  closeTimer = null;
+}
+
+for (const ev of ["pointermove", "keydown", "focusin"]) {
+  bubble.addEventListener(ev, () => {
+    if (closeTimer) armAutoClose();
+  });
 }
 
 function replace() {
@@ -231,12 +276,25 @@ function close() {
 
 document.addEventListener("keydown", (e) => {
   if (e.target.closest?.(".langpick")) return; // the language box handles its own keys
-  if (e.key === "Escape") return e.preventDefault(), close();
+  if (e.key === "Escape") {
+    e.preventDefault();
+    // First Esc empties a follow-up you started typing; the next one closes the bubble.
+    if (e.target === ask && ask.value !== "") {
+      ask.value = "";
+      typed = false;
+      return;
+    }
+    return close();
+  }
+  if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "c" && bubble.dataset.state === "done") {
+    e.preventDefault();
+    return copy();
+  }
   if (e.key === "Tab") return e.preventDefault(), replace();
   if (e.target === ask && e.key === "Enter") {
     e.preventDefault();
     const q = ask.value.trim();
-    if (q) run("ask", q);
+    if (q) run("ask", q, undefined, bubble.dataset.state === "done");
     return;
   }
   const plain = !e.ctrlKey && !e.altKey && !e.metaKey && e.key.length === 1;
@@ -254,6 +312,7 @@ ask.addEventListener("input", () => (typed = ask.value !== ""));
 
 $("replace").addEventListener("click", replace);
 $("copy").addEventListener("click", copy);
+$("expand").addEventListener("click", toggleExpand);
 $("to-chat").addEventListener("click", () => invoke("continue_in_chat").catch((e) => noticeText(String(e))));
 
 // The window is sized to the bubble (plus the shadow padding around it).

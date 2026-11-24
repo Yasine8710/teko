@@ -294,6 +294,82 @@ def test_no_caret_when_translate_is_hidden(browser, base):
     assert not b.visible(".chip.caret")
 
 
+def _answered(b, text="Our meeting is on Thursday.", key="e"):
+    b.page.keyboard.press(key)
+    rid = b.last_run_id()
+    b.emit("ai://done", {"id": rid, "text": text, "diff": None})
+    b.page.wait_for_selector("#copy", state="visible")
+    return rid
+
+
+def test_follow_up_after_an_answer_is_its_own_kind(browser, base):
+    b = Bubble(browser, base, text_state())
+    b.page.fill("#ask", "plain question")
+    b.page.press("#ask", "Enter")
+    assert b.calls("run_action")[-1]["action"] == {"kind": "ask", "question": "plain question"}, "no answer yet: a normal ask"
+    rid = b.last_run_id()
+    b.emit("ai://done", {"id": rid, "text": "An answer.", "diff": None})
+    b.page.wait_for_selector("#copy", state="visible")
+    assert b.page.get_attribute("#ask", "placeholder") == "Ask a follow-up…"
+    b.page.fill("#ask", "and in French?")
+    b.page.press("#ask", "Enter")
+    assert b.calls("run_action")[-1]["action"] == {"kind": "follow_up", "question": "and in French?"}
+    assert b.text("#answer") == "", "the new answer replaces the old one"
+    b.shot("15-follow-up.png")
+
+
+def test_esc_empties_a_started_follow_up_before_closing(browser, base):
+    b = Bubble(browser, base, text_state())
+    _answered(b)
+    b.page.fill("#ask", "half a question")
+    b.page.press("#ask", "Escape")
+    assert b.page.input_value("#ask") == "" and b.calls("bubble_close") == []
+    b.page.press("#ask", "Escape")
+    assert len(b.calls("bubble_close")) == 1
+
+
+def test_long_answers_collapse_and_expand(browser, base):
+    b = Bubble(browser, base, text_state())
+    _answered(b, text="\n".join(f"Line {n} of a long answer" for n in range(1, 25)))
+    assert b.visible("#expand") and b.text("#expand") == "Show full answer"
+    assert "collapsed" in b.page.get_attribute("#answer", "class")
+    b.shot("16-collapsed-answer.png")
+    b.page.click("#expand")
+    assert "collapsed" not in b.page.get_attribute("#answer", "class") and b.text("#expand") == "Show less"
+    b.page.click("#expand")
+    assert "collapsed" in b.page.get_attribute("#answer", "class")
+    short = Bubble(browser, base, text_state())
+    _answered(short)
+    assert not short.visible("#expand")
+
+
+def test_copy_has_a_shortcut_once_there_is_an_answer(browser, base):
+    b = Bubble(browser, base, text_state())
+    b.page.keyboard.press("Control+Shift+C")
+    assert b.calls("copy_text") == [], "nothing to copy yet"
+    _answered(b, text="Copy me.")
+    b.page.keyboard.press("Control+Shift+C")
+    assert b.calls("copy_text")[-1] == {"text": "Copy me."}
+    assert b.page.get_attribute("#copy", "title") == "Copy (Ctrl+Shift+C)"
+
+
+def test_auto_close_waits_for_quiet(browser, base):
+    b = Bubble(browser, base, text_state(auto_close=1))
+    _answered(b)
+    b.page.wait_for_timeout(300)
+    assert b.calls("bubble_close") == []
+    b.page.wait_for_function("window.__calls.some((c) => c[0] === 'bubble_close')", timeout=3000)
+    typing = Bubble(browser, base, text_state(auto_close=1))
+    _answered(typing)
+    typing.page.fill("#ask", "a follow-up I am typing")
+    typing.page.wait_for_timeout(1800)
+    assert typing.calls("bubble_close") == [], "typing keeps it open"
+    never = Bubble(browser, base, text_state(auto_close=0))
+    _answered(never)
+    never.page.wait_for_timeout(1500)
+    assert never.calls("bubble_close") == []
+
+
 def test_paste_failure_says_copied(browser, base):
     b = Bubble(browser, base, text_state(), bubble_replace={"reject": "copied"})
     b.page.keyboard.press("r")

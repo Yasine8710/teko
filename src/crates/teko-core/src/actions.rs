@@ -322,6 +322,10 @@ pub enum Action {
     Ask {
         question: String,
     },
+    /// A question about the answer on screen; the app sends the earlier exchange with it.
+    FollowUp {
+        question: String,
+    },
     /// An action from the list by id. `target_lang` only matters for Translate; None uses the
     /// saved translate target, then the UI language.
     Run {
@@ -392,6 +396,10 @@ pub fn language_name(code: &str) -> String {
     }
     .to_string()
 }
+
+/// The system prompt for questions, also used for follow-ups.
+pub const ASK_SYSTEM: &str = "You are Teko, a helpful desktop assistant. Answer briefly and \
+                                clearly, in the language of the question.";
 
 const EDIT_RULES: &str = "Reply with ONLY the resulting text: no quotes, no preamble, no notes. \
 Keep the original language. Keep the formatting exactly: line breaks, lists, indentation and \
@@ -491,14 +499,22 @@ pub fn prompt_for(
     let has_text = !selection.trim().is_empty();
     let ui = language_name(ui_lang);
     match action {
+        Action::FollowUp { question } => {
+            let q = question.trim();
+            if q.is_empty() {
+                return Err(PromptError::Empty);
+            }
+            Ok(Prompt {
+                system: ASK_SYSTEM.to_string(),
+                user: q.to_string(),
+            })
+        }
         Action::Ask { question } => {
             let q = question.trim();
             if q.is_empty() {
                 return Err(PromptError::Empty);
             }
-            let system = "You are Teko, a helpful desktop assistant. Answer briefly and \
-                          clearly, in the language of the question."
-                .to_string();
+            let system = ASK_SYSTEM.to_string();
             let user = if has_text {
                 format!("{}\n\n{q}", wrap(selection))
             } else {
@@ -546,7 +562,7 @@ pub fn kind_of(action: &Action, list: &[Resolved]) -> Kind {
             .iter()
             .find(|a| a.id == *id)
             .map_or(Kind::Answer, |a| a.kind),
-        Action::Ask { .. } => Kind::Answer,
+        Action::Ask { .. } | Action::FollowUp { .. } => Kind::Answer,
     }
 }
 
@@ -562,6 +578,7 @@ pub fn turn_text(action: &Action, list: &[Resolved], selection: &str) -> String 
     };
     match action {
         Action::Ask { question } => with(question.trim().to_string()),
+        Action::FollowUp { question } => question.trim().to_string(),
         Action::Run { id, target_lang } => {
             let head = match id.as_str() {
                 "fix" => "Fix this text:".to_string(),
@@ -777,6 +794,34 @@ mod tests {
         };
         assert_eq!(go(SEL), format!("<text>\n{SEL}\n</text>\n\nwhat is this?"));
         assert_eq!(go("  "), "what is this?");
+    }
+
+    #[test]
+    fn a_follow_up_is_just_the_question_and_never_empty() {
+        let f = Action::FollowUp {
+            question: "  and in French? ".into(),
+        };
+        let p = prompt_for(&f, &all(), SEL, "en", &PromptOpts::default()).unwrap();
+        assert_eq!(
+            (p.system.as_str(), p.user.as_str()),
+            (ASK_SYSTEM, "and in French?")
+        );
+        let none = Action::FollowUp {
+            question: " ".into(),
+        };
+        assert_eq!(
+            prompt_for(&none, &all(), SEL, "en", &PromptOpts::default()),
+            Err(PromptError::Empty)
+        );
+        let json: Action = serde_json::from_str(r#"{"kind":"follow_up","question":"x"}"#).unwrap();
+        assert_eq!(
+            json,
+            Action::FollowUp {
+                question: "x".into()
+            }
+        );
+        assert_eq!(kind_of(&f, &all()), Kind::Answer);
+        assert_eq!(turn_text(&f, &all(), "ignored selection"), "and in French?");
     }
 
     #[test]

@@ -21,6 +21,7 @@ function fill() {
   $("shortcut").textContent = cur.shortcut;
   $("lang").value = cur.ui_lang;
   $("tone").value = cur.rewrite_tone;
+  $("autoclose").value = String(cur.auto_close_secs);
   $("target").textContent = cur.translate_target || t("lang.auto");
   $("mic").value = cur.mic;
   $("provider").value = cur.provider;
@@ -52,6 +53,7 @@ async function save(patch) {
 async function relabel() {
   await init(cur.ui_lang);
   apply();
+  fillAutoClose();
   $("advanced").label = t("set.advanced");
 }
 
@@ -159,6 +161,17 @@ async function deleteKey() {
   await keyStatus();
 }
 
+const AUTO_CLOSE_SECS = [0, 5, 10, 15, 30, 60, 120];
+
+/** The auto-close choices, worded in the current language. Keeps the picked value. */
+function fillAutoClose() {
+  const sel = $("autoclose");
+  sel.replaceChildren(
+    ...AUTO_CLOSE_SECS.map((n) => new Option(n === 0 ? t("autoclose.never") : t("autoclose.secs", { n }), String(n))),
+  );
+  if (cur) sel.value = String(cur.auto_close_secs);
+}
+
 /** "Translate to": a button that opens the searchable language list under its row. */
 function setupTargetPicker() {
   const pop = $("target-pop");
@@ -259,6 +272,7 @@ async function main() {
   $("shortcut").addEventListener("click", listenForShortcut);
   $("lang").addEventListener("change", (e) => save({ ui_lang: e.target.value }));
   $("tone").addEventListener("change", (e) => save({ rewrite_tone: e.target.value }));
+  $("autoclose").addEventListener("change", (e) => save({ auto_close_secs: Number(e.target.value) }));
   setupTargetPicker();
   $("mic").addEventListener("change", (e) => save({ mic: e.target.value }));
   $("provider").addEventListener("change", (e) => save({ provider: e.target.value, model: "" }));

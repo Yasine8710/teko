@@ -60,3 +60,9 @@ Run by the owner on their PC. Tick only after seeing it work. v1.0.0 ships only 
 - [ ] Settings > General > Rewrite tone: Formal, Casual and Shorter visibly change a Rewrite result (Natural is the old behaviour).
 - [ ] Settings > General > Translate to: search "deu" finds German, "francais" finds French, an Arabic or Tunisian Arabic target writes right to left in the bubble. "Same as my language" goes back to the UI language.
 - [ ] In the bubble, the caret next to Translate opens the language list; Enter translates once into that language and does not change the saved setting. Esc closes only the list.
+
+## Follow-up, Copy, long answers, auto-close (#33)
+- [ ] After any answer, type a question and press Enter: the answer replaces the old one and knows the earlier exchange (ask "and shorter?" after a Rewrite). Esc first empties what you typed, the next Esc closes.
+- [ ] Ctrl+Shift+C copies the answer. A long answer shows its first lines with "Show full answer" and "Show less".
+- [ ] Settings > General > Close the bubble by itself: set 5 seconds, ask something, leave it alone: it closes. Typing or moving the pointer over it keeps it open.
+- [ ] "Continue in chat" after a follow-up opens a chat with the whole exchange, not just the last answer.

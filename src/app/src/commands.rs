@@ -57,6 +57,9 @@ fn validate(s: &Settings) -> Result<(), String> {
     if !LANGS.contains(&s.ui_lang.as_str()) {
         return Err(format!("unknown language {}", s.ui_lang));
     }
+    if s.auto_close_secs > 120 {
+        return Err("Auto-close can be at most 120 seconds.".into());
+    }
     s.actions.validate()?;
     if !["default", "formal", "casual", "short"].contains(&s.rewrite_tone.as_str()) {
         return Err(format!("unknown tone {}", s.rewrite_tone));
@@ -327,6 +330,8 @@ mod tests {
         assert!(bad(|s| s.provider = "evil".into()));
         assert!(bad(|s| s.ui_lang = "xx".into()));
         assert!(bad(|s| s.shortcut = "  ".into()));
+        assert!(bad(|s| s.auto_close_secs = 121));
+        assert!(!bad(|s| s.auto_close_secs = 120));
     }
 
     #[test]

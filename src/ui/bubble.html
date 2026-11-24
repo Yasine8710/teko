@@ -102,6 +102,11 @@
     scrollbar-width: thin; scrollbar-color: var(--line) transparent;
   }
   .bubble[data-state="streaming"] .answer, .bubble[data-state="done"] .answer { display: block; }
+  /* A long finished answer shows its first lines; Show full answer opens it. */
+  .answer.collapsed {
+    max-height: 132px; overflow: hidden;
+    -webkit-mask-image: linear-gradient(#000 68%, transparent); mask-image: linear-gradient(#000 68%, transparent);
+  }
   .bubble[data-state="streaming"] .answer::after {
     content: ""; display: inline-block; width: 7px; height: 14px; margin-inline-start: 2px;
     vertical-align: -2px; border-radius: 2px; background: var(--accent); opacity: 0.7;
@@ -157,7 +162,8 @@
   <div class="answer" id="answer" aria-live="polite"></div>
   <div class="actions">
     <button class="btn primary" id="replace"><span data-i18n="button.replace"></span><kbd>Tab</kbd></button>
-    <button class="btn" id="copy" data-i18n="button.copy"></button>
+    <button class="btn" id="expand" hidden></button>
+    <button class="btn" id="copy" data-i18n="button.copy" data-i18n-title="button.copy_hint"></button>
     <button class="btn" id="to-chat" hidden data-i18n="button.to_chat"></button>
   </div>
 </div>

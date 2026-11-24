@@ -10,6 +10,7 @@ pub mod input;
 pub mod keys;
 pub mod ocr;
 pub mod paste;
+pub mod pcm;
 pub mod screen;
 pub mod search;
 pub mod sfx;

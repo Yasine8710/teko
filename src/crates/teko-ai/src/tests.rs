@@ -1029,3 +1029,453 @@ fn pcm_wav_header_is_well_formed() {
     assert_eq!(u32::from_le_bytes(wav[28..32].try_into().unwrap()), 48_000);
     assert_eq!(u32::from_le_bytes(wav[40..44].try_into().unwrap()), 4);
 }
+
+// ---- streaming speech ----
+
+fn sse(events: &[serde_json::Value]) -> String {
+    events
+        .iter()
+        .map(|e| format!("event: x\ndata: {e}\n\n"))
+        .collect()
+}
+
+fn gem_delta(bytes: &[u8]) -> serde_json::Value {
+    serde_json::json!({"event_type": "step.delta", "delta": {"type": "audio", "data": b64(bytes), "mime_type": "audio/l16", "sample_rate": 24000, "channels": 1}})
+}
+
+async fn collect(cfg: &ProviderConfig) -> (Result<(), AiError>, Vec<u8>, Vec<usize>) {
+    let never = CancellationToken::new();
+    let (mut all, mut sizes) = (Vec::new(), Vec::new());
+    let r = speech::stream_with(
+        &reqwest::Client::new(),
+        cfg,
+        "Hello there.",
+        "puck",
+        &never,
+        Duration::from_secs(5),
+        |b, rate| {
+            assert_eq!(rate, 24_000);
+            sizes.push(b.len());
+            all.extend_from_slice(b);
+        },
+    )
+    .await;
+    (r, all, sizes)
+}
+
+#[tokio::test]
+async fn gemini_stream_sends_the_documented_request_and_hands_over_each_piece() {
+    let body: &'static str = Box::leak(
+        (sse(&[
+            serde_json::json!({"event_type": "interaction.created"}),
+            serde_json::json!({"event_type": "step.start"}),
+            gem_delta(&[1, 0, 2, 0]),
+            gem_delta(&[3, 0, 4, 0, 5, 0]),
+            serde_json::json!({"event_type": "interaction.completed"}),
+        ]))
+        .into_boxed_str(),
+    );
+    let (base, req) = mock("200 OK", vec![body], false).await;
+    let (r, all, sizes) = collect(&gemini_cfg(&base)).await;
+    r.unwrap();
+    assert_eq!(all, vec![1, 0, 2, 0, 3, 0, 4, 0, 5, 0]);
+    assert_eq!(
+        sizes,
+        vec![4, 6],
+        "one hand-over per audio event, none for the others"
+    );
+    let req = req.await.unwrap();
+    assert!(req.starts_with("POST /v1beta/interactions "), "{req}");
+    let json: serde_json::Value =
+        serde_json::from_str(req.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+    assert_eq!(
+        json["model"], "gemini-3.8-flash-lite-tts",
+        "the lighter model goes first"
+    );
+    assert_eq!(json["stream"], true);
+    assert_eq!(json["response_format"]["mime_type"], "audio/l16");
+    assert_eq!(
+        json["generation_config"]["speech_config"][0]["voice"],
+        "Puck"
+    );
+}
+
+#[tokio::test]
+async fn gemini_stream_events_split_across_network_chunks_are_put_back_together() {
+    let whole = sse(&[
+        serde_json::json!({"event_type": "step.start"}),
+        gem_delta(&[7, 0, 8, 0]),
+        gem_delta(&[9, 0]),
+    ]);
+    let (a, b) = whole.split_at(whole.len() / 2 + 3);
+    let (a, b): (&'static str, &'static str) = (
+        Box::leak(a.to_string().into_boxed_str()),
+        Box::leak(b.to_string().into_boxed_str()),
+    );
+    let (base, _) = mock("200 OK", vec![a, b], false).await;
+    let (r, all, _) = collect(&gemini_cfg(&base)).await;
+    r.unwrap();
+    assert_eq!(all, vec![7, 0, 8, 0, 9, 0]);
+}
+
+#[tokio::test]
+async fn gemini_stream_hands_to_the_full_model_when_the_light_one_is_rate_limited() {
+    let ok: &'static str = Box::leak(sse(&[gem_delta(&[1, 0, 2, 0])]).into_boxed_str());
+    let (base, task) = mock_seq(vec![
+        (
+            "429 Too Many Requests",
+            vec![r#"{"error":{"message":"Rate limit exceeded"}}"#],
+        ),
+        ("200 OK", vec![ok]),
+    ])
+    .await;
+    let (r, all, _) = collect(&gemini_cfg(&base)).await;
+    r.unwrap();
+    assert_eq!(all, vec![1, 0, 2, 0]);
+    let reqs = task.await.unwrap();
+    assert!(
+        reqs[0].contains("flash-lite-tts")
+            && !reqs[1].contains("flash-lite-tts")
+            && reqs[1].contains("gemini-3.8-flash-tts")
+    );
+}
+
+#[tokio::test]
+async fn gemini_stream_with_every_model_rate_limited_says_quota() {
+    let (base, _) = mock_seq(vec![
+        ("429 Too Many Requests", vec!["{}"]),
+        ("429 Too Many Requests", vec!["{}"]),
+    ])
+    .await;
+    let (r, all, _) = collect(&gemini_cfg(&base)).await;
+    assert_eq!(r.unwrap_err(), AiError::Quota);
+    assert!(all.is_empty());
+}
+
+#[tokio::test]
+async fn a_bad_key_stops_at_once_without_trying_other_models() {
+    let (base, task) = mock_seq(vec![("403 Forbidden", vec!["{}"])]).await;
+    let (r, _, _) = collect(&gemini_cfg(&base)).await;
+    assert_eq!(r.unwrap_err(), AiError::BadKey);
+    assert_eq!(task.await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_stream_that_ends_without_sound_is_an_error() {
+    let body: &'static str = Box::leak(
+        sse(&[serde_json::json!({"event_type": "interaction.completed"})]).into_boxed_str(),
+    );
+    let (base, _) = mock_seq(vec![("200 OK", vec![body]), ("200 OK", vec![body])]).await;
+    let (r, _, _) = collect(&gemini_cfg(&base)).await;
+    assert!(matches!(r, Err(AiError::Other(m)) if m.contains("no sound")));
+}
+
+#[tokio::test]
+async fn openai_pcm_stream_keeps_samples_whole_when_the_network_cuts_one_in_two() {
+    // 3 samples (6 bytes) arriving as 3 + 3 bytes
+    let (base, req) = mock("200 OK", vec!["\u{1}\u{0}\u{2}", "\u{0}\u{3}\u{0}"], false).await;
+    let (r, all, sizes) = collect(&openai_cfg(&base)).await;
+    r.unwrap();
+    assert_eq!(all, vec![1, 0, 2, 0, 3, 0]);
+    assert!(sizes.iter().all(|n| n % 2 == 0), "{sizes:?}");
+    let req = req.await.unwrap();
+    assert!(req.contains("\"response_format\":\"pcm\""));
+}
+
+#[tokio::test]
+async fn cancelling_a_stream_stops_it_between_pieces() {
+    let first: &'static str = Box::leak(sse(&[gem_delta(&[1, 0, 2, 0])]).into_boxed_str());
+    let (base, _) = mock("200 OK", vec![first], true).await; // then silence
+    let cancel = CancellationToken::new();
+    let c2 = cancel.clone();
+    let mut got = 0usize;
+    let r = speech::stream_with(
+        &reqwest::Client::new(),
+        &gemini_cfg(&base),
+        "Hi",
+        "",
+        &cancel,
+        Duration::from_secs(5),
+        |b, _| {
+            got += b.len();
+            c2.cancel(); // the person pressed Esc after the first piece
+        },
+    )
+    .await;
+    assert_eq!(r.unwrap_err(), AiError::Cancelled);
+    assert_eq!(got, 4);
+}
+
+#[tokio::test]
+async fn streaming_refuses_providers_without_a_voice() {
+    let cfg = ProviderConfig::new(Provider::Ollama, None);
+    let (r, _, _) = collect(&cfg).await;
+    assert!(matches!(r, Err(AiError::Other(m)) if m.contains("Ollama")));
+}
+
+// ---- timing probe (not part of the normal run; needs a real key in TEKO_PROBE_KEY) ----
+
+/// Times Gemini speech: how long until the first audio, and until the last. Prints only timings
+/// and the shape of the reply (field names and sizes), never the key, the text or the audio.
+/// Run: TEKO_PROBE_KEY=... cargo test -p teko-ai speech_timing_probe -- --ignored --nocapture
+#[tokio::test]
+#[ignore]
+async fn speech_timing_probe() {
+    use std::time::Instant;
+    let key = std::env::var("TEKO_PROBE_KEY").expect("TEKO_PROBE_KEY");
+    let client = client().unwrap();
+    let t110 = "The quick brown fox jumps over the lazy dog near the quiet river bank this morning. It was a calm day.";
+    let t50 = "The quick brown fox jumps over the lazy dog today.";
+    let shape = |v: &serde_json::Value, depth: usize| -> String {
+        fn walk(v: &serde_json::Value, d: usize, out: &mut String) {
+            match v {
+                serde_json::Value::Object(m) if d > 0 => {
+                    out.push('{');
+                    for (k, x) in m {
+                        out.push_str(k);
+                        out.push(':');
+                        walk(x, d - 1, out);
+                        out.push(',');
+                    }
+                    out.push('}');
+                }
+                serde_json::Value::Array(a) if d > 0 => {
+                    out.push('[');
+                    if let Some(x) = a.first() {
+                        walk(x, d - 1, out);
+                    }
+                    out.push_str(&format!("; n={}]", a.len()));
+                }
+                serde_json::Value::String(t) => out.push_str(&format!("str{}", t.len())),
+                other => out.push_str(&other.to_string().chars().take(24).collect::<String>()),
+            }
+        }
+        let mut out = String::new();
+        walk(v, depth, &mut out);
+        out
+    };
+    for (label, model, text, stream) in [
+        ("flash   110ch whole ", "gemini-3.8-flash-tts", t110, false),
+        ("flash   110ch whole ", "gemini-3.8-flash-tts", t110, false),
+        (
+            "lite    110ch whole ",
+            "gemini-3.8-flash-lite-tts",
+            t110,
+            false,
+        ),
+        (
+            "lite    110ch whole ",
+            "gemini-3.8-flash-lite-tts",
+            t110,
+            false,
+        ),
+        ("flash    50ch whole ", "gemini-3.8-flash-tts", t50, false),
+        (
+            "lite     50ch whole ",
+            "gemini-3.8-flash-lite-tts",
+            t50,
+            false,
+        ),
+        ("flash   110ch stream", "gemini-3.8-flash-tts", t110, true),
+        (
+            "lite    110ch stream",
+            "gemini-3.8-flash-lite-tts",
+            t110,
+            true,
+        ),
+    ] {
+        let mut body = serde_json::json!({
+            "model": model,
+            "input": [{"type": "user_input", "content": [{"type": "text", "text": text}]}],
+            "response_format": {"type": "audio"},
+            "generation_config": {"speech_config": [{"voice": "Kore"}]},
+        });
+        if stream {
+            body["stream"] = serde_json::json!(true);
+        }
+        let t0 = Instant::now();
+        let mut resp = client
+            .post("https://generativelanguage.googleapis.com/v1beta/interactions")
+            .header("x-goog-api-key", &key)
+            .header("content-type", "application/json")
+            .body(body.to_string())
+            .send()
+            .await
+            .unwrap();
+        let headers_ms = t0.elapsed().as_millis();
+        let status = resp.status().as_u16();
+        let (mut first_ms, mut total, mut chunks) = (None, 0usize, 0usize);
+        let mut head = Vec::new();
+        while let Some(c) = resp.chunk().await.unwrap() {
+            first_ms.get_or_insert(t0.elapsed().as_millis());
+            total += c.len();
+            chunks += 1;
+            if head.len() < 6000 {
+                head.extend_from_slice(&c);
+            }
+        }
+        let text_head = String::from_utf8_lossy(&head).into_owned();
+        let sample = if stream {
+            // first server-sent event line that holds JSON
+            text_head
+                .lines()
+                .find_map(|l| l.strip_prefix("data:").map(str::trim))
+                .and_then(|j| serde_json::from_str::<serde_json::Value>(j).ok())
+                .map(|v| shape(&v, 5))
+                .unwrap_or_else(|| {
+                    format!(
+                        "(not SSE json) {}",
+                        text_head
+                            .chars()
+                            .take(60)
+                            .collect::<String>()
+                            .replace('\n', " ")
+                    )
+                })
+        } else {
+            serde_json::from_str::<serde_json::Value>(&text_head)
+                .map(|v| shape(&v, 4))
+                .unwrap_or_else(|_| {
+                    format!(
+                        "(big body) first 80 chars: {}",
+                        text_head
+                            .chars()
+                            .take(80)
+                            .collect::<String>()
+                            .replace('\n', " ")
+                    )
+                })
+        };
+        println!(
+            "{label} status={status} headers={headers_ms}ms first_byte={}ms total={}ms bytes={total} chunks={chunks}\n    shape: {sample}",
+            first_ms.unwrap_or(0),
+            t0.elapsed().as_millis()
+        );
+    }
+}
+
+/// Streaming timeline: when each server-sent event arrives and whether it carries audio.
+/// Run like the other probe: `-- --ignored --nocapture speech_stream_probe`.
+#[tokio::test]
+#[ignore]
+async fn speech_stream_probe() {
+    use std::time::Instant;
+    let key = std::env::var("TEKO_PROBE_KEY").expect("TEKO_PROBE_KEY");
+    let client = client().unwrap();
+    let t110 = "The quick brown fox jumps over the lazy dog near the quiet river bank this morning. It was a calm day.";
+    for (label, model, mime) in [
+        ("lite  stream default", "gemini-3.8-flash-lite-tts", None),
+        (
+            "lite  stream l16 24k",
+            "gemini-3.8-flash-lite-tts",
+            Some("audio/l16"),
+        ),
+    ] {
+        let mut rf = serde_json::json!({"type": "audio"});
+        if let Some(m) = mime {
+            rf["mime_type"] = serde_json::json!(m);
+            rf["sample_rate"] = serde_json::json!(24000);
+        }
+        let body = serde_json::json!({
+            "model": model,
+            "input": [{"type": "user_input", "content": [{"type": "text", "text": t110}]}],
+            "response_format": rf,
+            "generation_config": {"speech_config": [{"voice": "Kore"}]},
+            "stream": true,
+        });
+        let t0 = Instant::now();
+        let mut resp = client
+            .post("https://generativelanguage.googleapis.com/v1beta/interactions")
+            .header("x-goog-api-key", &key)
+            .header("content-type", "application/json")
+            .body(body.to_string())
+            .send()
+            .await
+            .unwrap();
+        println!(
+            "{label}: status {} after {}ms",
+            resp.status().as_u16(),
+            t0.elapsed().as_millis()
+        );
+        let mut buf = String::new();
+        let mut first_audio: Option<u128> = None;
+        let mut events: Vec<String> = Vec::new();
+        let mut audio_bytes = 0usize;
+        while let Some(c) = resp.chunk().await.unwrap() {
+            buf.push_str(&String::from_utf8_lossy(&c));
+            while let Some(i) = buf.find("\n\n") {
+                let ev: String = buf.drain(..i + 2).collect();
+                let Some(json) = ev
+                    .lines()
+                    .find_map(|l| l.strip_prefix("data:").map(str::trim))
+                else {
+                    continue;
+                };
+                let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else {
+                    continue;
+                };
+                let et = v["event_type"].as_str().unwrap_or("?").to_string();
+                let data_len = v["delta"]["data"].as_str().map_or(0, str::len);
+                if data_len > 0 {
+                    audio_bytes += data_len * 3 / 4;
+                    first_audio.get_or_insert(t0.elapsed().as_millis());
+                }
+                let mut keys: Vec<String> = v["delta"]
+                    .as_object()
+                    .map(|m| m.keys().cloned().collect())
+                    .unwrap_or_default();
+                keys.sort();
+                events.push(format!(
+                    "{}ms {et} audio_b64={data_len} delta_keys={keys:?} mime={}",
+                    t0.elapsed().as_millis(),
+                    v["delta"]["mime_type"]
+                ));
+            }
+        }
+        let n = events.len();
+        for e in events.iter().take(5) {
+            println!("    {e}");
+        }
+        if n > 7 {
+            println!("    ... {} more ...", n - 6);
+        }
+        if let Some(e) = events.last() {
+            println!("    {e}");
+        }
+        println!(
+            "  first audio at {:?}ms, total {}ms, decoded audio ~{audio_bytes} bytes, {n} events",
+            first_audio,
+            t0.elapsed().as_millis()
+        );
+    }
+}
+
+/// The real streaming path end to end: time to the first audio handed to a player.
+/// Run: `-- --ignored --nocapture speech_stream_first_audio` with TEKO_PROBE_KEY set.
+#[tokio::test]
+#[ignore]
+async fn speech_stream_first_audio() {
+    use std::time::Instant;
+    let key = std::env::var("TEKO_PROBE_KEY").expect("TEKO_PROBE_KEY");
+    let cfg = ProviderConfig::new(Provider::Gemini, Some(key));
+    let text = "The quick brown fox jumps over the lazy dog near the quiet river bank this morning. It was a calm day.";
+    for round in 1..=2 {
+        let never = CancellationToken::new();
+        let t0 = Instant::now();
+        let (mut first, mut bytes, mut chunks) = (None, 0usize, 0usize);
+        let r = speech::stream(&cfg, text, "Kore", &never, |pcm, rate| {
+            first.get_or_insert(t0.elapsed().as_millis());
+            bytes += pcm.len();
+            chunks += 1;
+            assert_eq!(rate, 24_000);
+        })
+        .await;
+        println!(
+            "round {round}: {r:?} first audio {:?} ms, done {} ms, {} bytes = {:.1} s of sound, {chunks} chunks",
+            first,
+            t0.elapsed().as_millis(),
+            bytes,
+            bytes as f64 / 48_000.0
+        );
+    }
+}

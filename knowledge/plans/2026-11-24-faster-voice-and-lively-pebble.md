@@ -15,6 +15,15 @@ Options, biggest win first:
 
 Step 0 is a measurement: a small tool that times first-sound for today's method and each option, using your saved Gemini key for about 8 short calls (a few cents at most, tiny text). Without it I would be guessing which option pays.
 
+## A. Result (measured 2026-11-24 with the owner's Gemini key; texts were neutral sample sentences)
+| Method | First sound |
+|---|---|
+| Before: whole clip, full model, 110 characters | 4.3 to 4.8 s |
+| Whole clip, lighter model | 3.7 to 4.0 s |
+| **Streaming, lighter model (built)** | **2.1 to 2.3 s** (7 s of sound ready in 4.3 s, so no gaps) |
+Gemini starts about 2 s after a request whatever the length: that is the floor. The full model rate-limited (HTTP 429) after a few calls in a minute, so Teko uses the lighter model first, the full one as backup, few big pieces (about 300, then 600 characters), and the Windows voice for whatever was not heard if both are limited.
+Built: streaming client (Gemini and OpenAI), live wave-out player, pitch-keeping speed control (WSOLA), Pebble thinking plus a soft sound while waiting.
+
 ## B. A livelier Pebble in its corner
 Preview shows three levels (Calm = today, Lively, Playful). Lively: float and sway, blink every 2 to 5 s (sometimes double), eyes that wander, small head tilts, notices the pointer, a curious tilt or peek every 10 s. Playful adds hops, wiggles, yawns, dozing off.
 

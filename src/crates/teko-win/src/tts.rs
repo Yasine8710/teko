@@ -55,6 +55,8 @@ impl Speech {
 struct Playback {
     speech: Speech,
     player: Option<MediaPlayer>,
+    /// A streamed provider voice, stopped with everything else.
+    pcm: Option<crate::pcm::PcmPlayer>,
 }
 static PLAYER: Mutex<Option<Playback>> = Mutex::new(None);
 
@@ -67,6 +69,7 @@ pub fn begin() -> Speech {
         .replace(Playback {
             speech: speech.clone(),
             player: None,
+            pcm: None,
         });
     cancel(old);
     speech
@@ -78,6 +81,9 @@ fn cancel(old: Option<Playback>) {
         if let Some(p) = old.player {
             let _ = p.Pause();
             let _ = p.Close();
+        }
+        if let Some(p) = old.pcm {
+            p.stop();
         }
     }
 }
@@ -272,6 +278,24 @@ pub fn play_wav(speech: &Speech, wav: &[u8], speed: f64, volume: f64) -> Result<
         ));
     }
     Ok(())
+}
+
+/// Opens a live output for a streamed voice (`rate` Hz, 16-bit mono). Feed it with `write`, say
+/// `end` after the last bytes. Stopped by `stop()` and by a newer `begin()` like any speech.
+/// None when `speech` was superseded or the device would not open.
+pub fn start_pcm(speech: &Speech, rate: u32) -> Option<crate::pcm::PcmPlayer> {
+    let mut current = PLAYER.lock().unwrap_or_else(|e| e.into_inner());
+    let current = current
+        .as_mut()
+        .filter(|p| Arc::ptr_eq(&p.speech.cancelled, &speech.cancelled))?;
+    if speech.cancelled() {
+        return None;
+    }
+    let player = crate::pcm::PcmPlayer::start(rate).ok()?;
+    if let Some(old) = current.pcm.replace(player.clone()) {
+        old.stop();
+    }
+    Some(player)
 }
 
 /// Stops pending synthesis as well as playback. No-op when nothing plays.

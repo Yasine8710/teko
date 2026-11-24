@@ -24,9 +24,10 @@ pub fn speak_excerpt(answer: &str) -> String {
     prefix[..end].trim_end().to_string()
 }
 
-/// How long each piece of a read-aloud text is, in characters: a short first piece so sound starts
-/// quickly, longer ones after it (they are fetched while the earlier ones play).
-const PLAN: [usize; 3] = [110, 240, 420];
+/// How long each piece of a read-aloud text is, in characters. A streamed voice starts about 2 s
+/// after a request whatever the length, and each request counts against the provider's rate
+/// limit, so pieces are big; the first is the smaller so the second request starts early.
+const PLAN: [usize; 3] = [300, 600, 600];
 
 fn target(n: usize) -> usize {
     PLAN[n.min(PLAN.len() - 1)]
@@ -152,20 +153,27 @@ mod tests {
     }
 
     #[test]
-    fn the_first_piece_is_short_so_sound_starts_fast() {
-        let text = "This is the first sentence of the answer. Here is a second one that follows it. \
-            And a third sentence goes here to make the text longer. A fourth one as well, to be sure. \
-            Fifth. Sixth sentence is a bit longer than the others, so it is. Seventh and last one.";
-        let p = pieces(text);
-        assert!(p.len() >= 2, "{p:?}");
-        assert!(p[0].chars().count() <= 110, "{}", p[0]);
-        assert!(p[0].ends_with('.'), "pieces end at a sentence: {}", p[0]);
-        assert_eq!(squash(&p.join(" ")), squash(text), "nothing lost");
+    fn a_long_text_is_a_few_pieces_the_first_the_smallest() {
+        let text = "This is a sentence of about forty characters. ".repeat(40); // about 1800 characters
+        let p = pieces(&text);
+        assert!(p.len() >= 3 && p.len() <= 5, "few requests: {}", p.len());
+        assert!(p[0].chars().count() <= 300, "{}", p[0].chars().count());
+        assert!(
+            p.iter().all(|x| x.ends_with('.')),
+            "pieces end at a sentence"
+        );
+        assert_eq!(squash(&p.join(" ")), squash(&text), "nothing lost");
+    }
+
+    #[test]
+    fn a_text_that_fits_one_piece_is_one_request() {
+        let text = "One short answer. It has two sentences.";
+        assert_eq!(pieces(text), vec![text]);
     }
 
     #[test]
     fn later_pieces_may_be_longer_but_stay_bounded() {
-        let text = "Word one two three four five six. ".repeat(60);
+        let text = "Word one two three four five six. ".repeat(80);
         let p = pieces(&text);
         for (n, piece) in p.iter().enumerate() {
             assert!(

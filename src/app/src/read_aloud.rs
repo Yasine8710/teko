@@ -234,8 +234,9 @@ fn voice_fallback_notice(app: &AppHandle, e: &teko_ai::AiError) {
     }
 }
 
-/// Reads with the provider's voice: the text in pieces, each fetched while the one before plays.
-/// When not a single piece could be made, the whole text is read with a Windows voice instead.
+/// Reads with the provider's voice, streamed: playback starts when the first audio arrives
+/// (about 2 s with Gemini) and the next piece is requested while this one is still playing.
+/// When the voice cannot be had, Windows reads what was not yet heard.
 fn speak_provider(
     app: &AppHandle,
     run: Run,
@@ -250,52 +251,106 @@ fn speak_provider(
         if pieces.is_empty() {
             return finish(&app, &run, Some("empty"));
         }
-        let fetch = |piece: String| {
-            let (cfg, voice, token) = (cfg.clone(), s.provider_voice.clone(), run.token.clone());
-            tauri::async_runtime::spawn(async move {
-                teko_ai::speech::synthesize(&cfg, &piece, &voice, &token).await
-            })
-        };
-        let mut next = Some(fetch(pieces[0].clone()));
-        for i in 0..pieces.len() {
-            let Some(pending) = next.take() else { break };
-            let clip = pending.await;
-            if run.speech.cancelled() {
+        // The wait is never silent or still: Pebble looks busy and answers with a soft sound.
+        crate::sfx::play(&app, teko_core::sfx::Sfx::Pick);
+        let a = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if bubble::is_open() {
+                pebble::mood(Mood::Thinking);
+            } else {
+                pebble::summon(Mood::Thinking);
+            }
+            drop(a);
+        });
+        let mut player: Option<teko_win::pcm::PcmPlayer> = None;
+        let mut stretch = teko_core::stretch::Stretch::new(s.tts_speed);
+        let mut device_failed = false;
+        for (i, piece) in pieces.iter().enumerate() {
+            let mut heard_some = false;
+            let result =
+                teko_ai::speech::stream(&cfg, piece, &s.provider_voice, &run.token, |pcm, rate| {
+                    if player.is_none() && !device_failed {
+                        player = tts::start_pcm(&run.speech, rate);
+                        device_failed = player.is_none();
+                        if player.is_some() {
+                            started(&app, &run);
+                        }
+                    }
+                    let Some(p) = &player else { return };
+                    heard_some = true;
+                    let samples: Vec<i16> = pcm
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|c| i16::from_le_bytes(*c))
+                        .collect();
+                    let bytes: Vec<u8> = stretch
+                        .push(&samples)
+                        .iter()
+                        .flat_map(|v| v.to_le_bytes())
+                        .collect();
+                    p.write(&bytes);
+                })
+                .await;
+            if run.speech.cancelled() || matches!(result, Err(teko_ai::AiError::Cancelled)) {
                 return;
             }
-            if let Some(piece) = pieces.get(i + 1) {
-                next = Some(fetch(piece.clone()));
+            if device_failed {
+                log("provider voice: the sound device did not open, using Windows");
+                return speak_windows(&app, run, text, s, lang);
             }
-            let wav = match clip {
-                Ok(Ok(wav)) => wav,
-                Ok(Err(teko_ai::AiError::Cancelled)) => return,
-                Ok(Err(e)) if i == 0 => {
-                    log(&format!("provider voice failed, using Windows: {e:?}"));
-                    voice_fallback_notice(&app, &e);
-                    return speak_windows(&app, run, text, s, lang);
+            if let Err(e) = result {
+                log(&format!("provider voice failed at piece {i}: {e:?}"));
+                voice_fallback_notice(&app, &e);
+                // What was not yet heard: everything if nothing played, else the pieces after this one.
+                let rest = if heard_some || player.is_some() {
+                    pieces[i + 1..].join(" ")
+                } else {
+                    text.clone()
+                };
+                if let Some(p) = player.take() {
+                    let tail: Vec<u8> = stretch
+                        .finish()
+                        .iter()
+                        .flat_map(|v| v.to_le_bytes())
+                        .collect();
+                    p.write(&tail);
+                    p.end();
+                    let waiting = p.clone();
+                    let speech = run.speech.clone();
+                    let _ = tauri::async_runtime::spawn_blocking(move || {
+                        while !waiting.finished() && !speech.cancelled() {
+                            std::thread::sleep(Duration::from_millis(15));
+                        }
+                    })
+                    .await;
+                    if run.speech.cancelled() {
+                        return;
+                    }
                 }
-                other => {
-                    log(&format!("provider voice stopped: {other:?}"));
-                    run.speech.mark_failed();
-                    return;
+                if rest.trim().is_empty() {
+                    return run.speech.mark_finished();
                 }
-            };
-            if i == 0 {
-                started(&app, &run);
-            }
-            let (speech, speed) = (run.speech.clone(), s.tts_speed);
-            let played = tauri::async_runtime::spawn_blocking(move || {
-                tts::play_wav(&speech, &wav, speed, 1.0)
-            })
-            .await;
-            if !matches!(played, Ok(Ok(()))) {
-                if !run.speech.cancelled() {
-                    log(&format!("voice playback failed: {played:?}"));
-                    run.speech.mark_failed();
-                }
-                return;
+                return speak_windows(&app, run, rest, s, lang);
             }
         }
+        let Some(p) = player else {
+            return finish(&app, &run, Some("speech"));
+        };
+        let tail: Vec<u8> = stretch
+            .finish()
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect();
+        p.write(&tail);
+        p.end();
+        let speech = run.speech.clone();
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            while !p.finished() && !speech.cancelled() {
+                std::thread::sleep(Duration::from_millis(15));
+            }
+        })
+        .await;
         if !run.speech.cancelled() {
             run.speech.mark_finished();
         }

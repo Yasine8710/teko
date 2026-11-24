@@ -28,6 +28,8 @@ pub struct Settings {
     pub ui_lang: String,
     /// Microphone id from Windows; empty is the default microphone.
     pub mic: String,
+    /// Write a crash report when Teko panics and offer to send it next start. Off by default.
+    pub crash_reports: bool,
     /// Set by the last onboarding step. An older settings file lacks it, so it shows once.
     pub onboarded: bool,
 }
@@ -42,6 +44,7 @@ impl Default for Settings {
             model: String::new(),
             ui_lang: "en".into(),
             mic: String::new(),
+            crash_reports: false,
             onboarded: false,
         }
     }

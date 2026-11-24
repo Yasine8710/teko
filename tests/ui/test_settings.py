@@ -14,7 +14,7 @@ from test_bubble import OPEN, OUT, STUB, serve  # noqa: E402
 
 DEFAULTS = {
     "dock": "bottom_right", "show_pebble": True, "shortcut": "Ctrl+Shift+Space",
-    "provider": "gemini", "model": "", "ui_lang": "en", "mic": "",
+    "provider": "gemini", "model": "", "ui_lang": "en", "mic": "", "crash_reports": False,
 }
 MODELS = {"default": "gemini-3.8-flash", "models": ["gemini-3.8-flash", "gemini-3.8-pro"], "error": None}
 MICS = [{"id": "{0.0.1}.abc", "name": "Headset (USB)", "is_default": True}, {"id": "{0.0.1}.def", "name": "Webcam mic", "is_default": False}]
@@ -256,6 +256,19 @@ def test_unplugged_saved_microphone_stays_listed_and_no_mics_says_so(browser, ba
     n.tab("voice")
     assert n.text("#mic-help") == "No microphone found."
     assert n.page.locator("#mic option").all_inner_texts() == ["Windows default"]
+
+
+def test_crash_reports_are_off_by_default_and_toggle_saves(browser, base):
+    s = Settings(browser, base)
+    s.tab("privacy")
+    assert not s.page.is_checked("#crash")
+    s.page.check("#crash")
+    assert s.calls("save_settings")[-1]["new"]["crash_reports"] is True
+    assert s.page.is_checked("#crash")
+    on = Settings(browser, base, settings={"crash_reports": True})
+    on.tab("privacy")
+    assert on.page.is_checked("#crash")
+    on.shot("28-settings-privacy.png")
 
 
 def test_delete_history_needs_two_clicks(browser, base):

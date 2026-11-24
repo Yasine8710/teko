@@ -3,6 +3,7 @@
 mod bubble;
 mod chat;
 mod commands;
+mod crash;
 mod onboarding;
 mod pebble;
 mod settings_win;
@@ -64,6 +65,7 @@ pub(crate) fn log(msg: &str) {
 }
 
 fn main() {
+    crash::install_hook();
     tauri::Builder::default()
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
@@ -79,6 +81,9 @@ fn main() {
             commands::get_settings,
             commands::save_settings,
             commands::check_pc,
+            crash::crash_pending,
+            crash::crash_send,
+            crash::crash_discard,
             voice::list_mics,
             onboarding::practice_run,
             onboarding::finish_onboarding,
@@ -157,6 +162,7 @@ fn main() {
                 corners: corner_items.clone(),
             });
             let first_run = !s.onboarded;
+            crash::set_enabled(s.crash_reports);
             app.manage(State(Mutex::new(s)));
 
             TrayIconBuilder::with_id("teko")
@@ -204,6 +210,7 @@ fn main() {
             if first_run {
                 onboarding::open(app.handle());
             }
+            crash::offer_if_pending(app.handle());
             Ok(())
         })
         .run(tauri::generate_context!())

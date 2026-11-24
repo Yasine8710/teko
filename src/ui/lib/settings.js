@@ -22,6 +22,7 @@ function fill() {
   $("mic").value = cur.mic;
   $("provider").value = cur.provider;
   $("show").checked = cur.show_pebble;
+  $("crash").checked = cur.crash_reports;
   $("dock").value = cur.dock;
 }
 
@@ -231,6 +232,7 @@ async function main() {
   $("mic").addEventListener("change", (e) => save({ mic: e.target.value }));
   $("provider").addEventListener("change", (e) => save({ provider: e.target.value, model: "" }));
   $("show").addEventListener("change", (e) => save({ show_pebble: e.target.checked }));
+  $("crash").addEventListener("change", (e) => save({ crash_reports: e.target.checked }));
   $("dock").addEventListener("change", (e) => save({ dock: e.target.value }));
   $("model").addEventListener("change", (e) => save({ model: e.target.value }));
   $("model-text").addEventListener("change", (e) => save({ model: e.target.value.trim() }));

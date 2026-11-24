@@ -44,3 +44,9 @@ Run by the owner on their PC. Tick only after seeing it work. v1.0.0 ships only 
 - [ ] A very short hold says "That was too short". Holding in silence says "Teko did not hear anything".
 - [ ] With another provider selected, holding says "Voice needs Gemini". With the microphone blocked in Windows or unplugged, the bubble says so in plain words.
 - [ ] Esc while it is transcribing closes the bubble and nothing answers later.
+
+## Crash reports (#22)
+- [ ] Settings > Privacy > "Offer to send crash reports" is off on a new install. Turn it on and restart.
+- [ ] After a crash (ask the developer for a build with a test crash), the next start shows "Teko closed unexpectedly" with the report. It has no chat text, key or your user name (the home folder reads %USERPROFILE%).
+- [ ] "Send report" opens a GitHub issue page with the text filled in and sends nothing by itself. (Needs the public teko-releases repo from #23.) "No thanks" deletes the report.
+- [ ] With the setting off, a crash leaves no file in %APPDATA%\Teko\crashes.

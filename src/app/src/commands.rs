@@ -93,6 +93,7 @@ pub fn save_settings(
     shortcut::rebind(&app, &old.shortcut, &new.shortcut)?;
     *state.0.lock().unwrap_or_else(|e| e.into_inner()) = new.clone();
     crate::sync_tray(&app, &new);
+    crate::crash::set_enabled(new.crash_reports);
     pebble::apply(&new); // never under the lock: apply() may re-enter via the display hook
     if let Err(e) = settings::save(&settings::default_path(), &new) {
         log(&format!("settings save failed: {e}"));

@@ -142,5 +142,13 @@
   "set.mic": "Microphone",
   "set.mic.help": "Hold the shortcut and speak; let go to send. Needs Gemini as the AI provider.",
   "set.mic.default": "Windows default",
-  "set.mic.none": "No microphone found."
+  "set.mic.none": "No microphone found.",
+  "set.crash": "Offer to send crash reports",
+  "set.crash.help": "If Teko crashes, it saves a short text report on this PC and asks next time. Nothing is sent unless you press Send.",
+  "crash.title": "Teko closed unexpectedly",
+  "crash.body": "Teko saved this report on your PC. It has no chats, keys or files, and your user folder is hidden. Nothing was sent. Pressing Send opens a GitHub page with this text filled in, and you decide whether to submit it.",
+  "crash.send": "Send report",
+  "crash.copy": "Copy",
+  "crash.copied": "Copied",
+  "crash.discard": "No thanks, delete it"
 }

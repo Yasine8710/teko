@@ -26,3 +26,14 @@ Run by the owner on their PC. Tick only after seeing it work. v1.0.0 ships only 
 - [ ] Settings > AI: a wrong key is refused with a reason and is not saved; a right key saves; "Test key" says it works; the model list shows real models; Ollama hides the key field.
 - [ ] Settings > Check my PC: all 7 rows finish. Capture is a screen-read test only (it does not send Ctrl+C). The speaker row only counts installed Windows voices. "Internet" tests github.com until the releases repo exists (#23).
 - [ ] Settings > Privacy > Delete key removes the key (Credential Manager) and the AI tab says "No key yet".
+
+## Chat (#14)
+- [ ] Tray > Open chat opens the window; a second click focuses it. Send a message: the answer streams word by word, then the chat shows in the left list with a title from your first line.
+- [ ] Stop halts a long answer and keeps what arrived. A second message in the same chat remembers the first.
+- [ ] Quit Teko and start it again: the chats are still there. Search finds a word from an old message and highlights it.
+- [ ] Rename, delete one chat, and "Delete all history" (two clicks) work. Settings > Privacy > Delete history does the same.
+- [ ] Paste an image (Ctrl+V), drop a .txt file and a PNG on the window: chips appear and the answer uses them. A .exe is refused with a plain message.
+- [ ] Screenshot button: the chat hides for a moment, the picture is attached, nothing is sent until you press Send.
+- [ ] Model picker: the list shows real models; picking one for a chat sticks after a restart. Switching provider in Settings does not send an old model to the new provider.
+- [ ] Select text in any app, ask or Fix, then "Continue in chat": the chat opens on a new thread with your request and Teko's answer.
+- [ ] With no key saved, sending shows "Teko needs your AI key" with an Add key button that opens Settings.

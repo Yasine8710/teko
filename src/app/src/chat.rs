@@ -1,0 +1,802 @@
+//! Chat: threads and messages in the local SQLite history, streamed answers and attachments.
+//! Image bytes are sent to the provider once and never stored; only a descriptor is kept.
+
+use crate::{log, State};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::time::Duration;
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use teko_ai::{
+    retry_on_quota, stream, AiError, CancellationToken, ChatRequest, Message, Part, Role,
+    QUOTA_RETRY_DELAY,
+};
+use teko_core::history::{self, Store};
+use teko_core::settings::Settings;
+
+const LABEL: &str = "chat";
+const SYSTEM: &str = "You are Teko, a friendly assistant on the user's Windows PC. Answer clearly \
+and briefly. Reply in the language the user writes in.";
+
+const MAX_CONTEXT_MSGS: usize = 40;
+const MAX_CONTEXT_CHARS: usize = 60_000;
+const MAX_ATTACHMENTS: usize = 6;
+/// Base64 length of a 5 MB image.
+const MAX_IMAGE_B64: usize = 7_000_000;
+const MAX_TEXT_BYTES: usize = 200_000;
+const MAX_NAME_CHARS: usize = 120;
+const IMAGE_TYPES: [&str; 4] = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+/// Screenshots are shrunk to this longest edge, then further until the PNG is small enough.
+const SHOT_EDGE: u32 = 1920;
+const SHOT_MAX_BYTES: usize = 4_000_000;
+
+#[derive(Default)]
+pub struct ChatState {
+    store: Mutex<Option<Store>>,
+    runs: Mutex<HashMap<u64, CancellationToken>>,
+    /// A thread "Continue in chat" made before the window existed; the window takes it on load.
+    pending: Mutex<Option<i64>>,
+}
+
+impl ChatState {
+    fn with_store<T>(&self, f: impl FnOnce(&Store) -> history::Result<T>) -> Result<T, String> {
+        let mut g = self.store.lock().unwrap_or_else(|e| e.into_inner());
+        if g.is_none() {
+            *g = Some(Store::open(&history::default_path()).map_err(|e| {
+                log(&format!("history open failed: {e}"));
+                "Teko could not open your history.".to_string()
+            })?);
+        }
+        f(g.as_ref().expect("opened above")).map_err(|e| {
+            log(&format!("history error: {e}"));
+            "Teko could not read or save your history.".to_string()
+        })
+    }
+
+    /// A thread holding one finished exchange, for the bubble's "Continue in chat".
+    pub(crate) fn create_thread_with(
+        &self,
+        s: &Settings,
+        user: &str,
+        answer: &str,
+    ) -> Result<i64, String> {
+        let model = stored_model(&s.provider, &s.model);
+        self.with_store(|st| {
+            let t = st.new_thread(&title_from(user), &model)?;
+            st.add_message(t.id, "user", user, &Value::Null)?;
+            st.add_message(t.id, "assistant", answer, &Value::Null)?;
+            Ok(t.id)
+        })
+    }
+}
+
+// ---------- pure helpers ----------
+
+/// The thread title: the first line of the first message, cut to 48 characters.
+pub(crate) fn title_from(text: &str) -> String {
+    let line = text
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .unwrap_or("");
+    if line.is_empty() {
+        return "New chat".into();
+    }
+    let mut t: String = line.chars().take(48).collect();
+    if line.chars().count() > 48 {
+        t.push('…');
+    }
+    t
+}
+
+/// Threads remember their model as "provider|model", so a model of a provider you left is
+/// never sent to the new one. Empty model: the provider's default.
+pub(crate) fn stored_model(provider: &str, model: &str) -> String {
+    if model.trim().is_empty() {
+        String::new()
+    } else {
+        format!("{provider}|{}", model.trim())
+    }
+}
+
+/// The model to use for `provider` from a stored "provider|model"; None for another provider.
+pub(crate) fn model_for(stored: &str, provider: &str) -> Option<String> {
+    let (p, m) = stored.split_once('|')?;
+    (p == provider && !m.is_empty()).then(|| m.to_string())
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Turn {
+    pub role: Role,
+    pub text: String,
+}
+
+/// Keeps the newest turns that fit the budget (the last one always stays) and starts at a user
+/// turn, which every provider requires.
+pub(crate) fn trim_context(turns: Vec<Turn>, max_msgs: usize, max_chars: usize) -> Vec<Turn> {
+    let mut kept: Vec<Turn> = Vec::new();
+    let mut chars = 0usize;
+    for t in turns.into_iter().rev() {
+        let n = t.text.chars().count();
+        if !kept.is_empty() && (kept.len() >= max_msgs || chars + n > max_chars) {
+            break;
+        }
+        chars += n;
+        kept.push(t);
+    }
+    kept.reverse();
+    while kept.first().is_some_and(|t| t.role == Role::Assistant) {
+        kept.remove(0);
+    }
+    kept
+}
+
+/// What a stored message says to the AI: its text, the text files it carried, and a note for
+/// images (whose bytes are gone).
+fn message_text(content: &str, attachments: &Value) -> String {
+    let mut out = content.to_string();
+    for a in attachments.as_array().into_iter().flatten() {
+        let name = a["name"].as_str().unwrap_or("file");
+        match (a["kind"].as_str(), a["text"].as_str()) {
+            (Some("text"), Some(t)) => out.push_str(&format!("\n\n[File: {name}]\n{t}")),
+            (Some("image"), _) => out.push_str(&format!("\n\n[An image was attached: {name}]")),
+            _ => {}
+        }
+    }
+    out
+}
+
+const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+fn base64(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for c in bytes.chunks(3) {
+        let n = (c[0] as u32) << 16
+            | (*c.get(1).unwrap_or(&0) as u32) << 8
+            | *c.get(2).unwrap_or(&0) as u32;
+        out.push(B64[(n >> 18) as usize & 63] as char);
+        out.push(B64[(n >> 12) as usize & 63] as char);
+        out.push(if c.len() > 1 {
+            B64[(n >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        out.push(if c.len() > 2 {
+            B64[n as usize & 63] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+fn is_base64(s: &str) -> bool {
+    s.bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/' || b == b'=')
+}
+
+// ---------- attachments ----------
+
+#[derive(Deserialize, Serialize, Clone, Debug)]
+pub struct AttachmentIn {
+    /// "image" (base64 `data` + `mime`) or "text" (the file's text in `data`).
+    pub kind: String,
+    pub name: String,
+    #[serde(default)]
+    pub mime: Option<String>,
+    pub data: String,
+}
+
+/// Refuses anything the UI should not have sent. Err is a UI code: too_big or generic.
+fn validate_attachments(list: &[AttachmentIn]) -> Result<(), &'static str> {
+    if list.len() > MAX_ATTACHMENTS {
+        return Err("too_big");
+    }
+    for a in list {
+        if a.name.chars().count() > MAX_NAME_CHARS || a.name.chars().any(char::is_control) {
+            return Err("generic");
+        }
+        match a.kind.as_str() {
+            "image" => {
+                if !a.mime.as_deref().is_some_and(|m| IMAGE_TYPES.contains(&m))
+                    || !is_base64(&a.data)
+                {
+                    return Err("generic");
+                }
+                if a.data.len() > MAX_IMAGE_B64 {
+                    return Err("too_big");
+                }
+            }
+            "text" => {
+                if a.data.len() > MAX_TEXT_BYTES {
+                    return Err("too_big");
+                }
+            }
+            _ => return Err("generic"),
+        }
+    }
+    Ok(())
+}
+
+/// What is stored: image bytes never, text files in full (later turns still need them).
+fn descriptors(list: &[AttachmentIn]) -> Value {
+    Value::Array(
+        list.iter()
+            .map(|a| match a.kind.as_str() {
+                "text" => json!({"kind": "text", "name": a.name, "text": a.data}),
+                _ => json!({"kind": "image", "name": a.name}),
+            })
+            .collect(),
+    )
+}
+
+// ---------- DTOs ----------
+
+#[derive(Serialize)]
+pub struct ThreadDto {
+    id: i64,
+    title: String,
+    created: i64,
+    updated: i64,
+    /// The model chosen for this thread under the current provider; empty is the default.
+    model: String,
+}
+
+#[derive(Serialize)]
+pub struct MessageDto {
+    id: i64,
+    role: String,
+    content: String,
+    attachments: Value,
+    created: i64,
+}
+
+#[derive(Serialize)]
+pub struct OpenDto {
+    thread: ThreadDto,
+    messages: Vec<MessageDto>,
+}
+
+#[derive(Serialize)]
+pub struct HitDto {
+    thread_id: i64,
+    message_id: i64,
+    thread_title: String,
+    /// Matched words sit between \u{2} and \u{3}; the UI splits there and uses textContent.
+    snippet: String,
+    created: i64,
+}
+
+fn thread_dto(t: history::Thread, provider: &str) -> ThreadDto {
+    ThreadDto {
+        model: model_for(&t.model, provider).unwrap_or_default(),
+        id: t.id,
+        title: t.title,
+        created: t.created,
+        updated: t.updated,
+    }
+}
+
+fn current_provider(state: &State) -> String {
+    state
+        .0
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .provider
+        .clone()
+}
+
+// ---------- window ----------
+
+pub fn open_window(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window(LABEL) {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+        return;
+    }
+    // Same app data dir as every other window: one WebView2 environment (Orbit lesson 6).
+    // The native drop handler is off so the page gets ordinary drops (files, images).
+    let built = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("chat.html".into()))
+        .title("Teko chat")
+        .inner_size(940.0, 660.0)
+        .min_inner_size(640.0, 480.0)
+        .disable_drag_drop_handler()
+        .center()
+        .build();
+    if let Err(e) = built {
+        log(&format!("chat window failed: {e}"));
+    }
+}
+
+/// Shows the chat on `id`. A window that is already open gets an event; a new one asks for the
+/// thread when it loads.
+pub(crate) fn open_thread(app: &AppHandle, id: i64) {
+    let chat = app.state::<ChatState>();
+    if app.get_webview_window(LABEL).is_some() {
+        let _ = app.emit_to(LABEL, "chat://open", json!({ "id": id }));
+    } else {
+        *chat.pending.lock().unwrap_or_else(|e| e.into_inner()) = Some(id);
+    }
+    open_window(app);
+}
+
+// ---------- commands ----------
+
+#[tauri::command]
+pub fn chat_initial(chat: tauri::State<ChatState>) -> Option<i64> {
+    chat.pending
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take()
+}
+
+#[tauri::command]
+pub fn chat_threads(
+    chat: tauri::State<ChatState>,
+    state: tauri::State<State>,
+) -> Result<Vec<ThreadDto>, String> {
+    let p = current_provider(&state);
+    chat.with_store(|s| s.list_threads(200, 0))
+        .map(|v| v.into_iter().map(|t| thread_dto(t, &p)).collect())
+}
+
+#[tauri::command]
+pub fn chat_open(
+    chat: tauri::State<ChatState>,
+    state: tauri::State<State>,
+    id: i64,
+) -> Result<OpenDto, String> {
+    let p = current_provider(&state);
+    let (t, msgs) = chat
+        .with_store(|s| s.thread(id))?
+        .ok_or("That chat no longer exists.")?;
+    Ok(OpenDto {
+        thread: thread_dto(t, &p),
+        messages: msgs
+            .into_iter()
+            .map(|m| MessageDto {
+                id: m.id,
+                role: m.role,
+                content: m.content,
+                attachments: m.attachments,
+                created: m.created,
+            })
+            .collect(),
+    })
+}
+
+#[tauri::command]
+pub fn chat_search(chat: tauri::State<ChatState>, query: String) -> Result<Vec<HitDto>, String> {
+    chat.with_store(|s| s.search(&query)).map(|v| {
+        v.into_iter()
+            .map(|h| HitDto {
+                thread_id: h.thread_id,
+                message_id: h.message_id,
+                thread_title: h.thread_title,
+                snippet: h.snippet,
+                created: h.created,
+            })
+            .collect()
+    })
+}
+
+#[tauri::command]
+pub fn chat_rename(chat: tauri::State<ChatState>, id: i64, title: String) -> Result<(), String> {
+    let title = title.trim();
+    if title.is_empty() || title.chars().count() > 120 {
+        return Err("Pick a title between 1 and 120 characters.".into());
+    }
+    chat.with_store(|s| s.rename_thread(id, title)).map(|_| ())
+}
+
+#[tauri::command]
+pub fn chat_delete(chat: tauri::State<ChatState>, id: i64) -> Result<(), String> {
+    chat.with_store(|s| s.delete_thread(id)).map(|_| ())
+}
+
+/// Deletes all chat history for good (the file is vacuumed).
+#[tauri::command]
+pub fn chat_wipe(app: AppHandle, chat: tauri::State<ChatState>) -> Result<(), String> {
+    chat.with_store(|s| s.wipe_all())?;
+    let _ = app.emit_to(LABEL, "chat://wiped", Value::Null);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn chat_set_model(
+    chat: tauri::State<ChatState>,
+    state: tauri::State<State>,
+    id: i64,
+    model: String,
+) -> Result<(), String> {
+    let stored = stored_model(&current_provider(&state), &model);
+    chat.with_store(|s| s.set_thread_model(id, &stored))
+        .map(|_| ())
+}
+
+#[tauri::command]
+pub fn chat_stop(chat: tauri::State<ChatState>, run: u64) {
+    if let Some(t) = chat
+        .runs
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(&run)
+    {
+        t.cancel();
+    }
+}
+
+#[derive(Clone, Serialize)]
+struct ChatDelta<'a> {
+    run: u64,
+    text: &'a str,
+}
+
+#[derive(Clone, Serialize)]
+struct ChatDone {
+    run: u64,
+    thread: i64,
+    text: String,
+    stopped: bool,
+}
+
+#[derive(Clone, Serialize)]
+struct ChatFailed {
+    run: u64,
+    message: String,
+}
+
+/// What the chat window sends with a message.
+#[derive(Deserialize)]
+pub struct SendReq {
+    /// The window's id for this answer; its events carry it.
+    run: u64,
+    /// None starts a new thread.
+    thread: Option<i64>,
+    text: String,
+    attachments: Vec<AttachmentIn>,
+    /// For a new thread: the model picked in the window ("" = default); None uses the settings'.
+    model: Option<String>,
+}
+
+/// Saves the user's message, then streams the answer as `chat://delta|done|error` events tagged
+/// with `run`. Returns the thread id (a new thread is made when `thread` is None). Errors are
+/// codes the UI turns into words: no_key, empty, too_big, generic.
+#[tauri::command]
+pub fn chat_send(
+    app: AppHandle,
+    state: tauri::State<State>,
+    chat: tauri::State<ChatState>,
+    req: SendReq,
+) -> Result<i64, String> {
+    let SendReq {
+        run,
+        thread,
+        text,
+        attachments,
+        model,
+    } = req;
+    let text = text.trim().to_string();
+    if text.is_empty() && attachments.is_empty() {
+        return Err("empty".into());
+    }
+    validate_attachments(&attachments).map_err(String::from)?;
+    let s = state.0.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let mut cfg = crate::bubble::ai_config(&s)?;
+
+    // A new thread takes the model picked in the window ("" = default), else the settings'.
+    let new_model = stored_model(&s.provider, model.as_deref().unwrap_or(&s.model));
+    let (tid, history_turns, thread_model) = chat
+        .with_store(|st| {
+            let (t, earlier) = match thread {
+                Some(id) => match st.thread(id)? {
+                    Some((t, msgs)) => (t, msgs),
+                    None => return Ok(None),
+                },
+                None => (st.new_thread(&title_from(&text), &new_model)?, vec![]),
+            };
+            st.add_message(t.id, "user", &text, &descriptors(&attachments))?;
+            let turns: Vec<Turn> = earlier
+                .iter()
+                .map(|m| Turn {
+                    role: if m.role == "assistant" {
+                        Role::Assistant
+                    } else {
+                        Role::User
+                    },
+                    text: message_text(&m.content, &m.attachments),
+                })
+                .collect();
+            Ok(Some((t.id, turns, t.model)))
+        })?
+        .ok_or("generic")?;
+    if let Some(m) = model_for(&thread_model, &s.provider) {
+        cfg.model = m;
+    }
+
+    // The new message: its text and text files inline, images as image parts.
+    let mut now_text = text.clone();
+    let mut parts = Vec::new();
+    for a in &attachments {
+        match a.kind.as_str() {
+            "text" => now_text.push_str(&format!("\n\n[File: {}]\n{}", a.name, a.data)),
+            _ => parts.push(Part::Image {
+                mime: a.mime.clone().unwrap_or_default(),
+                data_b64: a.data.clone(),
+            }),
+        }
+    }
+    let mut turns = history_turns;
+    turns.push(Turn {
+        role: Role::User,
+        text: now_text.clone(),
+    });
+    let turns = trim_context(turns, MAX_CONTEXT_MSGS, MAX_CONTEXT_CHARS);
+    let last = turns.len().saturating_sub(1);
+    let messages: Vec<Message> = turns
+        .into_iter()
+        .enumerate()
+        .map(|(i, t)| {
+            let mut content = vec![Part::Text(t.text)];
+            if i == last {
+                content.extend(parts.clone());
+            }
+            Message {
+                role: t.role,
+                content,
+            }
+        })
+        .collect();
+    let req = ChatRequest {
+        system: Some(SYSTEM.into()),
+        messages,
+    };
+
+    let token = CancellationToken::new();
+    chat.runs
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(run, token.clone());
+    let lang = s.ui_lang;
+    tauri::async_runtime::spawn(async move {
+        let acc = std::sync::Arc::new(Mutex::new(String::new()));
+        let acc2 = acc.clone();
+        let app2 = app.clone();
+        let res = retry_on_quota(QUOTA_RETRY_DELAY, || {
+            stream(&cfg, &req, &token, |d| {
+                acc2.lock().unwrap_or_else(|e| e.into_inner()).push_str(d);
+                let _ = app2.emit_to(LABEL, "chat://delta", ChatDelta { run, text: d });
+            })
+        })
+        .await;
+        let chat = app.state::<ChatState>();
+        chat.runs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&run);
+        let (answer, stopped) = match res {
+            Ok(t) => (Some(t.trim().to_string()), false),
+            Err(AiError::Cancelled) => (
+                Some(
+                    acc.lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .trim()
+                        .to_string(),
+                ),
+                true,
+            ),
+            Err(e) => {
+                log(&format!("chat ai error: {e:?}"));
+                let message = e.user_message(&lang);
+                let _ = app.emit_to(LABEL, "chat://error", ChatFailed { run, message });
+                (None, false)
+            }
+        };
+        if let Some(text) = answer {
+            if !text.is_empty() {
+                if let Err(e) =
+                    chat.with_store(|st| st.add_message(tid, "assistant", &text, &Value::Null))
+                {
+                    let _ = app.emit_to(LABEL, "chat://error", ChatFailed { run, message: e });
+                    return;
+                }
+            }
+            let _ = app.emit_to(
+                LABEL,
+                "chat://done",
+                ChatDone {
+                    run,
+                    thread: tid,
+                    text,
+                    stopped,
+                },
+            );
+        }
+    });
+    Ok(tid)
+}
+
+/// A screenshot of every monitor for the composer. Hides the chat window while it takes the
+/// picture. Only runs when the user presses the button; nothing is sent until they press Send.
+#[tauri::command]
+pub async fn chat_screenshot(app: AppHandle) -> Result<AttachmentIn, String> {
+    let shot = tauri::async_runtime::spawn_blocking(move || {
+        let win = app.get_webview_window(LABEL);
+        if let Some(w) = &win {
+            let _ = w.hide();
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        let img = teko_win::screen::capture_virtual_screen();
+        if let Some(w) = &win {
+            let _ = w.show();
+            let _ = w.set_focus();
+        }
+        img
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| {
+        log(&format!("screenshot failed: {e}"));
+        "Teko could not capture the screen.".to_string()
+    })?;
+    let mut edge = SHOT_EDGE;
+    loop {
+        let small = teko_win::screen::downscale(&shot, edge);
+        let png = teko_win::screen::encode_png(&small).map_err(|e| e.to_string())?;
+        if png.len() <= SHOT_MAX_BYTES || edge <= 640 {
+            return Ok(AttachmentIn {
+                kind: "image".into(),
+                name: "screenshot.png".into(),
+                mime: Some("image/png".into()),
+                data: base64(&png),
+            });
+        }
+        edge = edge * 3 / 4;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn turn(role: Role, text: &str) -> Turn {
+        Turn {
+            role,
+            text: text.into(),
+        }
+    }
+
+    #[test]
+    fn title_is_first_line_cut_at_48() {
+        assert_eq!(title_from("  \n Plan my trip\nto Rome"), "Plan my trip");
+        assert_eq!(title_from(""), "New chat");
+        assert_eq!(title_from(&"é".repeat(60)), format!("{}…", "é".repeat(48)));
+        assert_eq!(title_from(&"a".repeat(48)), "a".repeat(48));
+    }
+
+    #[test]
+    fn model_is_tied_to_its_provider() {
+        assert_eq!(stored_model("gemini", " m1 "), "gemini|m1");
+        assert_eq!(stored_model("gemini", "  "), "");
+        assert_eq!(model_for("gemini|m1", "gemini"), Some("m1".into()));
+        assert_eq!(model_for("gemini|m1", "openai"), None);
+        assert_eq!(
+            model_for("ollama|llama3.2:latest", "ollama"),
+            Some("llama3.2:latest".into())
+        );
+        assert_eq!(model_for("", "gemini"), None);
+        assert_eq!(model_for("gemini|", "gemini"), None);
+    }
+
+    #[test]
+    fn trim_keeps_newest_starts_with_user_and_keeps_a_huge_last_turn() {
+        let t = vec![
+            turn(Role::User, "a"),
+            turn(Role::Assistant, "b"),
+            turn(Role::User, "c"),
+            turn(Role::Assistant, "d"),
+            turn(Role::User, "e"),
+        ];
+        assert_eq!(trim_context(t.clone(), 40, 1000), t);
+        // 3 newest are e, d, c: starts at user c.
+        let k = trim_context(t.clone(), 3, 1000);
+        assert_eq!(
+            k.iter().map(|x| x.text.as_str()).collect::<Vec<_>>(),
+            ["c", "d", "e"]
+        );
+        // 2 newest are d, e: the leading assistant turn goes, leaving e.
+        let k = trim_context(t, 2, 1000);
+        assert_eq!(k, vec![turn(Role::User, "e")]);
+        let big = vec![turn(Role::User, "x"), turn(Role::User, &"y".repeat(500))];
+        assert_eq!(
+            trim_context(big, 40, 100).len(),
+            1,
+            "the last turn is never dropped"
+        );
+    }
+
+    #[test]
+    fn stored_messages_carry_text_files_and_note_images() {
+        let att =
+            json!([{"kind":"text","name":"a.txt","text":"hello"},{"kind":"image","name":"s.png"}]);
+        let t = message_text("see", &att);
+        assert!(t.contains("[File: a.txt]\nhello") && t.contains("[An image was attached: s.png]"));
+        assert_eq!(message_text("plain", &Value::Null), "plain");
+    }
+
+    #[test]
+    fn base64_matches_rfc_4648_vectors() {
+        for (i, o) in [
+            ("", ""),
+            ("f", "Zg=="),
+            ("fo", "Zm8="),
+            ("foo", "Zm9v"),
+            ("foob", "Zm9vYg=="),
+            ("fooba", "Zm9vYmE="),
+            ("foobar", "Zm9vYmFy"),
+        ] {
+            assert_eq!(base64(i.as_bytes()), o);
+        }
+    }
+
+    fn att(kind: &str, name: &str, mime: Option<&str>, data: &str) -> AttachmentIn {
+        AttachmentIn {
+            kind: kind.into(),
+            name: name.into(),
+            mime: mime.map(String::from),
+            data: data.into(),
+        }
+    }
+
+    #[test]
+    fn attachments_are_checked() {
+        assert!(validate_attachments(&[]).is_ok());
+        assert!(validate_attachments(&[att("image", "a.png", Some("image/png"), "AAAA")]).is_ok());
+        assert!(validate_attachments(&[att("text", "a.txt", None, "hi")]).is_ok());
+        assert_eq!(
+            validate_attachments(&[att("image", "a.svg", Some("image/svg+xml"), "AAAA")]),
+            Err("generic")
+        );
+        assert_eq!(
+            validate_attachments(&[att("image", "a.png", Some("image/png"), "not base64!")]),
+            Err("generic")
+        );
+        assert_eq!(
+            validate_attachments(&[att("exe", "a", None, "")]),
+            Err("generic")
+        );
+        assert_eq!(
+            validate_attachments(&[att("text", "bad\nname", None, "x")]),
+            Err("generic")
+        );
+        assert_eq!(
+            validate_attachments(&[att("text", "big", None, &"x".repeat(MAX_TEXT_BYTES + 1))]),
+            Err("too_big")
+        );
+        let img = att(
+            "image",
+            "i.png",
+            Some("image/png"),
+            &"A".repeat(MAX_IMAGE_B64 + 4),
+        );
+        assert_eq!(validate_attachments(&[img]), Err("too_big"));
+        let many: Vec<_> = (0..=MAX_ATTACHMENTS)
+            .map(|_| att("text", "a", None, "x"))
+            .collect();
+        assert_eq!(validate_attachments(&many), Err("too_big"));
+    }
+
+    #[test]
+    fn stored_descriptors_drop_image_bytes_and_keep_text() {
+        let d = descriptors(&[
+            att("image", "i.png", Some("image/png"), "AAAA"),
+            att("text", "n.txt", None, "body"),
+        ]);
+        assert_eq!(
+            d,
+            json!([{"kind":"image","name":"i.png"},{"kind":"text","name":"n.txt","text":"body"}])
+        );
+    }
+}

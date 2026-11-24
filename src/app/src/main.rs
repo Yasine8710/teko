@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod bubble;
+mod chat;
 mod commands;
 mod onboarding;
 mod pebble;
@@ -86,7 +87,19 @@ fn main() {
             bubble::copy_text,
             bubble::open_settings,
             bubble::run_action,
-            bubble::bubble_replace
+            bubble::bubble_replace,
+            bubble::continue_in_chat,
+            chat::chat_initial,
+            chat::chat_threads,
+            chat::chat_open,
+            chat::chat_search,
+            chat::chat_rename,
+            chat::chat_delete,
+            chat::chat_wipe,
+            chat::chat_set_model,
+            chat::chat_stop,
+            chat::chat_send,
+            chat::chat_screenshot
         ])
         .setup(|app| {
             if std::env::var_os("APPDATA").is_none_or(|v| v.is_empty()) {
@@ -129,12 +142,14 @@ fn main() {
                 .map(|i| i as &dyn tauri::menu::IsMenuItem<_>)
                 .collect();
             let dock = Submenu::with_items(app, "Pebble position", true, &corner_refs)?;
+            let talk = MenuItem::with_id(app, "chat", "Open chat", true, None::<&str>)?;
             let prefs = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit Teko", true, None::<&str>)?;
             let sep = PredefinedMenuItem::separator(app)?;
-            let menu = Menu::with_items(app, &[&show, &dock, &prefs, &sep, &quit])?;
+            let menu = Menu::with_items(app, &[&talk, &show, &dock, &prefs, &sep, &quit])?;
 
             let accel = s.shortcut.clone();
+            app.manage(chat::ChatState::default());
             app.manage(TrayItems {
                 show: show.clone(),
                 corners: corner_items.clone(),
@@ -155,6 +170,10 @@ fn main() {
                     let id = ev.id().as_ref();
                     if id == "quit" {
                         app.exit(0);
+                        return;
+                    }
+                    if id == "chat" {
+                        chat::open_window(app);
                         return;
                     }
                     if id == "settings" {

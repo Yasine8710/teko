@@ -237,6 +237,18 @@ def test_check_my_pc_runs_in_order_and_marks_failures(browser, base):
     s.shot("24-check-my-pc.png")
 
 
+def test_delete_history_needs_two_clicks(browser, base):
+    s = Settings(browser, base)
+    s.tab("privacy")
+    s.page.click("#history-delete")
+    assert s.text("#history-delete") == "Click again to delete"
+    assert s.calls("chat_wipe") == []
+    s.page.click("#history-delete")
+    s.page.wait_for_selector(".msg.ok")
+    assert len(s.calls("chat_wipe")) == 1
+    assert s.text("#msg") == "History deleted." and s.text("#history-delete") == "Delete history"
+
+
 def test_delete_key_in_privacy(browser, base):
     s = Settings(browser, base, has_key=True)
     s.tab("privacy")

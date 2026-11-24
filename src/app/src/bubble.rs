@@ -43,6 +43,8 @@ pub(crate) struct Session {
     pub cancel: Option<CancellationToken>,
     /// What Replace pastes (the answer with the selection's edge whitespace).
     pub answer: Option<String>,
+    /// The last finished exchange (what the user asked, what Teko answered), for Continue in chat.
+    pub last: Option<(String, String)>,
 }
 
 pub(crate) static SESSION: Mutex<Option<Session>> = Mutex::new(None);
@@ -89,6 +91,7 @@ pub fn show(app: &AppHandle, open: Open, hwnd: isize, pebble: Rect) {
         run: 0,
         cancel: None,
         answer: None,
+        last: None,
     });
     let w = match window(app) {
         Ok(w) => w,
@@ -292,6 +295,44 @@ pub(crate) fn ai_config(s: &teko_core::settings::Settings) -> Result<ProviderCon
     Ok(cfg)
 }
 
+/// What the user asked, as a chat message: the action in words with the selection under it.
+pub(crate) fn turn_text(action: &Action, selection: &str) -> String {
+    let sel = selection.trim();
+    let with = |head: String| {
+        if sel.is_empty() {
+            head
+        } else {
+            format!("{head}\n\n{sel}")
+        }
+    };
+    match action {
+        Action::Ask { question } => with(question.trim().to_string()),
+        Action::Fix => with("Fix this text:".into()),
+        Action::Rewrite => with("Rewrite this text:".into()),
+        Action::Explain => with("Explain this:".into()),
+        Action::Translate {
+            target_lang: Some(l),
+        } => with(format!("Translate this into {l}:")),
+        Action::Translate { target_lang: None } => with("Translate this:".into()),
+    }
+}
+
+/// "Continue in chat": the last exchange becomes a thread and the chat window opens on it.
+#[tauri::command]
+pub fn continue_in_chat(app: AppHandle) -> Result<(), String> {
+    let (user, answer) = session()
+        .as_ref()
+        .and_then(|x| x.last.clone())
+        .ok_or("generic")?;
+    let s = settings(&app);
+    let id = app
+        .state::<crate::chat::ChatState>()
+        .create_thread_with(&s, &user, &answer)?;
+    close(&app);
+    crate::chat::open_thread(&app, id);
+    Ok(())
+}
+
 /// Streams `action` on the selection as `ai://delta|done|error` events tagged with `id`.
 /// Errors returned here are codes the UI turns into words: no_key, empty, generic.
 #[tauri::command]
@@ -313,6 +354,7 @@ pub fn run_action(app: AppHandle, id: u64, action: Action) -> Result<(), String>
         }
         x.run = id;
         x.answer = None;
+        x.last = None;
     }
     set_mood(&app, Mood::Thinking);
     tauri::async_runtime::spawn(async move {
@@ -342,6 +384,7 @@ fn finish(
                 x.cancel = None;
                 if let Ok(text) = &res {
                     x.answer = action.replaces().then(|| tidy(selection, text));
+                    x.last = Some((turn_text(action, selection), text.trim().to_string()));
                 }
             }
             _ => return, // closed or superseded
@@ -422,6 +465,24 @@ pub async fn bubble_replace(app: AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn turn_text_names_the_action_and_keeps_the_selection() {
+        assert_eq!(
+            turn_text(&Action::Fix, " teh cat "),
+            "Fix this text:\n\nteh cat"
+        );
+        let ask = Action::Ask {
+            question: " why? ".into(),
+        };
+        assert_eq!(turn_text(&ask, ""), "why?");
+        assert_eq!(turn_text(&ask, "some text"), "why?\n\nsome text");
+        let tr = Action::Translate {
+            target_lang: Some("French".into()),
+        };
+        assert_eq!(turn_text(&tr, "hi"), "Translate this into French:\n\nhi");
+        assert_eq!(turn_text(&Action::Explain, ""), "Explain this:");
+    }
 
     #[test]
     fn every_settings_provider_maps() {

@@ -240,6 +240,15 @@ impl Store {
     }
 
     /// False if the thread does not exist.
+    pub fn set_thread_model(&self, id: i64, model: &str) -> Result<bool> {
+        let n = self.conn.execute(
+            "UPDATE threads SET model = ?2 WHERE id = ?1",
+            params![id, model],
+        )?;
+        Ok(n > 0)
+    }
+
+    /// False if the thread does not exist.
     pub fn rename_thread(&self, id: i64, title: &str) -> Result<bool> {
         let n = self.conn.execute(
             "UPDATE threads SET title = ?2 WHERE id = ?1",
@@ -302,6 +311,16 @@ mod tests {
             s.add_message(t.id, "user", m, &json!([])).unwrap();
         }
         (s, t.id)
+    }
+
+    #[test]
+    fn set_thread_model_changes_only_that_thread() {
+        let (s, t) = store_with(&["hi"]);
+        let other = s.new_thread("Other", "m0").unwrap();
+        assert!(s.set_thread_model(t, "gemini|m2").unwrap());
+        assert_eq!(s.thread(t).unwrap().unwrap().0.model, "gemini|m2");
+        assert_eq!(s.thread(other.id).unwrap().unwrap().0.model, "m0");
+        assert!(!s.set_thread_model(999, "x").unwrap());
     }
 
     #[test]

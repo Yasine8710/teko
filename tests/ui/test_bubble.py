@@ -159,6 +159,20 @@ def test_fix_streams_then_diff_then_tab_replaces(browser, base):
     assert b.text("#copy") == "Copied"
 
 
+def test_continue_in_chat_appears_after_an_answer(browser, base):
+    b = Bubble(browser, base, text_state())
+    assert not b.visible("#to-chat"), "nothing to continue before an answer"
+    b.page.keyboard.press("e")
+    rid = b.last_run_id()
+    assert not b.visible("#to-chat"), "not while streaming"
+    b.emit("ai://done", {"id": rid, "text": "It means rescheduled.", "diff": None})
+    b.page.wait_for_selector("#to-chat", state="visible")
+    assert b.text("#to-chat") == "Continue in chat"
+    b.shot("09-continue-in-chat.png")
+    b.page.click("#to-chat")
+    assert len(b.calls("continue_in_chat")) == 1
+
+
 def test_paste_failure_says_copied(browser, base):
     b = Bubble(browser, base, text_state(), bubble_replace={"reject": "copied"})
     b.page.keyboard.press("r")

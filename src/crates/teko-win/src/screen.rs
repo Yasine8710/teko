@@ -120,6 +120,42 @@ pub fn capture_virtual_screen() -> Result<Bgra> {
     capture_rect(r.x, r.y, r.w, r.h)
 }
 
+/// Shrinks `img` by area averaging so its longest edge is at most `max_edge`; a smaller image
+/// comes back unchanged.
+pub fn downscale(img: &Bgra, max_edge: u32) -> Bgra {
+    let long = img.width.max(img.height);
+    if long <= max_edge || max_edge == 0 || img.width == 0 || img.height == 0 {
+        return img.clone();
+    }
+    let w = (img.width as u64 * max_edge as u64 / long as u64).max(1) as u32;
+    let h = (img.height as u64 * max_edge as u64 / long as u64).max(1) as u32;
+    let mut data = Vec::with_capacity(w as usize * h as usize * 4);
+    for y in 0..h {
+        let y0 = (y as u64 * img.height as u64 / h as u64) as u32;
+        let y1 = (((y as u64 + 1) * img.height as u64 / h as u64) as u32).max(y0 + 1);
+        for x in 0..w {
+            let x0 = (x as u64 * img.width as u64 / w as u64) as u32;
+            let x1 = (((x as u64 + 1) * img.width as u64 / w as u64) as u32).max(x0 + 1);
+            let mut sum = [0u32; 4];
+            for sy in y0..y1 {
+                for sx in x0..x1 {
+                    let p = img.pixel(sx, sy);
+                    for (s, v) in sum.iter_mut().zip(p) {
+                        *s += v as u32;
+                    }
+                }
+            }
+            let n = (y1 - y0) * (x1 - x0);
+            data.extend(sum.iter().map(|s| (s / n) as u8));
+        }
+    }
+    Bgra {
+        width: w,
+        height: h,
+        data,
+    }
+}
+
 /// Encodes the image as an RGBA PNG.
 pub fn encode_png(img: &Bgra) -> std::result::Result<Vec<u8>, png::EncodingError> {
     let rgba: Vec<u8> = img
@@ -142,6 +178,45 @@ pub fn encode_png(img: &Bgra) -> std::result::Result<Vec<u8>, png::EncodingError
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn gradient(w: u32, h: u32) -> Bgra {
+        let mut data = Vec::new();
+        for y in 0..h {
+            for x in 0..w {
+                data.extend([x as u8, y as u8, 7, 255]);
+            }
+        }
+        Bgra {
+            width: w,
+            height: h,
+            data,
+        }
+    }
+
+    #[test]
+    fn downscale_fits_the_longest_edge_and_keeps_the_aspect() {
+        let small = downscale(&gradient(400, 200), 100);
+        assert_eq!((small.width, small.height), (100, 50));
+        assert_eq!(small.data.len(), 100 * 50 * 4);
+        assert!(small.data.chunks(4).all(|p| p[3] == 255 && p[2] == 7));
+        let same = gradient(30, 20);
+        assert_eq!(downscale(&same, 100), same, "a small image is untouched");
+        let thin = downscale(&gradient(1000, 3), 10);
+        assert_eq!((thin.width, thin.height), (10, 1), "never zero rows");
+    }
+
+    #[test]
+    fn downscale_averages_a_block() {
+        let img = Bgra {
+            width: 2,
+            height: 2,
+            data: vec![
+                0, 0, 0, 255, 100, 100, 100, 255, 200, 200, 200, 255, 100, 100, 100, 255,
+            ],
+        };
+        let one = downscale(&img, 1);
+        assert_eq!(one.pixel(0, 0), [100, 100, 100, 255]);
+    }
 
     #[test]
     fn png_round_trips_bgra_as_rgba() {

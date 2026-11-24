@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Teko chat</title>
+<link rel="stylesheet" href="theme.css">
+<style>
+  [hidden] { display: none !important; }
+  html, body { background: var(--bg); height: 100%; overflow: hidden; }
+  body { display: grid; grid-template-columns: 280px 1fr; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  aside { display: flex; flex-direction: column; min-height: 0; background: var(--surface-2); border-inline-end: 1px solid var(--line); }
+  .side-top { padding: 14px 14px 10px; display: grid; gap: 10px; }
+  .btn {
+    font: 600 12.5px/1 var(--font); color: var(--text); background: var(--surface); border: 1px solid var(--line);
+    border-radius: 9px; padding: 9px 12px; cursor: pointer;
+  }
+  .btn:hover { border-color: var(--accent); }
+  .btn.primary { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+  .btn.quiet { background: none; border-color: transparent; color: var(--muted); }
+  .btn.danger { color: var(--oops); }
+  .btn:disabled { opacity: 0.5; cursor: default; }
+  input[type="search"], input[type="text"], select, textarea {
+    font: 13px var(--font); color: var(--text); background: var(--surface); border: 1px solid var(--line);
+    border-radius: 9px; padding: 8px 10px; min-width: 0;
+  }
+  #list { flex: 1; overflow-y: auto; padding: 0 8px; }
+  .item { display: block; width: 100%; text-align: start; background: none; border: 0; color: var(--text); font: 13px var(--font);
+    padding: 9px 10px; border-radius: 9px; cursor: pointer; }
+  .item:hover { background: var(--surface); }
+  .item[aria-current="true"] { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+  .item .t { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .s { display: block; color: var(--muted); font-size: 11.5px; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item mark { background: var(--ins); color: #fff; border-radius: 3px; padding: 0 1px; }
+  .empty { color: var(--muted); font-size: 12.5px; padding: 12px 10px; }
+  .side-bottom { padding: 10px 14px 14px; border-top: 1px solid var(--line); }
+
+  main { display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; }
+  header { display: flex; align-items: center; gap: 10px; padding: 12px 18px; border-bottom: 1px solid var(--line); }
+  #title { font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #title-edit { flex: 1; }
+  .model { display: flex; gap: 6px; align-items: center; }
+  .model select, .model input { max-width: 200px; }
+
+  #msgs { flex: 1; overflow-y: auto; padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+  .welcome { margin: auto; text-align: center; color: var(--muted); max-width: 340px; }
+  .welcome h1 { color: var(--text); font-size: 20px; margin-bottom: 6px; }
+  .msg { max-width: min(680px, 90%); padding: 10px 14px; border-radius: 14px; white-space: pre-wrap; word-break: break-word; user-select: text; }
+  .msg.user { align-self: flex-end; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); border-end-end-radius: 4px; }
+  .msg.assistant { align-self: flex-start; border-end-start-radius: 4px; padding-inline-start: 0; }
+  .msg.assistant.streaming::after { content: "▍"; color: var(--accent); margin-inline-start: 2px; }
+  .msg pre { margin: 8px 0; padding: 10px 12px; background: var(--surface-2); border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line);
+    overflow-x: auto; font: 12.5px/1.5 Consolas, "Cascadia Mono", monospace; white-space: pre; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .chip { font-size: 11.5px; color: var(--muted); background: var(--surface-2); border-radius: 999px; padding: 3px 9px; box-shadow: inset 0 0 0 1px var(--line); }
+  .chip button { background: none; border: 0; color: inherit; cursor: pointer; margin-inline-start: 4px; font: inherit; }
+  .note { align-self: center; font-size: 12.5px; color: var(--muted); }
+  .note.oops { color: var(--oops); }
+
+  .composer { padding: 10px 18px 16px; border-top: 1px solid var(--line); }
+  .composer .chips { margin: 0 0 8px; }
+  .row { display: flex; gap: 8px; align-items: flex-end; }
+  textarea { flex: 1; resize: none; height: 44px; max-height: 160px; line-height: 1.45; }
+  .drop { position: absolute; inset: 8px; border: 2px dashed var(--accent); border-radius: 14px; background: rgba(5, 6, 8, 0.8);
+    display: grid; place-items: center; color: var(--accent); font-weight: 600; pointer-events: none; }
+</style>
+</head>
+<body>
+<aside>
+  <div class="side-top">
+    <button class="btn primary" id="new" data-i18n="chat.new"></button>
+    <input type="search" id="search" data-i18n-placeholder="chat.search" autocomplete="off" spellcheck="false">
+  </div>
+  <div id="list" role="list"></div>
+  <div class="side-bottom"><button class="btn quiet danger" id="wipe" data-i18n="chat.wipe"></button></div>
+</aside>
+<main id="main">
+  <header>
+    <div id="title"></div>
+    <input type="text" id="title-edit" hidden maxlength="120" autocomplete="off">
+    <div class="model" id="model-box">
+      <select id="model" data-i18n-title="chat.model"></select>
+      <input type="text" id="model-text" hidden autocomplete="off" spellcheck="false" data-i18n-title="chat.model">
+    </div>
+    <button class="btn quiet" id="rename" data-i18n="chat.rename" hidden></button>
+    <button class="btn quiet danger" id="delete" data-i18n="chat.delete" hidden></button>
+  </header>
+  <div id="msgs" aria-live="polite"></div>
+  <div class="composer">
+    <div class="chips" id="attached"></div>
+    <div class="row">
+      <textarea id="input" rows="1" data-i18n-placeholder="chat.placeholder"></textarea>
+      <button class="btn" id="shot" data-i18n="chat.shot" data-i18n-title="chat.shot.help"></button>
+      <button class="btn primary" id="send" data-i18n="chat.send"></button>
+      <button class="btn" id="stop" hidden data-i18n="chat.stop"></button>
+    </div>
+  </div>
+  <div class="drop" id="drop" hidden data-i18n="chat.drop"></div>
+</main>
+<script type="module" src="lib/chat.js"></script>
+</body>
+</html>

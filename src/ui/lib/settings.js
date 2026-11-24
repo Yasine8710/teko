@@ -154,6 +154,30 @@ async function deleteKey() {
   await keyStatus();
 }
 
+/** Two clicks: the first arms the button, the second erases every chat for good. */
+let historyArmed = null;
+async function deleteHistory() {
+  const b = $("history-delete");
+  if (!historyArmed) {
+    b.textContent = t("set.history.confirm");
+    historyArmed = setTimeout(disarmHistory, 4000);
+    return;
+  }
+  disarmHistory();
+  try {
+    await invoke("chat_wipe");
+    say(t("msg.history_deleted"), "ok");
+  } catch (e) {
+    say(String(e), "oops");
+  }
+}
+
+function disarmHistory() {
+  clearTimeout(historyArmed);
+  historyArmed = null;
+  $("history-delete").textContent = t("set.history.delete");
+}
+
 /** Runs the self-tests one at a time (clipboard and foreground calls must not overlap). */
 async function runChecks() {
   const run = $("check-run");
@@ -196,6 +220,7 @@ async function main() {
   $("key-save").addEventListener("click", saveKey);
   $("key").addEventListener("keydown", (e) => e.key === "Enter" && saveKey());
   $("key-delete").addEventListener("click", deleteKey);
+  $("history-delete").addEventListener("click", deleteHistory);
   $("check-run").addEventListener("click", runChecks);
   await keyStatus();
   await loadModels();

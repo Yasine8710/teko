@@ -113,6 +113,7 @@ function onDone({ id, text, diff }) {
   $("status").textContent = key ? t(key) : "";
   $("replace").hidden = !(REPLACES.has(current.kind) && session.mode === "text") || unchanged;
   $("copy").textContent = t("button.copy");
+  $("to-chat").hidden = false;
   setState("done", "happy");
 }
 
@@ -160,6 +161,7 @@ ask.addEventListener("input", () => (typed = ask.value !== ""));
 for (const c of document.querySelectorAll(".chip")) c.addEventListener("click", () => run(c.dataset.kind));
 $("replace").addEventListener("click", replace);
 $("copy").addEventListener("click", copy);
+$("to-chat").addEventListener("click", () => invoke("continue_in_chat").catch((e) => noticeText(String(e))));
 
 // The window is sized to the bubble (plus the shadow padding around it).
 new ResizeObserver(() => {

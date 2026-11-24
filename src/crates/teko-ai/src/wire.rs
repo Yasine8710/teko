@@ -76,6 +76,75 @@ pub(crate) fn validate_request(
     })
 }
 
+pub(crate) fn models_request(
+    client: &Client,
+    cfg: &ProviderConfig,
+) -> Result<RequestBuilder, AiError> {
+    let b = base(cfg);
+    Ok(match cfg.provider {
+        Provider::Gemini => client
+            .get(format!("{b}/v1beta/models?pageSize=1000"))
+            .header("x-goog-api-key", key(cfg)?),
+        Provider::Anthropic => {
+            anthropic_headers(client.get(format!("{b}/v1/models?limit=1000")), key(cfg)?)
+        }
+        Provider::OpenAI => client.get(format!("{b}/v1/models")).bearer_auth(key(cfg)?),
+        Provider::Ollama => client.get(format!("{b}/api/tags")),
+    })
+}
+
+/// Model ids you can chat with, sorted. Gemini keeps only models that can generate content;
+/// OpenAI drops the families that are not chat models (embeddings, speech, images, moderation).
+pub(crate) fn parse_models(provider: Provider, v: &Value) -> Vec<String> {
+    let names = |arr: &str, field: &str| -> Vec<String> {
+        v[arr]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|m| m[field].as_str().map(str::to_string))
+            .collect()
+    };
+    let mut out = match provider {
+        Provider::Gemini => v["models"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|m| {
+                m["supportedGenerationMethods"]
+                    .as_array()
+                    .is_some_and(|a| a.iter().any(|x| x == "generateContent"))
+            })
+            .filter_map(|m| m["name"].as_str())
+            .map(|n| n.trim_start_matches("models/").to_string())
+            .collect(),
+        Provider::Anthropic => names("data", "id"),
+        Provider::OpenAI => names("data", "id")
+            .into_iter()
+            .filter(|id| {
+                ![
+                    "embedding",
+                    "whisper",
+                    "tts",
+                    "dall-e",
+                    "moderation",
+                    "image",
+                    "audio",
+                    "realtime",
+                    "transcribe",
+                    "davinci",
+                    "babbage",
+                ]
+                .iter()
+                .any(|bad| id.contains(bad))
+            })
+            .collect(),
+        Provider::Ollama => names("models", "name"),
+    };
+    out.sort();
+    out.dedup();
+    out
+}
+
 fn anthropic_headers(rb: RequestBuilder, key: &str) -> RequestBuilder {
     rb.header("x-api-key", key)
         .header("anthropic-version", "2023-06-01")

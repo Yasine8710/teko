@@ -66,5 +66,13 @@
   "set.keys": "Delete the AI key",
   "set.keys.help": "Removes the key of the chosen provider from Windows Credential Manager.",
   "set.keys.delete": "Delete key",
-  "set.privacy.note": "Your keys stay in Windows Credential Manager. Text goes only to the AI provider you chose, only when you ask. Teko sends no analytics."
+  "set.privacy.note": "Your keys stay in Windows Credential Manager. Text goes only to the AI provider you chose, only when you ask. Teko sends no analytics.",
+  "msg.checking": "Checking…",
+  "msg.key_works": "The key works.",
+  "set.key.test": "Test key",
+  "set.model": "Model",
+  "set.model.help": "The AI model that answers. Default: {model}.",
+  "set.model.default": "Default ({model})",
+  "set.model.none": "No model list available. Type a model name, or leave it empty for the default.",
+  "set.advanced": "Advanced"
 }

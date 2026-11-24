@@ -95,9 +95,11 @@
       <div class="ctl">
         <select id="provider">
           <option value="gemini">Google Gemini</option>
-          <option value="anthropic">Anthropic Claude</option>
-          <option value="openai">OpenAI</option>
-          <option value="ollama">Ollama (on this PC)</option>
+          <optgroup id="advanced" label="Advanced">
+            <option value="anthropic">Anthropic Claude</option>
+            <option value="openai">OpenAI</option>
+            <option value="ollama">Ollama (on this PC)</option>
+          </optgroup>
         </select>
       </div>
     </div>
@@ -106,6 +108,14 @@
       <div class="ctl">
         <input type="password" id="key" autocomplete="off" spellcheck="false" data-i18n-placeholder="set.key.placeholder">
         <button class="btn primary" id="key-save" data-i18n="set.key.save"></button>
+        <button class="btn" id="key-test" data-i18n="set.key.test"></button>
+      </div>
+    </div>
+    <div class="row">
+      <div><div class="label" data-i18n="set.model"></div><div class="help" id="model-help"></div></div>
+      <div class="ctl">
+        <select id="model"></select>
+        <input type="text" id="model-text" hidden autocomplete="off" spellcheck="false">
       </div>
     </div>
   </section>

@@ -16,6 +16,7 @@ DEFAULTS = {
     "dock": "bottom_right", "show_pebble": True, "shortcut": "Ctrl+Shift+Space",
     "provider": "gemini", "model": "", "ui_lang": "en",
 }
+MODELS = {"default": "gemini-3.8-flash", "models": ["gemini-3.8-flash", "gemini-3.8-pro"], "error": None}
 CHECKS = ["capture", "ocr", "mic", "speaker", "search", "provider", "internet"]
 
 # save_settings echoes what it was given, like the real command, unless a response rejects it.
@@ -42,7 +43,7 @@ class Settings:
         self.page = browser.new_page(viewport={"width": 620, "height": 560}, device_scale_factor=2)
         self.errors = []
         self.page.on("pageerror", lambda e: self.errors.append(str(e)))
-        res = {"get_settings": {**DEFAULTS, **(settings or {})}, "has_key": False}
+        res = {"get_settings": {**DEFAULTS, **(settings or {})}, "has_key": False, "provider_models": MODELS}
         res.update(responses)
         self.page.add_init_script(STUB % json.dumps(res))
         self.page.add_init_script(ECHO)
@@ -137,18 +138,82 @@ def test_language_switch_relabels(browser, base):
     assert s.page.evaluate("document.documentElement.lang") == "fr"
 
 
-def test_key_row_and_ollama(browser, base):
+def test_key_is_validated_before_it_is_saved(browser, base):
     s = Settings(browser, base)
     s.tab("ai")
     assert "No key yet" in s.text("#key-help")
     s.page.fill("#key", "  AIza-test  ")
     s.page.click("#key-save")
-    assert s.calls("set_key")[-1] == {"provider": "gemini", "key": "AIza-test"}
+    s.page.wait_for_selector(".msg.ok")
+    assert s.calls("validate_key")[-1] == {"provider": "gemini", "key": "AIza-test"}
+    assert s.calls("set_key") == [], "only validate_key stores, and only on success"
     assert s.page.input_value("#key") == "", "the key never stays in the field"
     s.shot("23-settings-ai.png")
+
+    bad = Settings(browser, base, validate_key={"reject": "Your AI key isn't working."})
+    bad.tab("ai")
+    bad.page.fill("#key", "typo")
+    bad.page.click("#key-save")
+    bad.page.wait_for_selector(".msg.oops")
+    assert bad.text("#msg") == "Your AI key isn't working."
+    assert bad.page.input_value("#key") == "typo", "kept so the user can fix it"
+
+
+def test_test_key_uses_the_saved_key(browser, base):
+    s = Settings(browser, base, has_key=True)
+    s.tab("ai")
+    s.page.click("#key-test")
+    s.page.wait_for_selector(".msg.ok")
+    assert s.calls("validate_key")[-1] == {"provider": "gemini", "key": None}
+    assert s.text("#msg") == "The key works."
+
+
+def test_providers_other_than_gemini_are_advanced(browser, base):
+    s = Settings(browser, base)
+    s.tab("ai")
+    assert s.page.locator("#provider > option").evaluate_all("o => o.map(x => x.value)") == ["gemini"]
+    assert s.page.locator("#advanced option").evaluate_all("o => o.map(x => x.value)") == ["anthropic", "openai", "ollama"]
+    assert s.page.get_attribute("#advanced", "label") == "Advanced"
+
+
+def test_ollama_needs_no_key(browser, base):
+    s = Settings(browser, base)
+    s.tab("ai")
     s.page.select_option("#provider", "ollama")
     assert s.calls("save_settings")[-1]["new"]["provider"] == "ollama"
+    assert s.calls("save_settings")[-1]["new"]["model"] == "", "a new provider starts on its default model"
     assert not s.visible("#key-row"), "Ollama needs no key"
+
+
+def test_model_picker_lists_live_models_and_saves(browser, base):
+    s = Settings(browser, base)
+    s.tab("ai")
+    assert s.page.locator("#model option").all_inner_texts() == [
+        "Default (gemini-3.8-flash)", "gemini-3.8-flash", "gemini-3.8-pro"]
+    assert not s.visible("#model-text")
+    s.page.select_option("#model", "gemini-3.8-pro")
+    assert s.calls("save_settings")[-1]["new"]["model"] == "gemini-3.8-pro"
+    assert s.page.input_value("#model") == "gemini-3.8-pro"
+    s.shot("25-model-picker.png")
+
+
+def test_saved_model_missing_from_list_is_still_shown(browser, base):
+    s = Settings(browser, base, settings={"model": "my-tuned-model"})
+    s.tab("ai")
+    assert s.page.input_value("#model") == "my-tuned-model"
+
+
+def test_model_list_failure_falls_back_to_free_text(browser, base):
+    err = {"default": "gemini-3.8-flash", "models": [], "error": "Your AI key isn't working."}
+    s = Settings(browser, base, provider_models=err)
+    s.tab("ai")
+    assert not s.visible("#model") and s.visible("#model-text")
+    assert s.page.get_attribute("#model-text", "placeholder") == "gemini-3.8-flash"
+    assert s.text("#model-help") == "Your AI key isn't working."
+    s.page.fill("#model-text", " custom-model ")
+    s.page.press("#model-text", "Tab")
+    assert s.calls("save_settings")[-1]["new"]["model"] == "custom-model"
+    s.shot("26-model-free-text.png")
 
 
 def test_check_my_pc_runs_in_order_and_marks_failures(browser, base):

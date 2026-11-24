@@ -157,6 +157,88 @@ fn run_check(name: &str, provider: &str) -> Check {
     Check { ok, detail }
 }
 
+fn lang(state: &State) -> String {
+    state
+        .0
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .ui_lang
+        .clone()
+}
+
+/// Live-checks a key with the provider. A pasted `key` is saved only when the provider accepts
+/// it (or answers "busy", which also means the key was recognised), so a typo never lands in
+/// Credential Manager. Without `key` the saved one is tested. Ollama needs no key.
+#[tauri::command]
+pub async fn validate_key(
+    state: tauri::State<'_, State>,
+    provider: String,
+    key: Option<String>,
+) -> Result<(), String> {
+    known(&provider)?;
+    let lang = lang(&state);
+    let p = crate::bubble::provider(&provider).ok_or("unknown provider")?;
+    let pasted = key.map(|k| k.trim().to_string()).filter(|k| !k.is_empty());
+    let api_key = match (&pasted, provider.as_str()) {
+        (_, "ollama") => None,
+        (Some(k), _) => Some(k.clone()),
+        (None, _) => keys::get(keys::SERVICE, &provider).map_err(plain)?,
+    };
+    if api_key.is_none() && provider != "ollama" {
+        return Err(teko_ai::AiError::BadKey.user_message(&lang));
+    }
+    let cfg = teko_ai::ProviderConfig::new(p, api_key);
+    match teko_ai::validate_key(&cfg).await {
+        Ok(()) | Err(teko_ai::AiError::Quota) => {}
+        Err(e) => return Err(e.user_message(&lang)),
+    }
+    if let Some(k) = pasted.filter(|_| provider != "ollama") {
+        keys::set(keys::SERVICE, &provider, &k).map_err(plain)?;
+    }
+    Ok(())
+}
+
+#[derive(Serialize)]
+pub struct ModelList {
+    /// The model used when the setting is empty.
+    pub default: String,
+    pub models: Vec<String>,
+    /// Why the list could not be read; the window then offers a free-text field.
+    pub error: Option<String>,
+}
+
+/// The provider's own model list, read with the saved key. Never fails the window: on trouble
+/// the default model comes back with `error` set.
+#[tauri::command]
+pub async fn provider_models(
+    state: tauri::State<'_, State>,
+    provider: String,
+) -> Result<ModelList, String> {
+    known(&provider)?;
+    let lang = lang(&state);
+    let p = crate::bubble::provider(&provider).ok_or("unknown provider")?;
+    let default = p.default_model().to_string();
+    let listed = match keys::get(keys::SERVICE, &provider) {
+        Err(e) => Err(plain(e)),
+        Ok(None) if provider != "ollama" => Err(teko_ai::AiError::BadKey.user_message(&lang)),
+        Ok(key) => teko_ai::list_models(&teko_ai::ProviderConfig::new(p, key))
+            .await
+            .map_err(|e| e.user_message(&lang)),
+    };
+    Ok(match listed {
+        Ok(models) => ModelList {
+            default,
+            models,
+            error: None,
+        },
+        Err(error) => ModelList {
+            default,
+            models: vec![],
+            error: Some(error),
+        },
+    })
+}
+
 fn provider_check(provider: &str) -> (bool, String) {
     let Some(p) = crate::bubble::provider(provider) else {
         return (false, format!("unknown provider {provider}"));

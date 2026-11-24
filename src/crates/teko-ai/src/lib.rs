@@ -200,6 +200,19 @@ pub async fn validate_key(cfg: &ProviderConfig) -> Result<(), AiError> {
     validate_with(client()?, cfg, IDLE_TIMEOUT).await
 }
 
+/// The model ids this provider offers for chat, from its own list endpoint (never a hard-coded
+/// list, which would go stale). Empty when the provider lists none.
+pub async fn list_models(cfg: &ProviderConfig) -> Result<Vec<String>, AiError> {
+    let never = CancellationToken::new();
+    let rb = wire::models_request(client()?, cfg)?;
+    let resp = guard(&never, IDLE_TIMEOUT, rb.send()).await?;
+    let resp = ok_or_error(resp, &never, IDLE_TIMEOUT).await?;
+    let body = guard(&never, IDLE_TIMEOUT, resp.text()).await?;
+    let v: serde_json::Value = serde_json::from_str(&body)
+        .map_err(|_| AiError::Other("the model list was not readable".into()))?;
+    Ok(wire::parse_models(cfg.provider, &v))
+}
+
 /// Runs `f`; on `Quota`, waits `delay` (use `QUOTA_RETRY_DELAY`) and runs it exactly once more.
 pub async fn retry_on_quota<T, F, Fut>(delay: Duration, mut f: F) -> Result<T, AiError>
 where

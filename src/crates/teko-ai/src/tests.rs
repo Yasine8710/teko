@@ -550,3 +550,60 @@ fn default_models() {
     assert_eq!(Provider::OpenAI.default_model(), "gpt-6-luna");
     assert_eq!(Provider::Ollama.default_model(), "llama3.2");
 }
+
+#[test]
+fn parse_models_per_provider() {
+    use serde_json::json;
+    let g = json!({"models":[
+        {"name":"models/gemini-b","supportedGenerationMethods":["generateContent"]},
+        {"name":"models/embed-x","supportedGenerationMethods":["embedContent"]},
+        {"name":"models/gemini-a","supportedGenerationMethods":["generateContent","countTokens"]}]});
+    assert_eq!(
+        wire::parse_models(Provider::Gemini, &g),
+        ["gemini-a", "gemini-b"]
+    );
+    let a = json!({"data":[{"id":"claude-z"},{"id":"claude-a"}]});
+    assert_eq!(
+        wire::parse_models(Provider::Anthropic, &a),
+        ["claude-a", "claude-z"]
+    );
+    let o = json!({"data":[{"id":"gpt-x"},{"id":"text-embedding-3"},{"id":"whisper-1"},{"id":"gpt-image-1"}]});
+    assert_eq!(wire::parse_models(Provider::OpenAI, &o), ["gpt-x"]);
+    let l = json!({"models":[{"name":"llama3.2:latest"},{"name":"qwen3:8b"}]});
+    assert_eq!(
+        wire::parse_models(Provider::Ollama, &l),
+        ["llama3.2:latest", "qwen3:8b"]
+    );
+    assert!(wire::parse_models(Provider::OpenAI, &json!({})).is_empty());
+}
+
+#[tokio::test]
+async fn list_models_reads_the_endpoint_and_maps_errors() {
+    let (base, req_rx) = mock(
+        "200 OK",
+        vec!["{\"models\":[{\"name\":\"mistral:7b\"}]}"],
+        false,
+    )
+    .await;
+    let got = list_models(&cfg(Provider::Ollama, &base)).await;
+    assert_eq!(got, Ok(vec!["mistral:7b".to_string()]));
+    assert!(req_rx.await.unwrap().starts_with("GET /api/tags HTTP/1.1"));
+
+    let (base, req_rx) = mock("401 Unauthorized", vec!["{}"], false).await;
+    assert_eq!(
+        list_models(&cfg(Provider::Anthropic, &base)).await,
+        Err(AiError::BadKey)
+    );
+    let req = req_rx.await.unwrap();
+    assert!(
+        req.starts_with("GET /v1/models?limit=1000 HTTP/1.1"),
+        "{req}"
+    );
+    assert!(req.contains("x-api-key: k"));
+
+    let (base, _) = mock("200 OK", vec!["not json"], false).await;
+    assert!(matches!(
+        list_models(&cfg(Provider::OpenAI, &base)).await,
+        Err(AiError::Other(_))
+    ));
+}

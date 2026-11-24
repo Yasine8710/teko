@@ -54,6 +54,8 @@ fn main() {
             commands::set_key,
             commands::has_key,
             commands::delete_key,
+            commands::validate_key,
+            commands::provider_models,
             commands::get_settings,
             commands::save_settings,
             commands::check_pc,

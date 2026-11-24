@@ -38,12 +38,14 @@ async function save(patch) {
     busy = false;
     fill();
     await keyStatus();
+    await loadModels();
   }
 }
 
 async function relabel() {
   await init(cur.ui_lang);
   apply();
+  $("advanced").label = t("set.advanced");
 }
 
 function showTab(name) {
@@ -91,18 +93,53 @@ async function keyStatus() {
   $("key-help").textContent = t(has ? "set.key.have" : "set.key.none");
 }
 
+/** Checks the pasted key live and saves it only if the provider accepts it. */
 async function saveKey() {
   const input = $("key");
   const key = input.value.trim();
   if (!key) return;
+  say(t("msg.checking"));
   try {
-    await invoke("set_key", { provider: cur.provider, key });
+    await invoke("validate_key", { provider: cur.provider, key });
     input.value = "";
     say(t("msg.key_saved"), "ok");
   } catch (e) {
     say(String(e), "oops");
   }
   await keyStatus();
+  await loadModels();
+}
+
+async function testKey() {
+  say(t("msg.checking"));
+  try {
+    await invoke("validate_key", { provider: cur.provider, key: null });
+    say(t("msg.key_works"), "ok");
+  } catch (e) {
+    say(String(e), "oops");
+  }
+}
+
+/** The provider's own model list. If it cannot be read, a free-text field takes its place. */
+async function loadModels() {
+  const sel = $("model");
+  const txt = $("model-text");
+  const wanted = cur.provider;
+  const info = await invoke("provider_models", { provider: wanted });
+  if (wanted !== cur.provider) return; // the user switched provider meanwhile
+  const fallback = info.error !== null || info.models.length === 0;
+  sel.hidden = fallback;
+  txt.hidden = !fallback;
+  txt.placeholder = info.default;
+  txt.value = cur.model;
+  $("model-help").textContent = fallback
+    ? info.error ?? t("set.model.none")
+    : t("set.model.help", { model: info.default });
+  const opts = [["", t("set.model.default", { model: info.default })]];
+  const ids = info.models.includes(cur.model) || !cur.model ? info.models : [cur.model, ...info.models];
+  for (const id of ids) opts.push([id, id]);
+  sel.replaceChildren(...opts.map(([v, label]) => new Option(label, v)));
+  sel.value = cur.model;
 }
 
 async function deleteKey() {
@@ -151,11 +188,15 @@ async function main() {
   $("provider").addEventListener("change", (e) => save({ provider: e.target.value, model: "" }));
   $("show").addEventListener("change", (e) => save({ show_pebble: e.target.checked }));
   $("dock").addEventListener("change", (e) => save({ dock: e.target.value }));
+  $("model").addEventListener("change", (e) => save({ model: e.target.value }));
+  $("model-text").addEventListener("change", (e) => save({ model: e.target.value.trim() }));
+  $("key-test").addEventListener("click", testKey);
   $("key-save").addEventListener("click", saveKey);
   $("key").addEventListener("keydown", (e) => e.key === "Enter" && saveKey());
   $("key-delete").addEventListener("click", deleteKey);
   $("check-run").addEventListener("click", runChecks);
   await keyStatus();
+  await loadModels();
   document.body.dataset.ready = "1";
 }
 

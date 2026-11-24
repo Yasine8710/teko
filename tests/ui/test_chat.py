@@ -13,7 +13,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from test_bubble import OPEN, OUT, STUB, serve, take_violations, wait_for  # noqa: E402
 
 SETTINGS = {
-    "dock": "bottom_right", "show_pebble": True, "shortcut": "Ctrl+Shift+Space",
+    "dock": "bottom_right", "show_pebble": True, "shortcut": "Ctrl+Alt+Space",
     "provider": "gemini", "model": "", "ui_lang": "en", "onboarded": True,
 }
 MODELS = {"default": "gemini-3.8-flash", "models": ["gemini-3.8-flash", "gemini-3.8-pro"], "error": None}

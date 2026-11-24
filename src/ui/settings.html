@@ -32,6 +32,9 @@
     background: var(--surface); border: 1px solid var(--line); border-radius: 16px;
   }
   .row > div:first-child { min-width: 0; }
+  .keylist { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin-top: 10px; align-items: center; }
+  .keylist dt { display: flex; gap: 4px; align-items: center; white-space: nowrap; }
+  .keylist dd { margin: 0; color: var(--muted); font-size: 12.5px; }
   .label { font-weight: 600; }
   .help { color: var(--muted); font-size: 12px; margin-top: 2px; }
   .ctl { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
@@ -87,6 +90,23 @@
     <div class="row">
       <div><div class="label" data-i18n="set.translate_shortcut"></div><div class="help" data-i18n="set.translate_shortcut.help"></div></div>
       <div class="ctl"><button class="keycap" id="translate_shortcut"></button></div>
+    </div>
+    <div class="row keyref">
+      <div>
+        <div class="label" data-i18n="set.keys_inside"></div>
+        <div class="help" data-i18n="set.keys_inside.help"></div>
+        <dl class="keylist" id="keylist">
+          <dt><kbd>↑</kbd><kbd>←</kbd> <kbd>↓</kbd><kbd>→</kbd></dt><dd data-i18n="key.move"></dd>
+          <dt><kbd>1</kbd>–<kbd>9</kbd></dt><dd data-i18n="key.pick"></dd>
+          <dt><kbd>Enter</kbd></dt><dd data-i18n="key.enter"></dd>
+          <dt><kbd>Esc</kbd></dt><dd data-i18n="key.esc"></dd>
+          <dt><kbd>Ctrl+Alt+V</kbd></dt><dd data-i18n="key.replace"></dd>
+          <dt><kbd>Ctrl+Alt+C</kbd></dt><dd data-i18n="key.copy"></dd>
+          <dt><kbd>Ctrl+Alt+D</kbd></dt><dd data-i18n="key.dismiss"></dd>
+          <dt><kbd>Ctrl+Alt+S</kbd></dt><dd data-i18n="key.settings"></dd>
+          <dt><kbd>Ctrl+Enter</kbd></dt><dd data-i18n="key.send"></dd>
+        </dl>
+      </div>
     </div>
     <div class="row">
       <div><div class="label" data-i18n="set.lang"></div><div class="help" data-i18n="set.lang.help"></div></div>
@@ -198,6 +218,16 @@
           <option value="top_right" data-i18n="dock.top_right"></option>
           <option value="bottom_left" data-i18n="dock.bottom_left"></option>
           <option value="bottom_right" data-i18n="dock.bottom_right"></option>
+        </select>
+      </div>
+    </div>
+    <div class="row">
+      <div><div class="label" data-i18n="set.menu"></div><div class="help" data-i18n="set.menu.help"></div></div>
+      <div class="ctl">
+        <select id="menu_style">
+          <option value="ring" data-i18n="menu.ring"></option>
+          <option value="arc" data-i18n="menu.arc"></option>
+          <option value="dial" data-i18n="menu.dial"></option>
         </select>
       </div>
     </div>

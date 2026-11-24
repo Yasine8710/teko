@@ -1,6 +1,8 @@
-// The bubble beside Pebble: action keys, Ask, streamed answer, Replace (Tab) / Copy, Esc closes.
+// The bubble beside Pebble: the choice menu first, then the streamed answer. Keys are Orbit's:
+// menu: arrows, Enter, 1-9, Esc; answer: Ctrl+Alt+C copy, V replace, D dismiss, S settings.
 import { init, t, apply } from "../i18n.js";
 import { createLangPicker } from "./langpicker.js";
+import { createMenu } from "./menu.js";
 
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
@@ -24,6 +26,38 @@ let voiceId = null; // the transcription this bubble waits for
 let autoClose = 0; // seconds of quiet after an answer before the bubble closes itself; 0 never
 let closeTimer = null;
 let typed = false; // once the user types, the action keys are letters again
+let menuPhase = false; // the choice menu is up and the card is not
+
+const menu = createMenu({
+  root: $("menu"),
+  invoke,
+  reduced: () => matchMedia("(prefers-reduced-motion: reduce)").matches,
+  onPick: (id) => leaveMenu(id),
+  onClose: () => close(),
+});
+
+function startMenu(s) {
+  menuPhase = true;
+  document.body.classList.add("menu-phase");
+  document.activeElement?.blur?.();
+  $("menu").focus();
+  menu.open({
+    style: s.menu_style,
+    actions: s.actions,
+    labelOf: (a) => a.label ?? t(`action.${a.id}`),
+    askLabel: t("action.ask"),
+  });
+}
+
+/** The menu is done: the card takes the window and grows out where Pebble is, then the pick runs. */
+function leaveMenu(id) {
+  menuPhase = false;
+  document.body.classList.remove("menu-phase");
+  bubble.classList.remove("shown");
+  fit().finally(() => requestAnimationFrame(() => bubble.classList.add("shown")));
+  ask.focus();
+  if (id !== "ask") run(id);
+}
 
 function setState(state, mood) {
   bubble.dataset.state = state;
@@ -188,6 +222,9 @@ function open(s) {
   renderTools(s.mode === "ask" && !s.voice && !s.shot);
   showNotice(s.notice);
   bubble.classList.remove("shown");
+  menuPhase = false;
+  document.body.classList.remove("menu-phase");
+  if (text && !s.voice) return startMenu(s);
   requestAnimationFrame(() => bubble.classList.add("shown"));
   ask.focus();
 }
@@ -301,6 +338,15 @@ function copy() {
     .catch((e) => noticeText(String(e)));
 }
 
+function copyChord() {
+  if (bubble.dataset.state === "done") copy();
+}
+
+/** Orbit: Ctrl+Alt+S opens Settings when the notice offers the fix. */
+function settingsChord() {
+  if ($("notice").querySelector("button")) invoke("open_settings");
+}
+
 function close() {
   runId++;
   current = null;
@@ -308,6 +354,14 @@ function close() {
 }
 
 document.addEventListener("keydown", (e) => {
+  if (menuPhase) {
+    if (menu.key(e)) e.preventDefault();
+    else if (e.key === "Escape" || (e.ctrlKey && e.altKey && e.code === "KeyD")) {
+      e.preventDefault();
+      close();
+    }
+    return;
+  }
   if (e.target.closest?.(".langpick")) return; // the language box handles its own keys
   if (e.key === "Escape") {
     e.preventDefault();
@@ -327,9 +381,13 @@ document.addEventListener("keydown", (e) => {
       .catch((err) => noticeText(String(err)));
     return;
   }
-  if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "c" && bubble.dataset.state === "done") {
-    e.preventDefault();
-    return copy();
+  if (e.ctrlKey && e.altKey && !e.metaKey && !e.shiftKey) {
+    // Orbit's answer-box chords, by physical key so AltGr layouts work.
+    const chord = { KeyC: copyChord, KeyV: replace, KeyD: close, KeyS: settingsChord }[e.code];
+    if (chord) {
+      e.preventDefault();
+      return chord();
+    }
   }
   if (e.key === "Tab") return e.preventDefault(), replace();
   if (e.target === ask && e.key === "Enter") {
@@ -362,19 +420,22 @@ $("expand").addEventListener("click", toggleExpand);
 $("ask-picture").addEventListener("click", () => run("ask_picture", ask.value.trim()));
 $("to-chat").addEventListener("click", () => invoke("continue_in_chat").catch((e) => noticeText(String(e))));
 
-// The window is sized to the bubble (plus the shadow padding around it).
-new ResizeObserver(() => {
+// The window is sized to the bubble (plus the shadow padding around it). While the menu is up the
+// window belongs to the menu, so the card's size is ignored.
+function fit() {
+  if (menuPhase) return Promise.resolve();
   const r = bubble.getBoundingClientRect();
   const cs = getComputedStyle(document.body);
   const w = r.width + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
   const h = r.height + parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
-  invoke("bubble_resize", { w, h })
+  return invoke("bubble_resize", { w, h })
     .then((p) => {
       bubble.classList.toggle("flip-x", !!p?.flip_x);
       bubble.classList.toggle("flip-y", !!p?.flip_y);
     })
     .catch(() => {});
-}).observe(bubble);
+}
+new ResizeObserver(fit).observe(bubble);
 
 listen("ai://delta", ({ payload }) => {
   if (!current || payload.id !== current.id) return;

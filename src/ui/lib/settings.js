@@ -33,6 +33,7 @@ function fill() {
   $("show").checked = cur.show_pebble;
   $("crash").checked = cur.crash_reports;
   $("dock").value = cur.dock;
+  $("menu_style").value = cur.menu_style ?? "ring";
 }
 
 /** Saves `patch` on top of the settings in force. On refusal the form snaps back. */
@@ -329,6 +330,7 @@ async function main() {
   $("show").addEventListener("change", (e) => save({ show_pebble: e.target.checked }));
   $("crash").addEventListener("change", (e) => save({ crash_reports: e.target.checked }));
   $("dock").addEventListener("change", (e) => save({ dock: e.target.value }));
+  $("menu_style").addEventListener("change", (e) => save({ menu_style: e.target.value }));
   $("model").addEventListener("change", (e) => save({ model: e.target.value }));
   $("model-text").addEventListener("change", (e) => save({ model: e.target.value.trim() }));
   $("key-test").addEventListener("click", testKey);

@@ -116,6 +116,8 @@ fn main() {
             onboarding::open_target,
             bubble::bubble_state,
             bubble::bubble_resize,
+            bubble::bubble_menu_room,
+            bubble::bubble_menu_place,
             bubble::bubble_close,
             bubble::copy_text,
             bubble::open_settings,

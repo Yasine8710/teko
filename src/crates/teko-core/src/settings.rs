@@ -11,6 +11,16 @@ pub enum Corner {
     BottomRight,
 }
 
+/// How the choice menu is laid out around Pebble.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MenuStyle {
+    #[default]
+    Ring,
+    Arc,
+    Dial,
+}
+
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -19,7 +29,7 @@ use std::path::{Path, PathBuf};
 pub struct Settings {
     pub dock: Corner,
     pub show_pebble: bool,
-    /// Global shortcut, e.g. "Ctrl+Shift+Space".
+    /// Global shortcut, e.g. "Ctrl+Alt+Space".
     pub shortcut: String,
     pub chat_shortcut: String,
     pub speak_shortcut: String,
@@ -47,7 +57,19 @@ pub struct Settings {
     pub crash_reports: bool,
     /// Set by the last onboarding step. An older settings file lacks it, so it shows once.
     pub onboarded: bool,
+    /// Ring, arc or dial (Settings > Pebble).
+    pub menu_style: MenuStyle,
+    /// 0 for a file written before Orbit's shortcuts were adopted; `load` migrates it once.
+    #[serde(default = "no_keys_version")]
+    pub keys_version: u32,
 }
+
+fn no_keys_version() -> u32 {
+    0
+}
+
+/// Bumped when the shortcut defaults change.
+pub const KEYS_VERSION: u32 = 1;
 
 impl Default for Settings {
     fn default() -> Self {
@@ -71,6 +93,8 @@ impl Default for Settings {
             read_answers: false,
             crash_reports: false,
             onboarded: false,
+            menu_style: MenuStyle::Ring,
+            keys_version: KEYS_VERSION,
         }
     }
 }
@@ -114,10 +138,17 @@ pub fn load(path: &Path) -> Settings {
         .ok()
         // Notepad may save with a UTF-8 BOM; serde_json rejects it.
         .and_then(|t| serde_json::from_str(t.trim_start_matches('\u{feff}')).ok());
-    parsed.unwrap_or_else(|| {
+    let mut settings: Settings = parsed.unwrap_or_else(|| {
         let _ = std::fs::write(path.with_extension("json.bak"), &bytes);
         Settings::default()
-    })
+    });
+    if settings.keys_version < KEYS_VERSION {
+        if settings.shortcut == crate::shortcut::LEGACY_DEFAULT {
+            settings.shortcut = crate::shortcut::DEFAULT.into();
+        }
+        settings.keys_version = KEYS_VERSION;
+    }
+    settings
 }
 
 /// Atomic: writes a temp file, then renames it, so a crash never leaves a half-written file.
@@ -220,8 +251,9 @@ mod tests {
         assert!(s.show_pebble);
         assert_eq!(
             s.shortcuts(),
-            ["Ctrl+Shift+Space", "Alt+Q", "Ctrl+Alt+R", "Ctrl+Alt+T"]
+            ["Ctrl+Alt+Space", "Alt+Q", "Ctrl+Alt+R", "Ctrl+Alt+T"]
         );
+        assert_eq!(s.menu_style, MenuStyle::Ring);
         assert_eq!((s.provider.as_str(), s.model.as_str()), ("gemini", ""));
         assert_eq!(s.ui_lang, "en");
         assert_eq!(s.tts_voice, "");
@@ -287,6 +319,57 @@ mod tests {
         let s = load(&p);
         assert!(!s.onboarded);
         assert_eq!(s.provider, "openai");
+    }
+
+    #[test]
+    fn an_old_default_shortcut_moves_to_orbits_once() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("settings.json");
+        fs::write(&p, r#"{"shortcut":"Ctrl+Shift+Space"}"#).unwrap();
+        let s = load(&p);
+        assert_eq!(s.shortcut, "Ctrl+Alt+Space");
+        assert_eq!(s.keys_version, KEYS_VERSION);
+        // chosen again after the move: kept, because the file now carries the version
+        save(
+            &p,
+            &Settings {
+                shortcut: "Ctrl+Shift+Space".into(),
+                ..s
+            },
+        )
+        .unwrap();
+        assert_eq!(load(&p).shortcut, "Ctrl+Shift+Space");
+    }
+
+    #[test]
+    fn a_chosen_shortcut_survives_the_migration() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("settings.json");
+        fs::write(&p, r#"{"shortcut":"Alt+Q","chat_shortcut":"F8"}"#).unwrap();
+        let s = load(&p);
+        assert_eq!(
+            (s.shortcut.as_str(), s.chat_shortcut.as_str()),
+            ("Alt+Q", "F8")
+        );
+    }
+
+    #[test]
+    fn menu_style_round_trips_and_unknown_falls_back_to_defaults() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("settings.json");
+        save(
+            &p,
+            &Settings {
+                menu_style: MenuStyle::Dial,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(load(&p).menu_style, MenuStyle::Dial);
+        assert!(std::fs::read_to_string(&p).unwrap().contains("\"dial\""));
+        fs::write(&p, r#"{"menu_style":"hexagon"}"#).unwrap();
+        // an unknown style makes the file unreadable: kept as .bak, defaults used
+        assert_eq!(load(&p), Settings::default());
     }
 
     #[test]

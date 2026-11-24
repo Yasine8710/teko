@@ -13,7 +13,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from test_bubble import LANG_FAKE, OPEN, OUT, STUB, serve, take_violations, wait_for  # noqa: E402
 
 DEFAULTS = {
-    "dock": "bottom_right", "show_pebble": True, "shortcut": "Ctrl+Shift+Space",
+    "dock": "bottom_right", "show_pebble": True, "shortcut": "Ctrl+Alt+Space",
     "tts_voice": "", "tts_speed": 1.0, "read_answers": False,
     "chat_shortcut": "Alt+Q", "speak_shortcut": "Ctrl+Alt+R", "translate_shortcut": "Ctrl+Alt+T",
     "provider": "gemini", "model": "", "ui_lang": "en", "mic": "", "crash_reports": False, "rewrite_tone": "default", "translate_target": "", "auto_close_secs": 0,
@@ -87,7 +87,7 @@ def no_raw_keys(s):
 def test_five_tabs_and_general(browser, base):
     s = Settings(browser, base)
     assert s.page.locator("[data-tab]").all_inner_texts() == ["General", "AI", "Voice", "Pebble", "Privacy"]
-    assert s.text("#shortcut") == "Ctrl+Shift+Space"
+    assert s.text("#shortcut") == "Ctrl+Alt+Space"
     assert s.page.input_value("#lang") == "en"
     no_raw_keys(s)
     s.shot("20-settings-general.png")
@@ -103,6 +103,21 @@ def test_every_option_has_help_text(browser, base):
         s.tab(name)
         for row in s.page.locator(f"#{name} .row").all():
             assert row.locator(".help").inner_text().strip(), f"no help in {name}"
+
+
+def test_menu_style_saves_and_the_orbit_keys_are_listed(browser, base):
+    s = Settings(browser, base)
+    s.tab("pebble")
+    assert s.page.input_value("#menu_style") == "ring"
+    for style in ["arc", "dial", "ring"]:
+        s.page.select_option("#menu_style", style)
+        assert s.calls("save_settings")[-1]["new"]["menu_style"] == style
+    s.tab("general")
+    keys = s.page.locator("#keylist dt").all_inner_texts()
+    flat = " ".join(keys)
+    for chord in ["Ctrl+Alt+V", "Ctrl+Alt+C", "Ctrl+Alt+D", "Ctrl+Alt+S", "Ctrl+Enter", "Esc", "Enter"]:
+        assert chord in flat, chord
+    assert not [d for d in s.page.locator("#keylist dd").all_inner_texts() if re.fullmatch(r"[a-z]+\.[a-z_]+", d.strip())], "no raw i18n keys"
 
 
 def test_dock_and_show_save_at_once(browser, base):
@@ -139,7 +154,7 @@ def test_shortcut_capture_saves_and_refusal_reverts(browser, base):
     r.page.keyboard.press("Control+Alt+K")
     r.page.wait_for_selector(".msg.oops")
     assert "used by another app" in r.text("#msg")
-    assert r.text("#shortcut") == "Ctrl+Shift+Space", "old shortcut stays on screen"
+    assert r.text("#shortcut") == "Ctrl+Alt+Space", "old shortcut stays on screen"
     r.shot("22-shortcut-taken.png")
 
 
@@ -150,7 +165,7 @@ def test_shortcut_needs_a_modifier_and_escape_cancels(browser, base):
     assert "Ctrl, Alt, Shift or Win" in s.text("#msg")
     assert s.calls("save_settings") == []
     s.page.keyboard.press("Escape")
-    assert s.text("#shortcut") == "Ctrl+Shift+Space"
+    assert s.text("#shortcut") == "Ctrl+Alt+Space"
 
 
 def test_start_with_windows_reads_and_writes_the_real_state(browser, base):

@@ -1,0 +1,44 @@
+/* The choice menu around Pebble (lib/menu.js): ring, arc or dial. Pearl tokens from theme.css. */
+.menu-root { position: fixed; inset: 0; display: none; outline: none; }
+body.menu-phase { padding: 0; }
+body.menu-phase .menu-root { display: block; }
+body.menu-phase .bubble { visibility: hidden; position: absolute; }
+
+.menu-stage { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+.mi { position: absolute; left: 0; top: 0; will-change: transform, opacity; transition: translate 0.4s var(--spring), scale 0.26s var(--ease); }
+.mi .g {
+  position: relative; display: flex; align-items: center; gap: 9px; height: 46px; min-width: 46px; padding: 0 14px 0 10px;
+  border-radius: 999px; background: var(--card); border: 1px solid var(--line); color: var(--text);
+  box-shadow: 0 10px 28px rgba(70, 84, 140, 0.2), 0 2px 6px rgba(70, 84, 140, 0.08);
+  font: 600 13px var(--font); white-space: nowrap; cursor: pointer;
+  transform: translate(-50%, -50%);
+  transition: transform 0.16s var(--spring), background 0.14s, color 0.14s, box-shadow 0.16s;
+}
+.mi .g svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.mi .k {
+  font: 600 10.5px var(--mono); min-width: 18px; height: 18px; display: inline-grid; place-items: center;
+  border-radius: 999px; background: rgba(27, 35, 54, 0.07); color: var(--muted); transition: background 0.14s, color 0.14s;
+}
+.mi .k:empty { display: none; }
+.mi .badge { display: none; position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; place-items: center; border-radius: 50%; font: 600 10px var(--mono); background: var(--surface); color: var(--muted); border: 1px solid var(--line); }
+.mi .badge:empty { display: none !important; }
+.mi.round .g { width: 46px; padding: 0; justify-content: center; }
+.mi.round .label, .mi.round .k { display: none; }
+.mi.round .badge { display: grid; }
+
+.mi.start .g { transform: translate(0, -50%); transform-origin: left center; }
+.mi.end .g { transform: translate(-100%, -50%); transform-origin: right center; }
+
+.mi.on .g { background: var(--accent); color: var(--on-accent); border-color: transparent; box-shadow: 0 14px 34px rgba(79, 109, 245, 0.5), 0 0 0 5px rgba(79, 109, 245, 0.16); transform: translate(-50%, -50%) scale(1.14); }
+.mi.start.on .g { transform: translate(0, -50%) scale(1.1); }
+.mi.end.on .g { transform: translate(-100%, -50%) scale(1.1); }
+.mi.on .k { background: rgba(255, 255, 255, 0.26); color: var(--on-accent); }
+.mi.on .badge { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+
+.menu-say {
+  position: absolute; left: 0; top: 0; padding: 6px 12px; border-radius: 999px; background: #1b2336; color: #fff;
+  font: 600 12.5px var(--font); white-space: nowrap; box-shadow: 0 8px 20px rgba(27, 35, 54, 0.28);
+  opacity: 0; pointer-events: none; transition: opacity 0.14s;
+}
+.menu-say.on { opacity: 1; }
+.menu-say kbd { color: #fff; background: rgba(255, 255, 255, 0.22); margin-inline-start: 8px; }

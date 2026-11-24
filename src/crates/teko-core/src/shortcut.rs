@@ -2,7 +2,16 @@
 
 /// Released in under this many ms is a tap; held this long or more is a hold (push-to-talk).
 pub const HOLD_MS: u64 = 250;
-pub const DEFAULT: &str = "Ctrl+Shift+Space";
+pub const DEFAULT: &str = "Ctrl+Alt+Space";
+/// The default before 0.4.0 (Orbit's is Ctrl+Alt+Space); a settings file that still holds it moves once.
+pub const LEGACY_DEFAULT: &str = "Ctrl+Shift+Space";
+/// Orbit's answer-box chords. They only act while the answer box is open, so no slot may take them.
+pub const ANSWER_CHORDS: [(&str, &str); 4] = [
+    ("Ctrl+Alt+C", "copy"),
+    ("Ctrl+Alt+V", "replace"),
+    ("Ctrl+Alt+D", "dismiss"),
+    ("Ctrl+Alt+S", "settings"),
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Slot {
@@ -102,6 +111,14 @@ pub fn accelerator(value: &str, slot: Slot) -> Result<String, String> {
     .contains(&canonical.as_str())
     {
         return Err("That shortcut is reserved by Windows. Choose another.".into());
+    }
+    if let Some((chord, what)) = ANSWER_CHORDS
+        .iter()
+        .find(|(chord, _)| chord.to_ascii_uppercase() == canonical)
+    {
+        return Err(format!(
+            "{chord} is {what} in the answer box. Choose another."
+        ));
     }
     Ok(canonical)
 }
@@ -281,11 +298,30 @@ mod accelerator_tests {
         assert!(accelerator("Ctrl+Shift+C", Slot::Main).is_ok());
     }
     #[test]
+    fn answer_box_chords_are_not_bindable_in_any_spelling() {
+        for (chord, _) in ANSWER_CHORDS {
+            for slot in SLOTS {
+                assert!(accelerator(chord, slot).is_err(), "{chord}");
+            }
+        }
+        assert!(accelerator("control+alt+v", Slot::Main).is_err());
+        assert!(accelerator("Alt+Ctrl+d", Slot::Speak).is_err());
+        // Orbit's other defaults stay allowed
+        for value in ["Ctrl+Alt+Space", "Ctrl+Alt+R", "Ctrl+Alt+T"] {
+            assert!(accelerator(value, Slot::Main).is_ok(), "{value}");
+        }
+    }
+    #[test]
+    fn the_default_matches_orbit() {
+        assert_eq!(DEFAULT, "Ctrl+Alt+Space");
+        assert!(accelerator(DEFAULT, Slot::Main).is_ok());
+    }
+    #[test]
     fn duplicate_shortcuts_use_canonical_spelling() {
         assert!(validate_all([DEFAULT, "Alt+Q", "Ctrl+Alt+R", "Ctrl+Alt+T"]).is_ok());
         for i in 1..4 {
             let mut values = [DEFAULT, "Alt+Q", "Ctrl+Alt+R", "Ctrl+Alt+T"];
-            values[i] = "shift+control+space";
+            values[i] = "alt+control+space";
             assert!(validate_all(values).is_err());
         }
         assert_eq!(

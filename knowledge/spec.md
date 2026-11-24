@@ -69,7 +69,7 @@ Core loop: shortcut → `teko-win` captures the selection → Pebble flies to th
 ## 5. UX
 
 ### Input
-- One global shortcut, rebindable, default `Ctrl+Shift+Space`.
+- One global shortcut, rebindable, default `Ctrl+Alt+Space` (Orbit's).
   - **Tap with a selection:** the bubble offers **F**ix, **R**ewrite, **T**ranslate, **E**xplain, or typing to Ask.
   - **Tap without a selection:** an Ask box with **S** Screen, **D** Find, **C** Do it for me (agent).
   - **Hold for 250 ms or more:** push-to-talk. Releasing the key sends.

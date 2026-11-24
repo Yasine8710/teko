@@ -56,6 +56,20 @@ LANG_FAKE = """
 })();
 """
 
+# What the app's window code does for the menu: report the room around Pebble, then place a window
+# of the asked size with Pebble's centre at (need left, need up).
+MENU_FAKE = """
+(() => {
+  const inner = window.__TAURI__.core.invoke;
+  window.__room = { left: 700, right: 700, up: 500, down: 500, half: 32 };
+  window.__TAURI__.core.invoke = (cmd, args) => {
+    if (cmd === 'bubble_menu_room') { __calls.push([cmd, null]); return Promise.resolve(window.__room); }
+    if (cmd === 'bubble_menu_place') { __calls.push([cmd, args]); return Promise.resolve({ x: args.need[0], y: args.need[2] }); }
+    return inner(cmd, args);
+  };
+})();
+"""
+
 # Stands in for whatever app is under the bubble, so screenshots show the real contrast.
 BACKDROP = "html{height:100%;background:radial-gradient(120% 90% at 20% 10%,#2c3644,#161b22 70%)!important}"
 
@@ -139,18 +153,34 @@ OPEN = []  # every Bubble of the current test, checked for page errors
 
 
 class Bubble:
-    def __init__(self, browser, base, state, **responses):
+    def __init__(self, browser, base, state, menu=False, size=(420, 460), reduced=False, **responses):
         OPEN.append(self)
-        self.page = browser.new_page(viewport={"width": 420, "height": 460}, device_scale_factor=2)
+        self.page = browser.new_page(viewport={"width": size[0], "height": size[1]}, device_scale_factor=2,
+                                     reduced_motion="reduce" if reduced else "no-preference")
         self.errors = []
         self.page.on("pageerror", lambda e: self.errors.append(str(e)))
         res = {"bubble_state": state, "bubble_resize": {"flip_x": False, "flip_y": False}}
         res.update(responses)
         self.page.add_init_script(STUB % json.dumps(res))
         self.page.add_init_script(LANG_FAKE)
+        self.page.add_init_script(MENU_FAKE)
         self.page.goto(f"{base}/bubble.html")
         # A constructable stylesheet: the page's policy (with Tauri's nonce) blocks an injected <style>.
         self.page.evaluate("css => { const s = new CSSStyleSheet(); s.replaceSync(css); document.adoptedStyleSheets = [...document.adoptedStyleSheets, s]; }", BACKDROP)
+        if state.get("mode") == "text" and not state.get("voice"):
+            # A selection opens the choice menu first. Tests about the card go through the Ask
+            # choice, which leads to the card with nothing run yet.
+            if not menu:
+                self.to_card()
+        if not menu:
+            self.page.wait_for_selector(".bubble.shown")
+
+    def to_card(self):
+        """From the open menu to the card with nothing run: the last choice is Ask."""
+        self.page.wait_for_selector(".mi.on")
+        self.page.wait_for_timeout(700)  # the menu must be live before it takes keys
+        self.page.keyboard.press("ArrowLeft")
+        self.page.keyboard.press("Enter")
         self.page.wait_for_selector(".bubble.shown")
 
     def calls(self, cmd):
@@ -397,12 +427,12 @@ def test_long_answers_collapse_and_expand(browser, base):
 
 def test_copy_has_a_shortcut_once_there_is_an_answer(browser, base):
     b = Bubble(browser, base, text_state())
-    b.page.keyboard.press("Control+Shift+C")
+    b.page.keyboard.press("Control+Alt+C")
     assert b.calls("copy_text") == [], "nothing to copy yet"
     _answered(b, text="Copy me.")
-    b.page.keyboard.press("Control+Shift+C")
+    b.page.keyboard.press("Control+Alt+C")
     assert b.calls("copy_text")[-1] == {"text": "Copy me."}
-    assert b.page.get_attribute("#copy", "title") == "Copy (Ctrl+Shift+C)"
+    assert b.page.get_attribute("#copy", "title") == "Copy (Ctrl+Alt+C)"
 
 
 def test_auto_close_waits_for_quiet(browser, base):
@@ -599,6 +629,7 @@ def test_ai_error_and_stale_events(browser, base):
     b.emit("ai://delta", {"id": old, "text": "late"})
     assert b.text("#answer") == "", "events after close are ignored"
     b.emit("bubble://open", text_state())
+    b.to_card()
     b.page.keyboard.press("r")
     rid = b.last_run_id()
     assert rid != old

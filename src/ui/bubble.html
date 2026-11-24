@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <title>Teko</title>
 <link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="menu.css">
 <style>
   html, body { background: transparent; overflow: hidden; }
   /* Room for the shadow inside the transparent window. */
@@ -121,13 +122,14 @@
   /* The keys that work right now, so nothing has to be learned by trying. */
   .foot { display: flex; gap: 14px; flex-wrap: wrap; font-size: 11.5px; color: var(--muted); padding-top: 2px; }
   .foot span { display: inline-flex; align-items: center; gap: 6px; }
-  .foot .rep, .foot .follow { display: none; }
+  .foot .rep, .foot .follow, .foot .cp { display: none; }
   .bubble.can-replace .foot .rep { display: inline-flex; }
-  .bubble[data-state="done"] .foot .follow { display: inline-flex; }
+  .bubble[data-state="done"] .foot .follow, .bubble[data-state="done"] .foot .cp { display: inline-flex; }
   .bubble[data-state="done"] .foot .first { display: none; }
 </style>
 </head>
 <body>
+<div class="menu-root" id="menu" tabindex="-1" role="menu"></div>
 <div class="bubble" id="bubble" data-state="idle" data-mode="text" data-mood="idle" role="dialog" data-i18n-title="bubble.label">
   <header>
     <span class="dot" aria-hidden="true"></span>
@@ -160,9 +162,10 @@
     <button class="btn" id="to-chat" hidden data-i18n="button.to_chat"></button>
   </div>
   <div class="foot" aria-hidden="true">
-    <span class="first"><kbd>↵</kbd><span data-i18n="foot.ask"></span></span>
-    <span class="follow"><kbd>↵</kbd><span data-i18n="foot.follow"></span></span>
-    <span class="rep"><kbd>Tab</kbd><span data-i18n="foot.replace"></span></span>
+    <span class="first"><kbd>Ctrl+↵</kbd><span data-i18n="foot.ask"></span></span>
+    <span class="follow"><kbd>Ctrl+↵</kbd><span data-i18n="foot.follow"></span></span>
+    <span class="rep"><kbd>Ctrl+Alt+V</kbd><span data-i18n="foot.replace"></span></span>
+    <span class="cp"><kbd>Ctrl+Alt+C</kbd><span data-i18n="foot.copy"></span></span>
     <span><kbd>Esc</kbd><span data-i18n="foot.close"></span></span>
   </div>
 </div>

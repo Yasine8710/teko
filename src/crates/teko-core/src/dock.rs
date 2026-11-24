@@ -71,6 +71,34 @@ pub fn bubble_origin(pebble: Rect, w: i32, h: i32, gap: i32, work: Rect) -> (i32
     )
 }
 
+/// How much room there is around `c` before the work area ends: left, right, up, down.
+pub fn menu_room(c: (i32, i32), work: Rect) -> [i32; 4] {
+    [
+        c.0 - work.left,
+        work.right - c.0,
+        c.1 - work.top,
+        work.bottom - c.1,
+    ]
+}
+
+/// The window for a menu around Pebble's centre `c`: `need` is the room wanted on each side
+/// (left, right, up, down). The window slides back inside `work` when that room is not there.
+/// Returns the window and where `c` sits inside it, so the page can centre the menu on Pebble.
+pub fn menu_window(c: (i32, i32), need: [i32; 4], work: Rect) -> (Rect, (i32, i32)) {
+    let (w, h) = (need[0] + need[1], need[2] + need[3]);
+    let x = (c.0 - need[0]).min(work.right - w).max(work.left);
+    let y = (c.1 - need[2]).min(work.bottom - h).max(work.top);
+    (
+        Rect {
+            left: x,
+            top: y,
+            right: x + w,
+            bottom: y + h,
+        },
+        (c.0 - x, c.1 - y),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -166,5 +194,33 @@ mod tests {
         // Wider than the screen on both sides of Pebble.
         let (x, _, _, _) = bubble_origin(peb(900, 500), 2000, 100, 0, WORK);
         assert_eq!(x, 0);
+    }
+
+    #[test]
+    fn menu_window_centres_on_pebble_when_there_is_room() {
+        let (win, anchor) = menu_window((900, 500), [160, 160, 160, 160], WORK);
+        assert_eq!(
+            (win.left, win.top, win.right, win.bottom),
+            (740, 340, 1060, 660)
+        );
+        assert_eq!(anchor, (160, 160));
+    }
+
+    #[test]
+    fn menu_window_slides_in_at_an_edge_and_reports_where_pebble_is() {
+        let (win, anchor) = menu_window((20, 30), [160, 160, 160, 160], WORK);
+        assert_eq!((win.left, win.top), (0, 0));
+        assert_eq!(anchor, (20, 30));
+        let (win, anchor) = menu_window((1910, 1070), [160, 160, 160, 160], WORK);
+        assert_eq!((win.right, win.bottom), (WORK.right, WORK.bottom));
+        assert_eq!(anchor, (1910 - win.left, 1070 - win.top));
+    }
+
+    #[test]
+    fn menu_room_is_the_distance_to_each_edge() {
+        assert_eq!(
+            menu_room((100, 50), WORK),
+            [100, WORK.right - 100, 50, WORK.bottom - 50]
+        );
     }
 }

@@ -40,6 +40,17 @@ pub struct Open {
     /// A small picture of the picked area, shown so the person sees what "Ask about the picture"
     /// would send. The full picture stays in the session until they ask.
     pub shot: Option<String>,
+    /// "ring", "arc" or "dial": how the choice menu is laid out (Settings > Pebble).
+    pub menu_style: &'static str,
+}
+
+fn menu_style_name(s: &Settings) -> &'static str {
+    use teko_core::settings::MenuStyle;
+    match s.menu_style {
+        MenuStyle::Ring => "ring",
+        MenuStyle::Arc => "arc",
+        MenuStyle::Dial => "dial",
+    }
 }
 
 impl Open {
@@ -55,6 +66,7 @@ impl Open {
             auto_close: s.auto_close_secs,
             source: "ask",
             shot: None,
+            menu_style: menu_style_name(s),
         }
     }
 
@@ -250,6 +262,74 @@ pub fn bubble_resize(app: AppHandle, w: f64, h: f64) -> Placement {
     Placement { flip_x, flip_y }
 }
 
+/// Room around Pebble before the screen ends, in CSS pixels: how big a menu can be on each side.
+#[derive(Serialize)]
+pub struct MenuRoom {
+    left: f64,
+    right: f64,
+    up: f64,
+    down: f64,
+    /// Half of Pebble's width: the menu keeps clear of it.
+    half: f64,
+}
+
+#[derive(Serialize)]
+pub struct MenuAnchor {
+    x: f64,
+    y: f64,
+}
+
+fn pebble_centre() -> Option<(i32, i32)> {
+    session().as_ref().map(|s| {
+        (
+            (s.pebble.left + s.pebble.right) / 2,
+            (s.pebble.top + s.pebble.bottom) / 2,
+        )
+    })
+}
+
+#[tauri::command]
+pub fn bubble_menu_room(app: AppHandle) -> Option<MenuRoom> {
+    let win = app.get_webview_window(LABEL)?;
+    let scale = win.scale_factor().unwrap_or(1.0);
+    let c = pebble_centre()?;
+    let [left, right, up, down] = teko_core::dock::menu_room(c, work_area_at(c.0, c.1));
+    let css = |v: i32| f64::from(v) / scale;
+    Some(MenuRoom {
+        left: css(left),
+        right: css(right),
+        up: css(up),
+        down: css(down),
+        half: session()
+            .as_ref()
+            .map_or(32.0, |s| css((s.pebble.right - s.pebble.left) / 2)),
+    })
+}
+
+/// Sizes the window to the menu (`need` is the CSS pixels wanted left, right, up and down of
+/// Pebble) and says where Pebble's centre sits inside it.
+#[tauri::command]
+pub fn bubble_menu_place(app: AppHandle, need: [f64; 4]) -> Option<MenuAnchor> {
+    let win = app.get_webview_window(LABEL)?;
+    let scale = win.scale_factor().unwrap_or(1.0);
+    let c = pebble_centre()?;
+    let px = |v: f64| (v.clamp(0.0, 2000.0) * scale).round() as i32;
+    let (rect, anchor) = teko_core::dock::menu_window(
+        c,
+        [px(need[0]), px(need[1]), px(need[2]), px(need[3])],
+        work_area_at(c.0, c.1),
+    );
+    let _ = win.set_size(PhysicalSize::new(
+        (rect.right - rect.left) as u32,
+        (rect.bottom - rect.top) as u32,
+    ));
+    let _ = win.set_position(PhysicalPosition::new(rect.left, rect.top));
+    Some(MenuAnchor {
+        x: f64::from(anchor.0) / scale,
+        y: f64::from(anchor.1) / scale,
+    })
+}
+
 #[tauri::command]
 pub fn bubble_close(app: AppHandle) {
     close(&app);
@@ -353,6 +433,7 @@ pub fn open_from_capture(app: &AppHandle, res: Result<Captured, CaptureError>) {
         auto_close: s.auto_close_secs,
         source: "selection",
         shot: None,
+        menu_style: menu_style_name(&s),
     };
     show(app, open, hwnd, anchor);
 }

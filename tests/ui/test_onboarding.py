@@ -13,7 +13,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from test_bubble import FIXED, OPEN, OUT, SELECTION, STUB, diff_segs, serve, take_violations, wait_for  # noqa: E402
 
 DEFAULTS = {
-    "dock": "bottom_right", "show_pebble": True, "shortcut": "Ctrl+Shift+Space",
+    "dock": "bottom_right", "show_pebble": True, "shortcut": "Ctrl+Alt+Space",
     "provider": "gemini", "model": "", "ui_lang": "en", "onboarded": False,
 }
 
@@ -214,7 +214,7 @@ def test_finish_calls_the_command_with_the_shortcut_shown(browser, base):
         rid = o.calls("practice_run")[-1]["id"]
         o.emit("practice://done", {"id": rid, "text": "ok", "diff": None})
         o.page.click("#task-next")
-    assert "Ctrl+Shift+Space" in o.text("#done-body")
+    assert "Ctrl+Alt+Space" in o.text("#done-body")
     no_raw_keys(o)
     o.shot("36-onboarding-done.png")
     o.page.click("#finish")

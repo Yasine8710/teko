@@ -26,6 +26,8 @@ pub struct Settings {
     pub model: String,
     /// UI language code: en, fr, ar, es or de.
     pub ui_lang: String,
+    /// Set by the last onboarding step. An older settings file lacks it, so it shows once.
+    pub onboarded: bool,
 }
 
 impl Default for Settings {
@@ -37,6 +39,7 @@ impl Default for Settings {
             provider: "gemini".into(),
             model: String::new(),
             ui_lang: "en".into(),
+            onboarded: false,
         }
     }
 }
@@ -214,6 +217,16 @@ mod tests {
         };
         save(&p, &s).unwrap();
         assert_eq!(load(&p), s);
+    }
+
+    #[test]
+    fn file_without_onboarded_means_not_onboarded() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("settings.json");
+        std::fs::write(&p, r#"{"provider":"openai","ui_lang":"fr"}"#).unwrap();
+        let s = load(&p);
+        assert!(!s.onboarded);
+        assert_eq!(s.provider, "openai");
     }
 
     #[test]

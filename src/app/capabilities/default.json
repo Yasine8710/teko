@@ -1,1 +1,1 @@
-{ "identifier": "default", "windows": ["bubble", "settings"], "permissions": ["core:default"] }
+{ "identifier": "default", "windows": ["bubble", "settings", "onboarding"], "permissions": ["core:default"] }

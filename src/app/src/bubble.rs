@@ -247,25 +247,25 @@ fn set_mood(app: &AppHandle, m: Mood) {
 }
 
 #[derive(Clone, Serialize)]
-struct Delta<'a> {
-    id: u64,
-    text: &'a str,
+pub(crate) struct Delta<'a> {
+    pub id: u64,
+    pub text: &'a str,
 }
 
 #[derive(Clone, Serialize)]
-struct Done {
-    id: u64,
-    text: String,
-    diff: Option<Vec<Seg>>,
+pub(crate) struct Done {
+    pub id: u64,
+    pub text: String,
+    pub diff: Option<Vec<Seg>>,
 }
 
 #[derive(Clone, Serialize)]
-struct Failed {
-    id: u64,
-    message: String,
+pub(crate) struct Failed {
+    pub id: u64,
+    pub message: String,
 }
 
-fn ai_request(system: String, user: String) -> ChatRequest {
+pub(crate) fn ai_request(system: String, user: String) -> ChatRequest {
     ChatRequest {
         system: Some(system),
         messages: vec![Message {
@@ -273,6 +273,23 @@ fn ai_request(system: String, user: String) -> ChatRequest {
             content: vec![Part::Text(user)],
         }],
     }
+}
+
+/// The provider, saved key and chosen model from the settings. Err is a UI code: no_key or generic.
+pub(crate) fn ai_config(s: &teko_core::settings::Settings) -> Result<ProviderConfig, &'static str> {
+    let Some(prov) = provider(&s.provider) else {
+        log(&format!("unknown provider in settings: {}", s.provider));
+        return Err("generic");
+    };
+    let key = key_for(&s.provider).map_err(|_| "generic")?;
+    if key.is_none() && prov != Provider::Ollama {
+        return Err("no_key");
+    }
+    let mut cfg = ProviderConfig::new(prov, key);
+    if !s.model.trim().is_empty() {
+        cfg.model = s.model.trim().to_string();
+    }
+    Ok(cfg)
 }
 
 /// Streams `action` on the selection as `ai://delta|done|error` events tagged with `id`.
@@ -285,18 +302,7 @@ pub fn run_action(app: AppHandle, id: u64, action: Action) -> Result<(), String>
         None => return Err("generic".into()),
     };
     let prompt = build_prompt(&action, &selection, &lang).ok_or("empty")?;
-    let Some(prov) = provider(&s.provider) else {
-        log(&format!("unknown provider in settings: {}", s.provider));
-        return Err("generic".into());
-    };
-    let key = key_for(&s.provider).map_err(|_| "generic")?;
-    if key.is_none() && prov != Provider::Ollama {
-        return Err("no_key".into());
-    }
-    let mut cfg = ProviderConfig::new(prov, key);
-    if !s.model.trim().is_empty() {
-        cfg.model = s.model.trim().to_string();
-    }
+    let cfg = ai_config(&s)?;
     let req = ai_request(prompt.system, prompt.user);
     let token = CancellationToken::new();
     {

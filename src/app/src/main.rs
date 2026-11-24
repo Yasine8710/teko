@@ -2,6 +2,7 @@
 
 mod bubble;
 mod commands;
+mod onboarding;
 mod pebble;
 mod settings_win;
 mod shortcut;
@@ -59,6 +60,9 @@ fn main() {
             commands::get_settings,
             commands::save_settings,
             commands::check_pc,
+            onboarding::practice_run,
+            onboarding::finish_onboarding,
+            onboarding::open_target,
             bubble::bubble_state,
             bubble::bubble_resize,
             bubble::bubble_close,
@@ -114,6 +118,7 @@ fn main() {
             let menu = Menu::with_items(app, &[&show, &dock, &prefs, &sep, &quit])?;
 
             let accel = s.shortcut.clone();
+            let first_run = !s.onboarded;
             app.manage(State(Mutex::new(s)));
 
             TrayIconBuilder::with_id("teko")
@@ -157,6 +162,9 @@ fn main() {
                 })
                 .build(app)?;
             shortcut::init(app.handle(), &accel); // after the tray: a conflict sets its tooltip
+            if first_run {
+                onboarding::open(app.handle());
+            }
             Ok(())
         })
         .run(tauri::generate_context!())

@@ -803,3 +803,229 @@ fn only_gemini_chat_models_are_listed() {
         ["gemini-3.8-pro", "gemini-flash-lite-latest"]
     );
 }
+
+// ---- speech ----
+
+const FAKE_WAV: &str = "RIFF....WAVEfmt data-bytes-here-12345-and-then-some-more-bytes-to-pass-44";
+
+fn gemini_cfg(base: &str) -> ProviderConfig {
+    ProviderConfig {
+        base_url: Some(base.to_string()),
+        ..ProviderConfig::new(Provider::Gemini, Some("k-test".into()))
+    }
+}
+
+fn openai_cfg(base: &str) -> ProviderConfig {
+    ProviderConfig {
+        base_url: Some(base.to_string()),
+        ..ProviderConfig::new(Provider::OpenAI, Some("sk-test".into()))
+    }
+}
+
+fn b64(bytes: &[u8]) -> String {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD.encode(bytes)
+}
+
+/// A JSON reply that lives for the whole test run (the mock server takes `&'static str`).
+fn leak(v: serde_json::Value) -> &'static str {
+    Box::leak(v.to_string().into_boxed_str())
+}
+
+async fn speak(cfg: &ProviderConfig, voice: &str) -> Result<Vec<u8>, AiError> {
+    let never = CancellationToken::new();
+    speech::synthesize_with(
+        &reqwest::Client::new(),
+        cfg,
+        "Hello there.",
+        voice,
+        &never,
+        Duration::from_secs(5),
+    )
+    .await
+}
+
+#[test]
+fn only_gemini_and_openai_have_voices() {
+    assert!(speech::has_voice(Provider::Gemini) && speech::has_voice(Provider::OpenAI));
+    assert!(!speech::has_voice(Provider::Anthropic) && !speech::has_voice(Provider::Ollama));
+    assert_eq!(
+        (speech::GEMINI_VOICES.len(), speech::OPENAI_VOICES.len()),
+        (30, 13)
+    );
+}
+
+#[test]
+fn an_unknown_voice_falls_back_to_the_providers_default() {
+    use speech::resolve_voice;
+    assert_eq!(resolve_voice(Provider::Gemini, "puck"), "Puck");
+    assert_eq!(
+        resolve_voice(Provider::Gemini, "Microsoft Zira Desktop"),
+        "Kore"
+    );
+    assert_eq!(
+        resolve_voice(Provider::Gemini, "marin"),
+        "Kore",
+        "another provider's voice"
+    );
+    assert_eq!(resolve_voice(Provider::OpenAI, ""), "marin");
+    assert_eq!(resolve_voice(Provider::OpenAI, " Coral "), "coral");
+    assert_eq!(resolve_voice(Provider::Anthropic, "x"), "");
+}
+
+#[tokio::test]
+async fn openai_speech_sends_the_documented_request_and_returns_the_wav() {
+    let (base, req) = mock("200 OK", vec![FAKE_WAV], false).await;
+    let wav = speak(&openai_cfg(&base), "coral").await.unwrap();
+    assert!(wav.starts_with(b"RIFF"));
+    let req = req.await.unwrap();
+    assert!(req.starts_with("POST /v1/audio/speech "), "{req}");
+    assert!(req
+        .to_ascii_lowercase()
+        .contains("authorization: bearer sk-test"));
+    let body: serde_json::Value =
+        serde_json::from_str(req.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+    assert_eq!(body["model"], "gpt-4o-mini-tts");
+    assert_eq!(body["input"], "Hello there.");
+    assert_eq!(body["voice"], "coral");
+    assert_eq!(body["response_format"], "wav");
+}
+
+#[tokio::test]
+async fn openai_speech_errors_use_the_same_words_as_chat() {
+    for (status, want) in [
+        ("401 Unauthorized", AiError::BadKey),
+        ("429 Too Many Requests", AiError::Quota),
+        ("503 Service Unavailable", AiError::Busy),
+    ] {
+        let (base, _) = mock(status, vec!["{}"], false).await;
+        assert_eq!(
+            speak(&openai_cfg(&base), "").await.unwrap_err(),
+            want,
+            "{status}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn openai_speech_tries_the_older_model_when_the_first_is_not_found() {
+    let (base, task) = mock_seq(vec![
+        (
+            "404 Not Found",
+            vec![r#"{"error":{"message":"model not found"}}"#],
+        ),
+        ("200 OK", vec![FAKE_WAV]),
+    ])
+    .await;
+    assert!(speak(&openai_cfg(&base), "").await.is_ok());
+    let reqs = task.await.unwrap();
+    assert!(reqs[0].contains("gpt-4o-mini-tts") && reqs[1].contains("\"tts-1\""));
+}
+
+#[tokio::test]
+async fn gemini_interactions_request_and_base64_wav_reply() {
+    let reply = leak(
+        serde_json::json!({"steps": [{"type": "model_output", "content": [{"type": "audio", "data": b64(FAKE_WAV.as_bytes())}]}]}),
+    );
+    let (base, req) = mock("200 OK", vec![reply], false).await;
+    let wav = speak(&gemini_cfg(&base), "puck").await.unwrap();
+    assert_eq!(wav, FAKE_WAV.as_bytes());
+    let req = req.await.unwrap();
+    assert!(req.starts_with("POST /v1beta/interactions "), "{req}");
+    assert!(req.to_ascii_lowercase().contains("x-goog-api-key: k-test"));
+    let body: serde_json::Value =
+        serde_json::from_str(req.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+    assert_eq!(body["model"], "gemini-3.8-flash-tts");
+    assert_eq!(body["input"][0]["content"][0]["text"], "Hello there.");
+    assert_eq!(body["response_format"]["type"], "audio");
+    assert_eq!(
+        body["generation_config"]["speech_config"][0]["voice"],
+        "Puck"
+    );
+}
+
+#[tokio::test]
+async fn gemini_headerless_pcm_gets_a_wav_header_with_the_replys_rate() {
+    let pcm = vec![1u8, 0, 2, 0, 3, 0, 4, 0, 5, 0, 6, 0];
+    let reply = leak(
+        serde_json::json!({"candidates": [{"content": {"parts": [{"inlineData": {"mimeType": "audio/L16;codec=pcm;rate=16000", "data": b64(&pcm)}}]}}]}),
+    );
+    let (base, _) = mock("200 OK", vec![reply], false).await;
+    let wav = speak(&gemini_cfg(&base), "").await.unwrap();
+    assert_eq!(&wav[..4], b"RIFF");
+    assert_eq!(u32::from_le_bytes(wav[24..28].try_into().unwrap()), 16_000);
+    assert_eq!(&wav[44..], &pcm[..]);
+}
+
+#[tokio::test]
+async fn gemini_falls_through_models_and_the_last_one_uses_generate_content() {
+    let ok = leak(
+        serde_json::json!({"candidates": [{"content": {"parts": [{"inlineData": {"mimeType": "audio/wav", "data": b64(FAKE_WAV.as_bytes())}}]}}]}),
+    );
+    let (base, task) = mock_seq(vec![
+        ("404 Not Found", vec!["{}"]),
+        ("404 Not Found", vec!["{}"]),
+        ("200 OK", vec![ok]),
+    ])
+    .await;
+    assert_eq!(
+        speak(&gemini_cfg(&base), "").await.unwrap(),
+        FAKE_WAV.as_bytes()
+    );
+    let reqs = task.await.unwrap();
+    assert!(reqs[0].starts_with("POST /v1beta/interactions"));
+    assert!(reqs[2].starts_with("POST /v1beta/models/gemini-2.5-flash-preview-tts:generateContent"));
+    assert!(reqs[2].contains("\"voiceName\":\"Kore\""));
+}
+
+#[tokio::test]
+async fn a_reply_without_sound_is_an_error_not_silence() {
+    let (base, _) = mock("200 OK", vec![r#"{"steps": []}"#], false).await;
+    assert!(matches!(
+        speak(&gemini_cfg(&base), "").await,
+        Err(AiError::Other(_))
+    ));
+}
+
+#[tokio::test]
+async fn providers_without_a_voice_and_missing_keys_are_refused_before_any_request() {
+    let cfg = ProviderConfig::new(Provider::Anthropic, Some("k".into()));
+    let err = speak(&cfg, "").await.unwrap_err();
+    assert!(
+        matches!(&err, AiError::Other(m) if m.contains("Claude") && m.contains("Windows voice")),
+        "{err:?}"
+    );
+    let no_key = ProviderConfig::new(Provider::Gemini, None);
+    assert_eq!(speak(&no_key, "").await.unwrap_err(), AiError::BadKey);
+}
+
+#[tokio::test]
+async fn cancelling_stops_a_slow_clip() {
+    let (base, _) = mock("200 OK", vec![], true).await;
+    let cancel = CancellationToken::new();
+    let c2 = cancel.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        c2.cancel();
+    });
+    let r = speech::synthesize_with(
+        &reqwest::Client::new(),
+        &gemini_cfg(&base),
+        "Hi",
+        "",
+        &cancel,
+        Duration::from_secs(5),
+    )
+    .await;
+    assert_eq!(r.unwrap_err(), AiError::Cancelled);
+}
+
+#[test]
+fn pcm_wav_header_is_well_formed() {
+    let wav = speech::pcm_to_wav(&[0, 0, 1, 0], 24_000);
+    assert_eq!(wav.len(), 48);
+    assert_eq!(u32::from_le_bytes(wav[4..8].try_into().unwrap()), 40);
+    assert_eq!(&wav[8..16], b"WAVEfmt ");
+    assert_eq!(u32::from_le_bytes(wav[28..32].try_into().unwrap()), 48_000);
+    assert_eq!(u32::from_le_bytes(wav[40..44].try_into().unwrap()), 4);
+}

@@ -188,6 +188,19 @@
       <div class="ctl"><select id="mic"></select></div>
     </div>
     <div class="row">
+      <div><label class="label" for="voice_engine" data-i18n="set.engine"></label><div class="help" id="engine-help"></div></div>
+      <div class="ctl">
+        <select id="voice_engine">
+          <option value="provider"></option>
+          <option value="windows" data-i18n="set.engine.windows"></option>
+        </select>
+      </div>
+    </div>
+    <div class="row" id="provider-voice-row" hidden>
+      <div><label class="label" for="provider_voice" data-i18n="set.provider_voice"></label><div class="help" id="provider-voice-help"></div></div>
+      <div class="ctl"><select id="provider_voice"></select></div>
+    </div>
+    <div class="row" id="windows-voice-row">
       <div><label class="label" for="tts_voice" data-i18n="set.tts_voice"></label><div class="help" id="tts-voice-help" data-i18n="set.tts_voice.help"></div></div>
       <div class="ctl"><select id="tts_voice"></select></div>
     </div>
@@ -220,6 +233,14 @@
           <option value="bottom_right" data-i18n="dock.bottom_right"></option>
         </select>
       </div>
+    </div>
+    <div class="row">
+      <div><label class="label" for="sfx_enabled" data-i18n="set.sfx"></label><div class="help" data-i18n="set.sfx.help"></div></div>
+      <div class="ctl"><input type="checkbox" id="sfx_enabled"></div>
+    </div>
+    <div class="row">
+      <div><label class="label" for="sfx_volume" data-i18n="set.sfx_volume"></label><div class="help" data-i18n="set.sfx_volume.help"></div></div>
+      <div class="ctl"><input id="sfx_volume" type="range" min="0" max="100" step="5"><output id="sfx-volume-value" for="sfx_volume"></output><button class="btn" id="sfx-test" data-i18n="set.sfx_test"></button></div>
     </div>
     <div class="row">
       <div><div class="label" data-i18n="set.menu"></div><div class="help" data-i18n="set.menu.help"></div></div>

@@ -12,6 +12,7 @@ mod pebble;
 mod read_aloud;
 mod screen_tools;
 mod settings_win;
+mod sfx;
 mod shortcut;
 mod voice;
 
@@ -118,6 +119,9 @@ fn main() {
             bubble::bubble_resize,
             bubble::bubble_menu_room,
             bubble::bubble_menu_place,
+            read_aloud::provider_voices,
+            sfx::sfx,
+            sfx::sfx_preview,
             bubble::bubble_close,
             bubble::copy_text,
             bubble::open_settings,
@@ -137,6 +141,7 @@ fn main() {
             chat::chat_screenshot
         ])
         .setup(|app| {
+            teko_win::sfx::warm();
             if std::env::var_os("APPDATA").is_none_or(|v| v.is_empty()) {
                 log(&format!(
                     "APPDATA missing, using {}",

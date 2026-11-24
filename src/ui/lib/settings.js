@@ -34,6 +34,10 @@ function fill() {
   $("crash").checked = cur.crash_reports;
   $("dock").value = cur.dock;
   $("menu_style").value = cur.menu_style ?? "ring";
+  $("voice_engine").value = cur.voice_engine ?? "provider";
+  $("sfx_enabled").checked = cur.sfx_enabled ?? true;
+  $("sfx_volume").value = cur.sfx_volume ?? 60;
+  $("sfx-volume-value").textContent = `${cur.sfx_volume ?? 60}%`;
 }
 
 /** Saves `patch` on top of the settings in force. On refusal the form snaps back. */
@@ -286,7 +290,26 @@ async function runChecks() {
   run.disabled = false;
 }
 
+/** Which voice rows show, and what the help under the engine says (privacy included). */
+function showEngine(info) {
+  const provider = (cur.voice_engine ?? "provider") === "provider";
+  const usable = provider && info.available;
+  $("provider-voice-row").hidden = !usable;
+  $("windows-voice-row").hidden = usable;
+  $("voice_engine").options[0].textContent = t("set.engine.provider", { name: info.provider || "AI" });
+  $("voice_engine").value = cur.voice_engine ?? "provider";
+  const help = !provider ? "set.engine.help.windows" : info.available ? "set.engine.help.provider" : "set.engine.help.none";
+  $("engine-help").textContent = t(help, { name: info.provider || "AI" });
+  const pv = $("provider_voice");
+  pv.replaceChildren(new Option(t("set.provider_voice.default", { name: info.provider }), ""), ...info.voices.map((v) => new Option(v, v)));
+  pv.value = info.voices.includes(cur.provider_voice) ? cur.provider_voice : "";
+  $("provider-voice-help").textContent = t("set.provider_voice.help", { name: info.provider });
+  return usable;
+}
+
 async function loadVoices() {
+  const info = await invoke("provider_voices").catch(() => ({ provider: "", available: false, voices: [] }));
+  const usable = showEngine(info);
   const select = $("tts_voice");
   try {
     const voices = await invoke("list_voices");
@@ -299,11 +322,11 @@ async function loadVoices() {
     select.replaceChildren(...options.map(([id, name]) => new Option(name, id)));
     select.value = cur.tts_voice ?? "";
     $("tts-voice-help").textContent = t(voices.length ? "set.tts_voice.help" : "set.tts_voice.none");
-    $("tts-preview").disabled = voices.length === 0;
+    $("tts-preview").disabled = voices.length === 0 && !usable;
   } catch (e) {
     select.replaceChildren(new Option(t("set.tts_voice.default"), ""));
     select.disabled = true;
-    $("tts-preview").disabled = true;
+    $("tts-preview").disabled = !usable;
     $("tts-voice-help").textContent = String(e);
   }
 }
@@ -321,6 +344,15 @@ async function main() {
   $("autostart").addEventListener("change", setAutostart);
   setupTargetPicker();
   $("tts_voice").addEventListener("change", (e) => save({ tts_voice: e.target.value }));
+  $("voice_engine").addEventListener("change", async (e) => {
+    await save({ voice_engine: e.target.value });
+    await loadVoices();
+  });
+  $("provider_voice").addEventListener("change", (e) => save({ provider_voice: e.target.value }));
+  $("sfx_enabled").addEventListener("change", (e) => save({ sfx_enabled: e.target.checked }));
+  $("sfx_volume").addEventListener("input", (e) => { $("sfx-volume-value").textContent = `${e.target.value}%`; });
+  $("sfx_volume").addEventListener("change", (e) => save({ sfx_volume: Number(e.target.value) }));
+  $("sfx-test").addEventListener("click", () => invoke("sfx_preview", { volume: Number($("sfx_volume").value) }).catch((e) => say(String(e), "oops")));
   $("tts_speed").addEventListener("input", (e) => { $("tts-speed-value").textContent = t("set.tts_speed.value", { speed: e.target.value }); });
   $("tts_speed").addEventListener("change", (e) => save({ tts_speed: Number(e.target.value) }));
   $("read_answers").addEventListener("change", (e) => save({ read_answers: e.target.checked }));

@@ -231,5 +231,21 @@
   "foot.replace": "replace",
   "foot.close": "close",
   "foot.copy": "copy",
-  "action.ask": "Ask"
+  "action.ask": "Ask",
+  "set.engine": "Voice used for reading aloud",
+  "set.engine.provider": "My AI provider ({name})",
+  "set.engine.windows": "Windows voices",
+  "set.engine.help.provider": "{name} speaks the text, so the text you read aloud is sent to {name}. Choose Windows voices to keep it on this PC. If the voice cannot be reached, Teko reads with a Windows voice.",
+  "set.engine.help.none": "{name} has no voices yet, so Teko reads with a Windows voice.",
+  "set.engine.help.windows": "Installed Windows voices. Nothing leaves this PC.",
+  "set.provider_voice": "Voice",
+  "set.provider_voice.default": "Automatic ({name} default)",
+  "set.provider_voice.help": "A voice from {name}. Press Preview to hear it.",
+  "set.sfx": "Sound effects",
+  "set.sfx.help": "Small sounds for what you do with Pebble: opening, choosing, answers, copying.",
+  "set.sfx_volume": "Sound volume",
+  "set.sfx_volume.help": "Only for the sound effects, not the reading voice.",
+  "set.sfx_test": "Play a sound",
+  "err.voice_key": "The AI voice key was rejected, so Teko read it with a Windows voice.",
+  "err.voice_fallback": "The AI voice could not be reached, so Teko read it with a Windows voice."
 }

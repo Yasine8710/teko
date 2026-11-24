@@ -485,6 +485,7 @@ pub fn chat_send(
     if text.is_empty() && attachments.is_empty() {
         return Err("empty".into());
     }
+    crate::sfx::play(&app, teko_core::sfx::Sfx::Send);
     validate_attachments(&attachments).map_err(String::from)?;
     let s = state.0.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let mut cfg = crate::bubble::ai_config(&s)?;
@@ -591,6 +592,7 @@ pub fn chat_send(
             ),
             Err(e) => {
                 log(&format!("chat ai error: {e:?}"));
+                crate::sfx::play(&app, teko_core::sfx::Sfx::Oops);
                 let message = e.user_message(&lang);
                 let _ = app.emit_to(LABEL, "chat://error", ChatFailed { run, message });
                 (None, false)
@@ -604,6 +606,9 @@ pub fn chat_send(
                     let _ = app.emit_to(LABEL, "chat://error", ChatFailed { run, message: e });
                     return;
                 }
+            }
+            if !stopped {
+                crate::sfx::play(&app, teko_core::sfx::Sfx::Receive);
             }
             let _ = app.emit_to(
                 LABEL,

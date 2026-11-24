@@ -7,6 +7,7 @@ use std::time::Duration;
 use reqwest::{Client, Response};
 pub use tokio_util::sync::CancellationToken;
 
+pub mod speech;
 #[cfg(test)]
 mod tests;
 mod wire;
@@ -26,6 +27,16 @@ pub enum Provider {
 }
 
 impl Provider {
+    /// The name the person knows it by.
+    pub fn name(self) -> &'static str {
+        match self {
+            Provider::Gemini => "Gemini",
+            Provider::Anthropic => "Claude",
+            Provider::OpenAI => "OpenAI",
+            Provider::Ollama => "Ollama",
+        }
+    }
+
     pub fn default_model(self) -> &'static str {
         match self {
             Provider::Gemini => "gemini-flash-lite-latest",

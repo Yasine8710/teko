@@ -21,6 +21,16 @@ pub enum MenuStyle {
     Dial,
 }
 
+/// Who reads answers aloud: the chosen AI provider's voice (Windows voices when it has none, or
+/// fails) or always the installed Windows voices.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VoiceEngine {
+    #[default]
+    Provider,
+    Windows,
+}
+
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -53,6 +63,14 @@ pub struct Settings {
     pub tts_voice: String,
     pub tts_speed: f64,
     pub read_answers: bool,
+    /// Provider voice or Windows voices for reading aloud.
+    pub voice_engine: VoiceEngine,
+    /// The provider's voice name (a Gemini or OpenAI voice); empty or unknown is that provider's default.
+    pub provider_voice: String,
+    /// Sounds for what the person does with Pebble.
+    pub sfx_enabled: bool,
+    /// 0 to 100.
+    pub sfx_volume: u32,
     /// Write a crash report when Teko panics and offer to send it next start. Off by default.
     pub crash_reports: bool,
     /// Set by the last onboarding step. An older settings file lacks it, so it shows once.
@@ -91,6 +109,10 @@ impl Default for Settings {
             tts_voice: String::new(),
             tts_speed: 1.0,
             read_answers: false,
+            voice_engine: VoiceEngine::Provider,
+            provider_voice: String::new(),
+            sfx_enabled: true,
+            sfx_volume: 60,
             crash_reports: false,
             onboarded: false,
             menu_style: MenuStyle::Ring,
@@ -148,6 +170,7 @@ pub fn load(path: &Path) -> Settings {
         }
         settings.keys_version = KEYS_VERSION;
     }
+    settings.sfx_volume = settings.sfx_volume.min(100);
     settings
 }
 
@@ -254,6 +277,9 @@ mod tests {
             ["Ctrl+Alt+Space", "Alt+Q", "Ctrl+Alt+R", "Ctrl+Alt+T"]
         );
         assert_eq!(s.menu_style, MenuStyle::Ring);
+        assert_eq!(s.voice_engine, VoiceEngine::Provider);
+        assert_eq!((s.sfx_enabled, s.sfx_volume), (true, 60));
+        assert_eq!(s.provider_voice, "");
         assert_eq!((s.provider.as_str(), s.model.as_str()), ("gemini", ""));
         assert_eq!(s.ui_lang, "en");
         assert_eq!(s.tts_voice, "");
@@ -370,6 +396,24 @@ mod tests {
         fs::write(&p, r#"{"menu_style":"hexagon"}"#).unwrap();
         // an unknown style makes the file unreadable: kept as .bak, defaults used
         assert_eq!(load(&p), Settings::default());
+    }
+
+    #[test]
+    fn voice_and_sound_settings_round_trip_and_volume_is_bounded() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("settings.json");
+        let s = Settings {
+            voice_engine: VoiceEngine::Windows,
+            provider_voice: "Kore".into(),
+            sfx_enabled: false,
+            sfx_volume: 25,
+            ..Default::default()
+        };
+        save(&p, &s).unwrap();
+        assert_eq!(load(&p), s);
+        assert!(std::fs::read_to_string(&p).unwrap().contains("\"windows\""));
+        fs::write(&p, r#"{"sfx_volume":4000}"#).unwrap();
+        assert_eq!(load(&p).sfx_volume, 100);
     }
 
     #[test]

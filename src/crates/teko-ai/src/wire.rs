@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 
 use crate::{AiError, ChatRequest, Part, Provider, ProviderConfig, Role};
 
-fn base(cfg: &ProviderConfig) -> String {
+pub(crate) fn base(cfg: &ProviderConfig) -> String {
     cfg.base_url
         .as_deref()
         .unwrap_or(cfg.provider.default_base_url())
@@ -13,7 +13,7 @@ fn base(cfg: &ProviderConfig) -> String {
         .to_string()
 }
 
-fn key(cfg: &ProviderConfig) -> Result<&str, AiError> {
+pub(crate) fn key(cfg: &ProviderConfig) -> Result<&str, AiError> {
     match cfg.api_key.as_deref().map(str::trim) {
         Some(k) if !k.is_empty() => Ok(k),
         _ => Err(AiError::BadKey),

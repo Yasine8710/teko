@@ -70,6 +70,9 @@ pub fn stop_speech(app: AppHandle) -> bool {
     tts::stop();
     drop(active);
     rest(&app);
+    if was_active {
+        crate::sfx::play(&app, teko_core::sfx::Sfx::SpeakOff);
+    }
     was_active
 }
 
@@ -83,8 +86,12 @@ fn finish(app: &AppHandle, run: &Run, error: Option<&'static str>) {
     tts::stop();
     drop(active);
     rest(app);
-    if let Some(code) = error {
-        notice(app, code);
+    match error {
+        Some(code) => {
+            crate::sfx::play(app, teko_core::sfx::Sfx::Oops);
+            notice(app, code);
+        }
+        None => crate::sfx::play(app, teko_core::sfx::Sfx::SpeakOff),
     }
 }
 
@@ -189,8 +196,126 @@ fn spoken_language(s: &Settings) -> String {
     languages::find(&s.translate_target).map_or_else(|| s.ui_lang.clone(), |l| l.code.to_string())
 }
 
-/// Speaks `text` in a voice for `lang` (an explicit voice in the settings wins).
+/// The AI provider's voice, when the person chose it and the provider has one (and a key is
+/// saved). Anthropic and Ollama have none: they read with a Windows voice.
+fn provider_voice(s: &Settings) -> Option<teko_ai::ProviderConfig> {
+    if s.voice_engine != teko_core::settings::VoiceEngine::Provider {
+        return None;
+    }
+    bubble::ai_config(s)
+        .ok()
+        .filter(|cfg| teko_ai::speech::has_voice(cfg.provider))
+}
+
+/// The first sound is playing: Pebble looks pleased and the start chime plays.
+fn started(app: &AppHandle, run: &Run) {
+    crate::sfx::play(app, teko_core::sfx::Sfx::SpeakOn);
+    let run = run.clone();
+    let _ = app.run_on_main_thread(move || {
+        if !run.speech.cancelled() && !run.speech.finished() {
+            if bubble::is_open() {
+                pebble::mood(Mood::Happy);
+            } else {
+                pebble::summon(Mood::Happy);
+            }
+        }
+    });
+}
+
+/// Says in the open bubble why the Windows voice was used. Nothing is shown with no bubble.
+fn voice_fallback_notice(app: &AppHandle, e: &teko_ai::AiError) {
+    let code = if matches!(e, teko_ai::AiError::BadKey) {
+        "voice_key"
+    } else {
+        "voice_fallback"
+    };
+    if bubble::is_open() {
+        let _ = app.emit_to("bubble", "bubble://notice", code);
+    }
+}
+
+/// Reads with the provider's voice: the text in pieces, each fetched while the one before plays.
+/// When not a single piece could be made, the whole text is read with a Windows voice instead.
+fn speak_provider(
+    app: &AppHandle,
+    run: Run,
+    text: String,
+    s: Settings,
+    cfg: teko_ai::ProviderConfig,
+    lang: String,
+) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let pieces = teko_core::speech::pieces(&text);
+        if pieces.is_empty() {
+            return finish(&app, &run, Some("empty"));
+        }
+        let fetch = |piece: String| {
+            let (cfg, voice, token) = (cfg.clone(), s.provider_voice.clone(), run.token.clone());
+            tauri::async_runtime::spawn(async move {
+                teko_ai::speech::synthesize(&cfg, &piece, &voice, &token).await
+            })
+        };
+        let mut next = Some(fetch(pieces[0].clone()));
+        for i in 0..pieces.len() {
+            let Some(pending) = next.take() else { break };
+            let clip = pending.await;
+            if run.speech.cancelled() {
+                return;
+            }
+            if let Some(piece) = pieces.get(i + 1) {
+                next = Some(fetch(piece.clone()));
+            }
+            let wav = match clip {
+                Ok(Ok(wav)) => wav,
+                Ok(Err(teko_ai::AiError::Cancelled)) => return,
+                Ok(Err(e)) if i == 0 => {
+                    log(&format!("provider voice failed, using Windows: {e:?}"));
+                    voice_fallback_notice(&app, &e);
+                    return speak_windows(&app, run, text, s, lang);
+                }
+                other => {
+                    log(&format!("provider voice stopped: {other:?}"));
+                    run.speech.mark_failed();
+                    return;
+                }
+            };
+            if i == 0 {
+                started(&app, &run);
+            }
+            let (speech, speed) = (run.speech.clone(), s.tts_speed);
+            let played = tauri::async_runtime::spawn_blocking(move || {
+                tts::play_wav(&speech, &wav, speed, 1.0)
+            })
+            .await;
+            if !matches!(played, Ok(Ok(()))) {
+                if !run.speech.cancelled() {
+                    log(&format!("voice playback failed: {played:?}"));
+                    run.speech.mark_failed();
+                }
+                return;
+            }
+        }
+        if !run.speech.cancelled() {
+            run.speech.mark_finished();
+        }
+    });
+}
+
+/// Speaks `text` in a voice for `lang`: the provider's when chosen and available, else Windows
+/// (an explicit Windows voice in the settings wins there).
 fn speak(app: &AppHandle, run: Run, text: String, s: Settings, lang: String) {
+    if run.speech.cancelled() {
+        return;
+    }
+    match provider_voice(&s) {
+        Some(cfg) if !text.trim().is_empty() => speak_provider(app, run, text, s, cfg, lang),
+        _ => speak_windows(app, run, text, s, lang),
+    }
+}
+
+/// Speaks `text` with an installed Windows voice for `lang`.
+fn speak_windows(app: &AppHandle, run: Run, text: String, s: Settings, lang: String) {
     let app = app.clone();
     std::thread::spawn(move || {
         if run.speech.cancelled() {
@@ -205,15 +330,7 @@ fn speak(app: &AppHandle, run: Run, text: String, s: Settings, lang: String) {
             log(&format!("read speech: {e:?}"));
             finish(&app, &run, Some("speech"));
         } else {
-            let _ = app.run_on_main_thread(move || {
-                if !run.speech.cancelled() && !run.speech.finished() {
-                    if bubble::is_open() {
-                        pebble::mood(Mood::Happy);
-                    } else {
-                        pebble::summon(Mood::Happy);
-                    }
-                }
-            });
+            started(&app, &run);
         }
     });
 }
@@ -257,6 +374,35 @@ pub async fn list_voices() -> Result<Vec<Voice>, String> {
     })
     .await
     .map_err(|_| "Windows could not list voices.".to_string())?
+}
+
+/// The voices of the chosen AI provider, for Settings. `available` is false for providers with
+/// no voice (Anthropic, Ollama): Settings says Windows voices are used.
+#[derive(serde::Serialize)]
+pub struct ProviderVoices {
+    provider: String,
+    available: bool,
+    voices: Vec<String>,
+}
+
+#[tauri::command]
+pub fn provider_voices(app: AppHandle) -> ProviderVoices {
+    let s = settings(&app);
+    match bubble::provider(&s.provider) {
+        Some(p) => ProviderVoices {
+            provider: p.name().to_string(),
+            available: teko_ai::speech::has_voice(p),
+            voices: teko_ai::speech::voices(p)
+                .iter()
+                .map(|v| (*v).to_string())
+                .collect(),
+        },
+        None => ProviderVoices {
+            provider: String::new(),
+            available: false,
+            voices: Vec::new(),
+        },
+    }
 }
 
 #[tauri::command]

@@ -82,7 +82,7 @@ pub fn screen_pick(app: AppHandle) -> Result<(), String> {
     if monitors.is_empty() {
         return Err("Teko could not see your screens.".into());
     }
-    bubble::close(&app);
+    bubble::close_with(&app, false);
     let mut by_label = HashMap::new();
     let mut first = None;
     for (i, m) in monitors.iter().enumerate() {
@@ -136,7 +136,10 @@ pub fn region_done(app: AppHandle, window: WebviewWindow, x: f64, y: f64, w: f64
         std::thread::sleep(SETTLE);
         let shot = screen::capture_rect(area.x, area.y, area.w, area.h);
         let _ = app.clone().run_on_main_thread(move || match shot {
-            Ok(img) => open_result(&app, &img),
+            Ok(img) => {
+                crate::sfx::play(&app, teko_core::sfx::Sfx::Shutter);
+                open_result(&app, &img)
+            }
             Err(e) => {
                 log(&format!("area capture failed: {e}"));
                 open_notice(&app, "screen_failed");

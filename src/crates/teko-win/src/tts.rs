@@ -10,7 +10,7 @@ use windows::Foundation::TypedEventHandler;
 use windows::Media::Core::MediaSource;
 use windows::Media::Playback::MediaPlayer;
 use windows::Media::SpeechSynthesis::{SpeechSynthesisStream, SpeechSynthesizer, VoiceInformation};
-use windows::Storage::Streams::DataReader;
+use windows::Storage::Streams::{DataReader, DataWriter, InMemoryRandomAccessStream};
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
 
 pub type Result<T> = windows::core::Result<T>;
@@ -40,6 +40,15 @@ impl Speech {
     }
     pub fn failed(&self) -> bool {
         self.failed.load(Ordering::Acquire)
+    }
+    /// The last clip of a provider voice has played.
+    pub fn mark_finished(&self) {
+        self.finished.store(true, Ordering::Release);
+    }
+    /// Reading stopped because a clip could not be played.
+    pub fn mark_failed(&self) {
+        self.failed.store(true, Ordering::Release);
+        self.finished.store(true, Ordering::Release);
     }
 }
 
@@ -199,6 +208,72 @@ pub fn speak_with_rate(
     Ok(())
 }
 
+/// Plays one WAV clip (a provider's voice) at `speed` and `volume` (0.0 to 1.0), and returns when
+/// it has ended, failed, or `speech` was cancelled. Call once per clip, in order, from a worker
+/// thread; `speech` stays unfinished between clips (the caller marks it finished after the last).
+pub fn play_wav(speech: &Speech, wav: &[u8], speed: f64, volume: f64) -> Result<()> {
+    com();
+    if speech.cancelled() {
+        return Ok(());
+    }
+    let speed = rate(speed)?;
+    let stream = InMemoryRandomAccessStream::new()?;
+    let writer = DataWriter::CreateDataWriter(&stream)?;
+    writer.WriteBytes(wav)?;
+    writer.StoreAsync()?.get()?;
+    writer.DetachStream()?;
+    stream.Seek(0)?;
+    let player = MediaPlayer::new()?;
+    player.CommandManager()?.SetIsEnabled(false)?;
+    let ended = Arc::new(AtomicBool::new(false));
+    let failed = Arc::new(AtomicBool::new(false));
+    let e = ended.clone();
+    player.MediaEnded(&TypedEventHandler::new(move |_, _| {
+        e.store(true, Ordering::Release);
+        Ok(())
+    }))?;
+    let (e, f) = (ended.clone(), failed.clone());
+    player.MediaFailed(&TypedEventHandler::new(move |_, _| {
+        f.store(true, Ordering::Release);
+        e.store(true, Ordering::Release);
+        Ok(())
+    }))?;
+    player.SetSource(&MediaSource::CreateFromStream(
+        &stream,
+        &HSTRING::from("audio/wav"),
+    )?)?;
+    player.SetVolume(volume.clamp(0.0, 1.0))?;
+    if let Ok(session) = player.PlaybackSession() {
+        let _ = session.SetPlaybackRate(speed);
+    }
+    {
+        let mut current = PLAYER.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(current) = current
+            .as_mut()
+            .filter(|p| Arc::ptr_eq(&p.speech.cancelled, &speech.cancelled))
+        else {
+            return Ok(()); // superseded by a newer request
+        };
+        if speech.cancelled() {
+            return Ok(());
+        }
+        if let Some(old) = current.player.take() {
+            let _ = old.Close();
+        }
+        player.Play()?;
+        current.player = Some(player.clone());
+    }
+    while !ended.load(Ordering::Acquire) && !speech.cancelled() {
+        std::thread::sleep(std::time::Duration::from_millis(15));
+    }
+    if failed.load(Ordering::Acquire) {
+        return Err(windows::core::Error::from_hresult(
+            windows::Win32::Foundation::E_FAIL,
+        ));
+    }
+    Ok(())
+}
+
 /// Stops pending synthesis as well as playback. No-op when nothing plays.
 pub fn stop() {
     let old = PLAYER.lock().unwrap_or_else(|e| e.into_inner()).take();
@@ -208,6 +283,30 @@ pub fn stop() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_wav_clip_plays_to_the_end_and_a_cancelled_one_returns_at_once() {
+        let wav = include_bytes!("../assets/sfx/tick.wav");
+        let speech = begin();
+        let t0 = std::time::Instant::now();
+        play_wav(&speech, wav, 1.0, 0.0).unwrap(); // silent: this checks the path, not the sound
+        assert!(
+            t0.elapsed() < std::time::Duration::from_secs(3),
+            "{:?}",
+            t0.elapsed()
+        );
+        let cancelled = begin();
+        stop();
+        assert!(cancelled.cancelled());
+        let t0 = std::time::Instant::now();
+        play_wav(&cancelled, wav, 1.0, 0.0).unwrap();
+        assert!(t0.elapsed() < std::time::Duration::from_millis(200));
+        assert!(
+            play_wav(&begin(), wav, 5.0, 0.0).is_err(),
+            "speed outside 0.5-2.0 is refused"
+        );
+        stop();
+    }
 
     #[test]
     fn speaking_rate_bounds() {

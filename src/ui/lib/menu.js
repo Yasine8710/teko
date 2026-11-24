@@ -53,6 +53,7 @@ export function createMenu({ root, invoke, reduced, onPick, onClose }) {
   let origin = null; // where the pointer first was; hover and direction wait until it really moves
 
   const motion = () => !reduced();
+  const sound = (name) => invoke("sfx", { name }).catch(() => {});
 
   function layout(room, widths) {
     const n = items.length;
@@ -156,8 +157,11 @@ export function createMenu({ root, invoke, reduced, onPick, onClose }) {
 
   function select(i) {
     if (!items.length) return;
-    selected = (i + items.length) % items.length;
+    const next = (i + items.length) % items.length;
+    if (next === selected) return;
+    selected = next;
     paintSelection();
+    sound("tick");
   }
 
   function bloom() {
@@ -222,6 +226,7 @@ export function createMenu({ root, invoke, reduced, onPick, onClose }) {
     live = true;
     paintSelection();
     bloom();
+    sound("bloom");
     clearTimeout(hideTimer);
     hideTimer = setTimeout(() => close(), AUTO_HIDE_MS);
   }
@@ -248,6 +253,7 @@ export function createMenu({ root, invoke, reduced, onPick, onClose }) {
     const it = items[i];
     if (!live || !it) return;
     stop();
+    sound("pick");
     settleDial();
     say.classList.remove("on");
     it.el.classList.remove("on");

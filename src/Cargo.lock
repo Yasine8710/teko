@@ -4508,6 +4508,7 @@ dependencies = [
 name = "teko-ai"
 version = "0.4.0"
 dependencies = [
+ "base64 0.22.1",
  "reqwest",
  "rustls",
  "serde_json",
@@ -4539,6 +4540,7 @@ name = "teko-win"
 version = "0.4.0"
 dependencies = [
  "png 0.18.1",
+ "teko-core",
  "windows 0.61.3",
 ]
 

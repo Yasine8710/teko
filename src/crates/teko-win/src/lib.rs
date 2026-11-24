@@ -12,6 +12,7 @@ pub mod ocr;
 pub mod paste;
 pub mod screen;
 pub mod search;
+pub mod sfx;
 pub mod tts;
 pub mod uia;
 

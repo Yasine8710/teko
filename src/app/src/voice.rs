@@ -105,6 +105,7 @@ pub fn hold_start(app: &AppHandle) {
     match started {
         Ok(r) => {
             *active() = Some(Active::Recording(r));
+            crate::sfx::play(app, teko_core::sfx::Sfx::RecOn);
             pebble::summon(Mood::Listening);
         }
         Err(e) => {
@@ -125,6 +126,7 @@ pub fn hold_end(app: &AppHandle, show_pebble: bool) {
             open_bubble(app, 0, Some(code));
         }
         Active::Recording(rec) => {
+            crate::sfx::play(app, teko_core::sfx::Sfx::RecOff);
             let id = next_id();
             open_bubble(app, id, None);
             let app = app.clone();

@@ -16,9 +16,12 @@ DEFAULTS = {
     "dock": "bottom_right", "show_pebble": True, "shortcut": "Ctrl+Alt+Space",
     "tts_voice": "", "tts_speed": 1.0, "read_answers": False,
     "chat_shortcut": "Alt+Q", "speak_shortcut": "Ctrl+Alt+R", "translate_shortcut": "Ctrl+Alt+T",
+    "voice_engine": "provider", "provider_voice": "", "sfx_enabled": True, "sfx_volume": 60,
     "provider": "gemini", "model": "", "ui_lang": "en", "mic": "", "crash_reports": False, "rewrite_tone": "default", "translate_target": "", "auto_close_secs": 0,
 }
 MODELS = {"default": "gemini-3.8-flash", "models": ["gemini-3.8-flash", "gemini-3.8-pro"], "error": None}
+PROVIDER_VOICES = {"provider": "Gemini", "available": True, "voices": ["Zephyr", "Puck", "Kore", "Fenrir"]}
+NO_VOICES = {"provider": "Claude", "available": False, "voices": []}
 VOICES = [{"id": "en1", "name": "English voice", "lang": "en-US"}, {"id": "fr1", "name": "French voice", "lang": "fr-FR"}]
 MICS = [{"id": "{0.0.1}.abc", "name": "Headset (USB)", "is_default": True}, {"id": "{0.0.1}.def", "name": "Webcam mic", "is_default": False}]
 CHECKS = ["capture", "ocr", "mic", "speaker", "search", "provider", "internet"]
@@ -54,7 +57,7 @@ class Settings:
         self.page = browser.new_page(viewport={"width": 840, "height": 620}, device_scale_factor=2)
         self.errors = []
         self.page.on("pageerror", lambda e: self.errors.append(str(e)))
-        res = {"get_settings": {**DEFAULTS, **(settings or {})}, "has_key": False, "provider_models": MODELS, "list_mics": MICS, "get_autostart": False, "list_voices": VOICES}
+        res = {"get_settings": {**DEFAULTS, **(settings or {})}, "has_key": False, "provider_models": MODELS, "list_mics": MICS, "get_autostart": False, "list_voices": VOICES, "provider_voices": PROVIDER_VOICES}
         res.update(responses)
         self.page.add_init_script(STUB % json.dumps(res))
         self.page.add_init_script(LANG_FAKE)
@@ -118,6 +121,63 @@ def test_menu_style_saves_and_the_orbit_keys_are_listed(browser, base):
     for chord in ["Ctrl+Alt+V", "Ctrl+Alt+C", "Ctrl+Alt+D", "Ctrl+Alt+S", "Ctrl+Enter", "Esc", "Enter"]:
         assert chord in flat, chord
     assert not [d for d in s.page.locator("#keylist dd").all_inner_texts() if re.fullmatch(r"[a-z]+\.[a-z_]+", d.strip())], "no raw i18n keys"
+
+
+def test_provider_voice_is_the_default_and_says_the_text_leaves_the_pc(browser, base):
+    s = Settings(browser, base)
+    s.tab("voice")
+    assert s.page.input_value("#voice_engine") == "provider"
+    assert s.page.locator("#voice_engine option").all_inner_texts() == ["My AI provider (Gemini)", "Windows voices"]
+    assert s.visible("#provider-voice-row") and not s.visible("#windows-voice-row")
+    help_text = s.text("#engine-help")
+    assert "sent to Gemini" in help_text and "Windows voices to keep it on this PC" in help_text
+    assert s.page.locator("#provider_voice option").all_inner_texts() == ["Automatic (Gemini default)", "Zephyr", "Puck", "Kore", "Fenrir"]
+    s.page.select_option("#provider_voice", "Kore")
+    assert s.calls("save_settings")[-1]["new"]["provider_voice"] == "Kore"
+    assert not s.page.is_disabled("#tts-preview")
+    s.page.click("#tts-preview")
+    assert s.calls("preview_speech"), "the preview goes through the engine in force"
+    s.shot("80-settings-provider-voice.png")
+
+
+def test_windows_voices_stay_available_and_keep_the_text_local(browser, base):
+    s = Settings(browser, base)
+    s.tab("voice")
+    s.page.select_option("#voice_engine", "windows")
+    assert s.calls("save_settings")[-1]["new"]["voice_engine"] == "windows"
+    wait_for(s.page, "document.getElementById('provider-voice-row').hidden")
+    assert s.visible("#windows-voice-row") and not s.visible("#provider-voice-row")
+    assert "Nothing leaves this PC" in s.text("#engine-help")
+    assert s.page.locator("#tts_voice option").count() == 3, "automatic plus the two Windows voices"
+    s.page.select_option("#tts_voice", "fr1")
+    assert s.calls("save_settings")[-1]["new"]["tts_voice"] == "fr1"
+    s.page.select_option("#voice_engine", "provider")
+    wait_for(s.page, "!document.getElementById('provider-voice-row').hidden")
+    assert s.calls("save_settings")[-1]["new"]["voice_engine"] == "provider"
+    s.shot("81-settings-windows-voice.png")
+
+
+def test_a_provider_without_a_voice_says_windows_is_used(browser, base):
+    s = Settings(browser, base, provider_voices=NO_VOICES)
+    s.tab("voice")
+    assert not s.visible("#provider-voice-row") and s.visible("#windows-voice-row")
+    assert s.text("#engine-help") == "Claude has no voices yet, so Teko reads with a Windows voice."
+    assert not s.page.is_disabled("#tts-preview")
+
+
+def test_sound_effects_switch_volume_and_test_button(browser, base):
+    s = Settings(browser, base)
+    s.tab("pebble")
+    assert s.page.is_checked("#sfx_enabled") and s.page.input_value("#sfx_volume") == "60"
+    assert s.text("#sfx-volume-value") == "60%"
+    s.page.uncheck("#sfx_enabled")
+    assert s.calls("save_settings")[-1]["new"]["sfx_enabled"] is False
+    s.page.evaluate("() => { const r = document.getElementById('sfx_volume'); r.value = 30; r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true })); }")
+    assert s.text("#sfx-volume-value") == "30%"
+    assert s.calls("save_settings")[-1]["new"]["sfx_volume"] == 30
+    s.page.click("#sfx-test")
+    assert s.calls("sfx_preview")[-1] == {"volume": 30}, "the test plays at the slider's volume even with the switch off"
+    s.shot("82-settings-sound.png")
 
 
 def test_dock_and_show_save_at_once(browser, base):
@@ -411,7 +471,7 @@ def test_extra_shortcut_rejection_and_cancel(browser, base):
 
 
 def test_voice_settings_save_and_preview(browser, base):
-    s = Settings(browser, base)
+    s = Settings(browser, base, settings={"voice_engine": "windows"})
     s.tab("voice")
     assert not s.page.is_checked("#read_answers")
     assert s.page.input_value("#tts_speed") == "1"
@@ -429,22 +489,22 @@ def test_voice_settings_save_and_preview(browser, base):
 
 
 def test_voice_list_missing_empty_and_error(browser, base):
-    missing = Settings(browser, base, settings={"tts_voice": "gone"})
+    missing = Settings(browser, base, settings={"tts_voice": "gone", "voice_engine": "windows"})
     missing.tab("voice")
     assert missing.page.input_value("#tts_voice") == "gone"
     assert "unavailable" in missing.text("#tts_voice")
-    empty = Settings(browser, base, list_voices=[])
+    empty = Settings(browser, base, settings={"voice_engine": "windows"}, list_voices=[])
     empty.tab("voice")
     assert empty.page.is_disabled("#tts-preview")
     assert "No Windows voices" in empty.text("#tts-voice-help")
-    bad = Settings(browser, base, list_voices={"reject": "Windows could not list voices."})
+    bad = Settings(browser, base, settings={"voice_engine": "windows"}, list_voices={"reject": "Windows could not list voices."})
     bad.tab("voice")
     assert bad.page.is_disabled("#tts-preview")
     assert "could not list" in bad.text("#tts-voice-help")
 
 
 def test_voice_save_failure_restores_controls(browser, base):
-    s = Settings(browser, base, save_settings={"reject": "Windows could not save your settings."})
+    s = Settings(browser, base, settings={"voice_engine": "windows"}, save_settings={"reject": "Windows could not save your settings."})
     s.tab("voice")
     s.page.click("#read_answers")
     s.page.wait_for_selector(".msg.oops")

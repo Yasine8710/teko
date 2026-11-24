@@ -7,5 +7,6 @@ pub mod history;
 pub mod languages;
 pub mod region;
 pub mod settings;
+pub mod sfx;
 pub mod shortcut;
 pub mod speech;

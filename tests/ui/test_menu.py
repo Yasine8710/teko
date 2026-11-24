@@ -69,6 +69,40 @@ def test_ring_opens_with_the_best_fit_selected_and_ask_last(browser, base):
     b.shot("70-menu-ring.png")
 
 
+def sounds(b):
+    return [a["name"] for a in b.calls("sfx")]
+
+
+def test_the_menu_makes_its_sounds_once_each(browser, base):
+    b = menu(browser, base)
+    assert sounds(b) == ["bloom"], "opening blooms; the first highlight is silent"
+    b.page.keyboard.press("ArrowDown")
+    b.page.keyboard.press("ArrowDown")
+    assert sounds(b) == ["bloom", "tick", "tick"]
+    b.page.keyboard.press("ArrowUp")
+    b.page.keyboard.press("ArrowUp")
+    b.page.keyboard.press("ArrowUp")  # wraps to the last choice: still one tick per move
+    assert sounds(b).count("tick") == 5
+    b.page.keyboard.press("Enter")
+    b.page.wait_for_selector(".bubble.shown")
+    assert sounds(b)[-1] == "pick" and sounds(b).count("pick") == 1
+
+
+def test_a_resting_pointer_and_a_repeated_pick_stay_silent(browser, base):
+    b = menu(browser, base)
+    got = items(b)
+    b.page.mouse.move(got[2]["cx"], got[2]["cy"], steps=4)
+    assert selected(b) == ["Translate"]
+    before = sounds(b).count("tick")
+    b.page.mouse.move(got[2]["cx"] + 1, got[2]["cy"], steps=2)
+    b.page.mouse.move(got[2]["cx"] - 1, got[2]["cy"], steps=2)
+    assert sounds(b).count("tick") == before, "moving within one choice does not tick again"
+    b.page.keyboard.press("Digit3")
+    b.page.keyboard.press("Digit3")
+    wait_for(b.page, "window.__calls.some((c) => c[0] === 'run_action')")
+    assert sounds(b).count("pick") == 1
+
+
 def test_only_the_first_nine_choices_have_numbers(browser, base):
     b = menu(browser, base, custom=[(1, "Tweet"), (2, "Email")])
     got = items(b)

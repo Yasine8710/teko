@@ -221,9 +221,17 @@ fn place(win: &WebviewWindow, w: f64, h: f64, unit: f64) -> (bool, bool) {
 
 /// Hides the bubble and sends Pebble home.
 pub fn close(app: &AppHandle) {
+    close_with(app, true);
+}
+
+/// `fold` plays the closing sound; callers that make a sound of their own (Replace) pass false.
+pub fn close_with(app: &AppHandle, fold: bool) {
     let Some(old) = session().take() else {
         return;
     };
+    if fold {
+        crate::sfx::play(app, teko_core::sfx::Sfx::Fold);
+    }
     crate::read_aloud::stop_speech(app.clone());
     if let Some(c) = old.cancel {
         c.cancel(); // stop streaming: nobody will see it
@@ -336,11 +344,13 @@ pub fn bubble_close(app: AppHandle) {
 }
 
 #[tauri::command]
-pub fn copy_text(text: String) -> Result<(), String> {
+pub fn copy_text(app: AppHandle, text: String) -> Result<(), String> {
     teko_win::clipboard::set_text(&text).map_err(|e| {
         log(&format!("copy failed: {e:?}"));
         "Windows could not copy the text.".to_string()
-    })
+    })?;
+    crate::sfx::play(&app, teko_core::sfx::Sfx::Copy);
+    Ok(())
 }
 
 /// shortcut: the settings window does not exist yet (later issue); this only logs.
@@ -409,6 +419,7 @@ pub fn open_from_capture(app: &AppHandle, res: Result<Captured, CaptureError>) {
     if notice.is_none() && needs_key(&s.provider) {
         notice = Some("no_key");
     }
+    crate::sfx::play(app, teko_core::sfx::Sfx::Fly);
     let landed = pebble::summon(if text { Mood::Thinking } else { Mood::Idle });
     let anchor = landed.unwrap_or_else(|| {
         let (x, y) = cursor_pos();
@@ -704,6 +715,7 @@ fn finish(app: &AppHandle, id: u64, ran: &Ran, res: Result<teko_ai::Answer, AiEr
                 },
             );
             set_mood(app, Mood::Happy);
+            crate::sfx::play(app, teko_core::sfx::Sfx::Answer);
             crate::read_aloud::answer(app, &text);
         }
         Err(AiError::Cancelled) => {}
@@ -712,6 +724,7 @@ fn finish(app: &AppHandle, id: u64, ran: &Ran, res: Result<teko_ai::Answer, AiEr
             let message = e.user_message(lang);
             let _ = app.emit_to(LABEL, "ai://error", Failed { id, message });
             set_mood(app, Mood::Oops);
+            crate::sfx::play(app, teko_core::sfx::Sfx::Oops);
         }
     }
 }
@@ -737,7 +750,8 @@ pub async fn bubble_replace(app: AppHandle) -> Result<(), String> {
     .await;
     let code = match res {
         Ok(Ok(())) => {
-            close(&app);
+            crate::sfx::play(&app, teko_core::sfx::Sfx::Replace);
+            close_with(&app, false);
             return Ok(());
         }
         // Foreground/Elevated/Input leave the text on the clipboard; a clipboard error may not.

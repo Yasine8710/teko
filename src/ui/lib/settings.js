@@ -29,7 +29,9 @@ async function save(patch) {
   if (busy) return;
   busy = true;
   try {
-    cur = await invoke("save_settings", { new: { ...cur, ...patch } });
+    // Fresh from Teko, not our copy: the tray may have changed something since we loaded.
+    const base = await invoke("get_settings");
+    cur = await invoke("save_settings", { new: { ...base, ...patch } });
     say(t("msg.saved"), "ok");
     if (patch.ui_lang) await relabel();
   } catch (e) {

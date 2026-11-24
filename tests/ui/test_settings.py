@@ -104,6 +104,16 @@ def test_dock_and_show_save_at_once(browser, base):
     s.shot("21-settings-pebble.png")
 
 
+def test_save_starts_from_fresh_settings_not_a_stale_copy(browser, base):
+    s = Settings(browser, base)
+    s.tab("pebble")
+    # The tray hides Pebble while this window is open.
+    s.page.evaluate("__responses.get_settings = {...__responses.get_settings, show_pebble: false}")
+    s.page.select_option("#dock", "top_right")
+    new = s.calls("save_settings")[-1]["new"]
+    assert new["dock"] == "top_right" and new["show_pebble"] is False
+
+
 def test_shortcut_capture_saves_and_refusal_reverts(browser, base):
     s = Settings(browser, base)
     s.page.click("#shortcut")

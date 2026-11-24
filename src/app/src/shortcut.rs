@@ -72,6 +72,10 @@ pub fn rebind(app: &AppHandle, old: &str, new: &str) -> Result<(), String> {
             "{new} is used by another app. Pick another shortcut."
         ));
     }
+    // A conflict at startup leaves a warning in the tooltip; the shortcut works now.
+    if let Some(tray) = app.tray_by_id("teko") {
+        let _ = tray.set_tooltip(Some("Teko"));
+    }
     Ok(())
 }
 

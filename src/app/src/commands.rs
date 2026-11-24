@@ -63,6 +63,14 @@ fn validate(s: &Settings) -> Result<(), String> {
     Ok(())
 }
 
+/// Fields a window never decides: a stale settings window must not undo `finish_onboarding`.
+fn keep_server_fields(old: &Settings, new: Settings) -> Settings {
+    Settings {
+        onboarded: old.onboarded,
+        ..new
+    }
+}
+
 #[tauri::command]
 pub fn get_settings(state: tauri::State<State>) -> Settings {
     state.0.lock().unwrap_or_else(|e| e.into_inner()).clone()
@@ -78,8 +86,10 @@ pub fn save_settings(
 ) -> Result<Settings, String> {
     validate(&new)?;
     let old = state.0.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let new = keep_server_fields(&old, new);
     shortcut::rebind(&app, &old.shortcut, &new.shortcut)?;
     *state.0.lock().unwrap_or_else(|e| e.into_inner()) = new.clone();
+    crate::sync_tray(&app, &new);
     pebble::apply(&new); // never under the lock: apply() may re-enter via the display hook
     if let Err(e) = settings::save(&settings::default_path(), &new) {
         log(&format!("settings save failed: {e}"));
@@ -299,6 +309,22 @@ mod tests {
         assert!(bad(|s| s.provider = "evil".into()));
         assert!(bad(|s| s.ui_lang = "xx".into()));
         assert!(bad(|s| s.shortcut = "  ".into()));
+    }
+
+    #[test]
+    fn a_stale_window_cannot_reset_onboarded() {
+        let old = Settings {
+            onboarded: true,
+            ..Settings::default()
+        };
+        let stale = Settings {
+            onboarded: false,
+            dock: teko_core::settings::Corner::TopLeft,
+            ..Settings::default()
+        };
+        let merged = keep_server_fields(&old, stale);
+        assert!(merged.onboarded);
+        assert_eq!(merged.dock, teko_core::settings::Corner::TopLeft);
     }
 
     #[test]

@@ -14,3 +14,15 @@ Run by the owner on their PC. Tick only after seeing it work. v1.0.0 ships only 
 - [ ] Launching Teko a second time does not create a second Pebble or tray icon.
 - [ ] Task Manager after 1 min idle: Teko under 60 MB and about 0% CPU.
 - [ ] Change display scale or resolution (or toggle taskbar auto-hide): Pebble re-docks to the right spot and size by itself.
+
+## Settings, providers, onboarding (#15 #12 #10)
+- [ ] First start of a new build (settings file without "onboarded"): the welcome window opens once. After Finish it never returns, even after changing something in Settings.
+- [ ] Onboarding: language buttons relabel at once (Arabic flips to right-to-left); "Get a free key" opens Google AI Studio; a wrong key shows the reason and stays; a right key moves on.
+- [ ] Onboarding: "Test microphone" passes on this PC; with the mic blocked in Windows it shows "Open Windows settings" and the link opens the microphone page. No console window flashes.
+- [ ] Onboarding practice: Fix shows a word diff, Rewrite and Ask answer; nothing is typed or pasted into any other window.
+- [ ] Tray > Settings opens the window; a second click focuses it instead of opening another.
+- [ ] Settings > General: click the shortcut box, press Ctrl+Alt+K: the new shortcut works and the old one stops. Try one another app owns: a plain message, the old one keeps working.
+- [ ] Tray and Settings agree: hide Pebble in the tray while Settings is open, then change the corner in Settings: Pebble stays hidden, the tray check marks match.
+- [ ] Settings > AI: a wrong key is refused with a reason and is not saved; a right key saves; "Test key" says it works; the model list shows real models; Ollama hides the key field.
+- [ ] Settings > Check my PC: all 7 rows finish. Capture is a screen-read test only (it does not send Ctrl+C). The speaker row only counts installed Windows voices. "Internet" tests github.com until the releases repo exists (#23).
+- [ ] Settings > Privacy > Delete key removes the key (Credential Manager) and the AI tab says "No key yet".

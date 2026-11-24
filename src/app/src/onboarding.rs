@@ -115,8 +115,11 @@ fn target(kind: &str) -> Option<&'static str> {
 pub fn open_target(kind: String) -> Result<(), String> {
     let url = target(&kind).ok_or_else(|| format!("unknown target {kind}"))?;
     // `start` through cmd handles both https: and ms-settings:. The empty "" is the title.
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000; // a GUI app must not flash a console
     std::process::Command::new("cmd")
         .args(["/C", "start", "", url])
+        .creation_flags(CREATE_NO_WINDOW)
         .spawn()
         .map(|_| ())
         .map_err(|e| {

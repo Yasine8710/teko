@@ -29,6 +29,23 @@ thread_local! {
 
 struct State(Mutex<Settings>);
 
+/// The tray's check marks, kept so the settings window can bring them back in line.
+struct TrayItems {
+    show: CheckMenuItem<tauri::Wry>,
+    corners: Vec<CheckMenuItem<tauri::Wry>>,
+}
+
+/// Makes the tray check marks match `s`. Called after any change, from the tray or the window.
+pub(crate) fn sync_tray(app: &tauri::AppHandle, s: &Settings) {
+    let Some(items) = app.try_state::<TrayItems>() else {
+        return;
+    };
+    let _ = items.show.set_checked(s.show_pebble);
+    for (item, (_, _, c)) in items.corners.iter().zip(CORNERS.iter()) {
+        let _ = item.set_checked(*c == s.dock);
+    }
+}
+
 /// Release builds have no console: errors go to %APPDATA%\Teko\teko.log.
 pub(crate) fn log(msg: &str) {
     let path = settings::default_path().with_file_name("teko.log");
@@ -118,6 +135,10 @@ fn main() {
             let menu = Menu::with_items(app, &[&show, &dock, &prefs, &sep, &quit])?;
 
             let accel = s.shortcut.clone();
+            app.manage(TrayItems {
+                show: show.clone(),
+                corners: corner_items.clone(),
+            });
             let first_run = !s.onboarded;
             app.manage(State(Mutex::new(s)));
 
@@ -144,17 +165,14 @@ fn main() {
                     let mut s = state.0.lock().unwrap_or_else(|e| e.into_inner());
                     if id == "show" {
                         s.show_pebble = !s.show_pebble;
-                        let _ = show.set_checked(s.show_pebble);
                     } else if let Some((_, _, c)) = CORNERS.iter().find(|(cid, _, _)| *cid == id) {
                         s.dock = *c;
-                        for (item, (_, _, ic)) in corner_items.iter().zip(CORNERS.iter()) {
-                            let _ = item.set_checked(ic == c);
-                        }
                     } else {
                         return;
                     }
                     let snapshot = s.clone();
                     drop(s); // apply() may re-enter via the display hook; never hold the lock there
+                    sync_tray(app, &snapshot);
                     pebble::apply(&snapshot);
                     if let Err(e) = settings::save(&settings::default_path(), &snapshot) {
                         log(&format!("settings save failed: {e}"));

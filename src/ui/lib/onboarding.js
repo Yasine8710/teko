@@ -49,9 +49,10 @@ async function relabel() {
 
 async function pickLanguage(code) {
   try {
-    cur = await invoke("save_settings", { new: { ...cur, ui_lang: code } });
+    const base = await invoke("get_settings");
+    cur = await invoke("save_settings", { new: { ...base, ui_lang: code } });
   } catch (e) {
-    return say("key-msg", String(e), "oops");
+    return say("lang-msg", String(e), "oops");
   }
   markLang();
   await relabel();
@@ -69,7 +70,10 @@ async function saveKey() {
   try {
     await invoke("validate_key", { provider: "gemini", key });
     // The wizard sets up the free Gemini key; a different provider is chosen in Settings.
-    if (cur.provider !== "gemini") cur = await invoke("save_settings", { new: { ...cur, provider: "gemini", model: "" } });
+    if (cur.provider !== "gemini") {
+      const base = await invoke("get_settings");
+      cur = await invoke("save_settings", { new: { ...base, provider: "gemini", model: "" } });
+    }
     $("key").value = "";
     say("key-msg", t("msg.key_saved"), "ok");
     setTimeout(() => step === 2 && show(3), 700);

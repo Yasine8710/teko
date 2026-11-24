@@ -70,6 +70,14 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Typed question: Ctrl+Enter sends (Enter does too).
 - [ ] On an AZERTY keyboard (or with AltGr), the Ctrl+Alt chords and the digit keys still work. Menu clicks outside the choices do not reach the app underneath (the window is only as big as the menu).
 
+## Provider voice and sound effects
+- [ ] Settings > Voice: "Voice used for reading aloud" starts on "My AI provider (Gemini)" and says the text is sent to Gemini. Pick a voice, press Preview: you hear a Gemini voice (first sound within a few seconds). Switch to "Windows voices": Preview is a Windows voice and the help says nothing leaves the PC.
+- [ ] Select a few sentences, Ctrl+Alt+R: it reads in the provider voice, Esc stops it at once. Read a long paragraph: no gap between the pieces.
+- [ ] Turn the internet off (or use a wrong key) and read aloud: it reads with the Windows voice and, with the bubble open, says why.
+- [ ] Provider set to Claude or Ollama: Voice says it has no voices yet and Windows is used. With OpenAI: the OpenAI voice works (OpenAI ends this service on 2027-01-06).
+- [ ] Settings > Pebble > Sound effects: on by default. "Play a sound" plays at the slider's volume. Off: nothing plays anywhere. Listen for each: Pebble flying in, menu opening, moving, picking, answer arriving, Replace, Copy, an error, closing, hold-to-talk start and stop, read-aloud start and stop, screen area captured, chat send and reply. Say which sound you dislike or cannot hear.
+- [ ] The sounds never click, never play twice for one action, and stay quiet when the switch is off.
+
 ## Rewrite tone and Translate target (#32)
 - [ ] Settings > General > Rewrite tone: Formal, Casual and Shorter visibly change a Rewrite result (Natural is the old behaviour).
 - [ ] Settings > General > Translate to: search "deu" finds German, "francais" finds French, an Arabic or Tunisian Arabic target writes right to left in the bubble. "Same as my language" goes back to the UI language.

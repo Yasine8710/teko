@@ -174,8 +174,8 @@ pub fn copy_text(text: String) -> Result<(), String> {
 /// shortcut: the settings window does not exist yet (later issue); this only logs.
 #[tauri::command]
 pub fn open_settings(app: AppHandle) {
-    log("open_settings: settings window not built yet; add a key with set_key");
     close(&app);
+    crate::settings_win::open(&app);
 }
 
 fn settings(app: &AppHandle) -> teko_core::settings::Settings {
@@ -184,7 +184,7 @@ fn settings(app: &AppHandle) -> teko_core::settings::Settings {
         .unwrap_or_default()
 }
 
-fn provider(name: &str) -> Option<Provider> {
+pub(crate) fn provider(name: &str) -> Option<Provider> {
     Some(match name {
         "gemini" => Provider::Gemini,
         "anthropic" => Provider::Anthropic,

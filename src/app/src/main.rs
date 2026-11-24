@@ -3,6 +3,7 @@
 mod bubble;
 mod commands;
 mod pebble;
+mod settings_win;
 mod shortcut;
 
 use std::cell::RefCell;
@@ -53,6 +54,9 @@ fn main() {
             commands::set_key,
             commands::has_key,
             commands::delete_key,
+            commands::get_settings,
+            commands::save_settings,
+            commands::check_pc,
             bubble::bubble_state,
             bubble::bubble_resize,
             bubble::bubble_close,
@@ -102,9 +106,10 @@ fn main() {
                 .map(|i| i as &dyn tauri::menu::IsMenuItem<_>)
                 .collect();
             let dock = Submenu::with_items(app, "Pebble position", true, &corner_refs)?;
+            let prefs = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit Teko", true, None::<&str>)?;
             let sep = PredefinedMenuItem::separator(app)?;
-            let menu = Menu::with_items(app, &[&show, &dock, &sep, &quit])?;
+            let menu = Menu::with_items(app, &[&show, &dock, &prefs, &sep, &quit])?;
 
             let accel = s.shortcut.clone();
             app.manage(State(Mutex::new(s)));
@@ -122,6 +127,10 @@ fn main() {
                     let id = ev.id().as_ref();
                     if id == "quit" {
                         app.exit(0);
+                        return;
+                    }
+                    if id == "settings" {
+                        settings_win::open(app);
                         return;
                     }
                     let state = app.state::<State>();

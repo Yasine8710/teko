@@ -49,6 +49,32 @@ pub fn init(app: &AppHandle, accel: &str) {
     }
 }
 
+/// Moves the shortcut to `new`. On failure the old one stays registered and the error is plain
+/// words for the settings window.
+pub fn rebind(app: &AppHandle, old: &str, new: &str) -> Result<(), String> {
+    if old == new {
+        return Ok(());
+    }
+    let sc = new
+        .parse::<Shortcut>()
+        .map_err(|_| format!("Teko cannot read the shortcut \"{new}\"."))?;
+    let gs = app.global_shortcut();
+    let old_sc = old.parse::<Shortcut>().ok();
+    if let Some(o) = old_sc {
+        let _ = gs.unregister(o);
+    }
+    if let Err(e) = gs.on_shortcut(sc, |app, _, ev| on_event(app, ev.state)) {
+        log(&format!("shortcut {new} not registered: {e}"));
+        if let Some(o) = old_sc {
+            let _ = gs.on_shortcut(o, |app, _, ev| on_event(app, ev.state));
+        }
+        return Err(format!(
+            "{new} is used by another app. Pick another shortcut."
+        ));
+    }
+    Ok(())
+}
+
 /// Runs on the hotkey thread (Pressed) or the plugin's release poller (Released), so the time
 /// is taken here and the work is sent to the main thread.
 fn on_event(app: &AppHandle, state: ShortcutState) {

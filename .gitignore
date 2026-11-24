@@ -5,3 +5,4 @@ results/**/*.png
 results/*.log
 src/app/gen/
 graphify-out/
+__pycache__/

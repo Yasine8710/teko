@@ -1,6 +1,10 @@
 //! Tauri commands called from the UI.
 
-use crate::log;
+use crate::{log, pebble, shortcut, State};
+use serde::Serialize;
+use std::time::Duration;
+use tauri::AppHandle;
+use teko_core::settings::{self, Settings};
 use teko_win::keys;
 
 pub const PROVIDERS: [&str; 4] = ["gemini", "anthropic", "openai", "ollama"];
@@ -44,9 +48,181 @@ pub fn delete_key(provider: String) -> Result<(), String> {
     keys::delete(keys::SERVICE, &provider).map_err(plain)
 }
 
+const LANGS: [&str; 5] = ["en", "fr", "ar", "es", "de"];
+
+/// What the settings window may save. The shortcut is checked by `shortcut::rebind`, which owns
+/// the registration.
+fn validate(s: &Settings) -> Result<(), String> {
+    known(&s.provider)?;
+    if !LANGS.contains(&s.ui_lang.as_str()) {
+        return Err(format!("unknown language {}", s.ui_lang));
+    }
+    if s.shortcut.trim().is_empty() {
+        return Err("The shortcut is empty.".into());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn get_settings(state: tauri::State<State>) -> Settings {
+    state.0.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Validates, re-registers a changed shortcut (the old one stays if the new one is taken),
+/// applies Pebble, then writes the file. Returns what is now in force.
+#[tauri::command]
+pub fn save_settings(
+    app: AppHandle,
+    state: tauri::State<State>,
+    new: Settings,
+) -> Result<Settings, String> {
+    validate(&new)?;
+    let old = state.0.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    shortcut::rebind(&app, &old.shortcut, &new.shortcut)?;
+    *state.0.lock().unwrap_or_else(|e| e.into_inner()) = new.clone();
+    pebble::apply(&new); // never under the lock: apply() may re-enter via the display hook
+    if let Err(e) = settings::save(&settings::default_path(), &new) {
+        log(&format!("settings save failed: {e}"));
+        return Err("Windows could not save your settings.".into());
+    }
+    Ok(new)
+}
+
+#[derive(Serialize)]
+pub struct Check {
+    pub ok: bool,
+    pub detail: String,
+}
+
+pub const CHECKS: [&str; 7] = [
+    "capture", "ocr", "mic", "speaker", "search", "provider", "internet",
+];
+
+fn run_check(name: &str, provider: &str) -> Check {
+    use teko_win::{audio, ocr, screen, search, tts};
+    let (ok, detail) = match name {
+        "capture" => match screen::capture_rect(0, 0, 16, 16) {
+            Ok(_) => (true, "Teko can see the screen.".to_string()),
+            Err(e) => (false, format!("Screen capture failed: {e}")),
+        },
+        "ocr" => match ocr::languages() {
+            Ok(l) if !l.is_empty() => (true, format!("Text reading: {}.", l.join(", "))),
+            Ok(_) => (false, "No text-reading language is installed.".into()),
+            Err(e) => (false, format!("Text reading failed: {e:?}")),
+        },
+        // Opens the mic and waits for samples; no loudness test (a quiet room is fine).
+        "mic" => match audio::Recorder::start(None, |_| {}) {
+            Ok(r) => {
+                std::thread::sleep(Duration::from_millis(300));
+                match r.stop() {
+                    Ok(wav) if wav.len() > 1000 => (true, "The microphone works.".into()),
+                    Ok(_) => (false, "The microphone gave no sound data.".into()),
+                    Err(e) => (false, format!("Microphone failed: {e:?}")),
+                }
+            }
+            Err(e) => (
+                false,
+                format!(
+                    "No microphone, or Windows blocks it (Settings > Privacy > Microphone): {e:?}"
+                ),
+            ),
+        },
+        "speaker" => match tts::list_voices() {
+            Ok(v) if !v.is_empty() => (true, format!("{} voices installed.", v.len())),
+            _ => (false, "No Windows voice is installed.".into()),
+        },
+        "search" => match search::find_indexed("a", 1, Duration::from_secs(3)) {
+            Some(_) => (true, "Windows Search answers.".into()),
+            None => (
+                false,
+                "Windows Search is off. Find still works, but slower.".into(),
+            ),
+        },
+        "provider" => provider_check(provider),
+        "internet" => {
+            use std::net::{TcpStream, ToSocketAddrs};
+            let up = ("github.com", 443)
+                .to_socket_addrs()
+                .ok()
+                .and_then(|mut a| a.next())
+                .is_some_and(|a| TcpStream::connect_timeout(&a, Duration::from_secs(4)).is_ok());
+            if up {
+                (true, "The internet is reachable.".into())
+            } else {
+                (false, "Teko cannot reach the internet.".into())
+            }
+        }
+        _ => (false, format!("unknown check {name}")),
+    };
+    Check { ok, detail }
+}
+
+fn provider_check(provider: &str) -> (bool, String) {
+    let Some(p) = crate::bubble::provider(provider) else {
+        return (false, format!("unknown provider {provider}"));
+    };
+    let key = match keys::get(keys::SERVICE, provider) {
+        Ok(k) => k,
+        Err(e) => return (false, plain(e)),
+    };
+    if key.is_none() && provider != "ollama" {
+        return (false, "No AI key yet. Add one in the AI tab.".into());
+    }
+    let cfg = teko_ai::ProviderConfig::new(p, key);
+    match tauri::async_runtime::block_on(teko_ai::validate_key(&cfg)) {
+        Ok(()) => (true, "The AI answered.".into()),
+        Err(e) => (false, e.user_message("en")),
+    }
+}
+
+/// One self-test of "Check my PC". The window runs them one at a time: parallel clipboard and
+/// foreground calls were flaky. A hung Windows call is abandoned after 20 s.
+#[tauri::command]
+pub async fn check_pc(state: tauri::State<'_, State>, name: String) -> Result<Check, String> {
+    if !CHECKS.contains(&name.as_str()) {
+        return Err(format!("unknown check {name}"));
+    }
+    let provider = state
+        .0
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .provider
+        .clone();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(run_check(&name, &provider));
+    });
+    tauri::async_runtime::spawn_blocking(move || {
+        rx.recv_timeout(Duration::from_secs(20)).unwrap_or(Check {
+            ok: false,
+            detail: "This test did not answer in time.".into(),
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn validate_refuses_unknown_provider_language_and_empty_shortcut() {
+        assert!(validate(&Settings::default()).is_ok());
+        let bad = |f: fn(&mut Settings)| {
+            let mut s = Settings::default();
+            f(&mut s);
+            validate(&s).is_err()
+        };
+        assert!(bad(|s| s.provider = "evil".into()));
+        assert!(bad(|s| s.ui_lang = "xx".into()));
+        assert!(bad(|s| s.shortcut = "  ".into()));
+    }
+
+    #[test]
+    fn unknown_check_name_is_not_run() {
+        assert!(!run_check("nope", "gemini").ok);
+    }
 
     #[test]
     fn unknown_provider_is_refused_before_credential_manager() {

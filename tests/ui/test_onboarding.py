@@ -10,7 +10,7 @@ import sys
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
-from test_bubble import FIXED, OPEN, OUT, SELECTION, STUB, diff_segs, serve  # noqa: E402
+from test_bubble import FIXED, OPEN, OUT, SELECTION, STUB, diff_segs, serve, take_violations, wait_for  # noqa: E402
 
 DEFAULTS = {
     "dock": "bottom_right", "show_pebble": True, "shortcut": "Ctrl+Shift+Space",
@@ -94,7 +94,7 @@ def test_language_saves_at_once_and_flips_rtl(browser, base):
     o = Onboarding(browser, base)
     o.next()
     o.page.click('[data-lang="ar"]')
-    o.page.wait_for_function("document.documentElement.dir === 'rtl'")
+    wait_for(o.page, "document.documentElement.dir === 'rtl'")
     assert o.calls("save_settings")[-1]["new"]["ui_lang"] == "ar"
     assert o.page.get_attribute('[data-lang="ar"]', "aria-pressed") == "true"
     o.shot("31-onboarding-language.png")
@@ -107,7 +107,7 @@ def test_key_step_opens_ai_studio_and_validates_before_moving_on(browser, base):
     assert o.calls("open_target")[-1] == {"kind": "aistudio"}
     o.page.fill("#key", " AIza-live ")
     o.page.click("#key-save")
-    o.page.wait_for_function("document.getElementById('mic').hidden === false")
+    wait_for(o.page, "document.getElementById('mic').hidden === false")
     assert o.calls("validate_key")[-1] == {"provider": "gemini", "key": "AIza-live"}
     assert o.page.input_value("#key") == ""
 
@@ -234,6 +234,7 @@ def main():
             try:
                 fn(browser, base)
                 errs = [e for o in OPEN for e in o.errors]
+                errs += take_violations()
                 assert not errs, f"page errors: {errs}"
                 print(f"ok   {fn.__name__}")
             except Exception as e:  # noqa: BLE001 - report every test, then fail the run

@@ -10,7 +10,7 @@ import sys
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
-from test_bubble import LANG_FAKE, OPEN, OUT, STUB, serve  # noqa: E402
+from test_bubble import LANG_FAKE, OPEN, OUT, STUB, serve, take_violations, wait_for  # noqa: E402
 
 DEFAULTS = {
     "dock": "bottom_right", "show_pebble": True, "shortcut": "Ctrl+Shift+Space",
@@ -168,7 +168,7 @@ def test_translate_target_picker_searches_and_saves_the_english_name(browser, ba
     s.page.wait_for_selector("#target-pop .langpick-item")
     assert s.page.locator("#target-pop .langpick-item").first.inner_text() == "Same as my language"
     s.page.fill("#target-pop input", "deu")
-    s.page.wait_for_function("document.querySelectorAll('#target-pop .langpick-item').length === 1")
+    wait_for(s.page, "document.querySelectorAll('#target-pop .langpick-item').length === 1")
     s.shot("29-settings-translate-target.png")
     s.page.click("#target-pop .langpick-item")
     assert s.calls("save_settings")[-1]["new"]["translate_target"] == "German"
@@ -277,7 +277,7 @@ def test_model_list_failure_falls_back_to_free_text(browser, base):
 def test_check_my_pc_runs_in_order_and_marks_failures(browser, base):
     s = Settings(browser, base, bad_checks=["mic"])
     s.page.click("#check-run")
-    s.page.wait_for_function("document.querySelectorAll('#checks .check.ok, #checks .check.bad').length === 7")
+    wait_for(s.page, "document.querySelectorAll('#checks .check.ok, #checks .check.bad').length === 7")
     assert [c["name"] for c in s.calls("check_pc")] == CHECKS
     assert s.page.locator("#checks .check.bad .name").all_inner_texts() == ["Microphone"]
     assert "Broken: mic" in s.text("#checks .check.bad .detail")
@@ -351,6 +351,7 @@ def main():
             try:
                 fn(browser, base)
                 errs = [e for s in OPEN for e in s.errors]
+                errs += take_violations()
                 assert not errs, f"page errors: {errs}"
                 print(f"ok   {fn.__name__}")
             except Exception as e:  # noqa: BLE001 - report every test, then fail the run

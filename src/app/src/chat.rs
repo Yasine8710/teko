@@ -300,13 +300,17 @@ pub fn open_window(app: &AppHandle) {
     }
     // Same app data dir as every other window: one WebView2 environment (Orbit lesson 6).
     // The native drop handler is off so the page gets ordinary drops (files, images).
-    let built = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("chat.html".into()))
-        .title("Teko chat")
-        .inner_size(940.0, 660.0)
-        .min_inner_size(640.0, 480.0)
-        .disable_drag_drop_handler()
-        .center()
-        .build();
+    let built = crate::lock::locked(WebviewWindowBuilder::new(
+        app,
+        LABEL,
+        WebviewUrl::App("chat.html".into()),
+    ))
+    .title("Teko chat")
+    .inner_size(940.0, 660.0)
+    .min_inner_size(640.0, 480.0)
+    .disable_drag_drop_handler()
+    .center()
+    .build();
     if let Err(e) = built {
         log(&format!("chat window failed: {e}"));
     }

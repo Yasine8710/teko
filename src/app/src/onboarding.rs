@@ -20,13 +20,17 @@ pub fn open(app: &AppHandle) {
         return;
     }
     // Same app data dir as every other window: one WebView2 environment (Orbit lesson 6).
-    let built = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("onboarding.html".into()))
-        .title("Welcome to Teko")
-        .inner_size(640.0, 580.0)
-        .resizable(false)
-        .maximizable(false)
-        .center()
-        .build();
+    let built = crate::lock::locked(WebviewWindowBuilder::new(
+        app,
+        LABEL,
+        WebviewUrl::App("onboarding.html".into()),
+    ))
+    .title("Welcome to Teko")
+    .inner_size(640.0, 580.0)
+    .resizable(false)
+    .maximizable(false)
+    .center()
+    .build();
     if let Err(e) = built {
         log(&format!("onboarding window failed: {e}"));
     }

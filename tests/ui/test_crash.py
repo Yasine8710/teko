@@ -10,7 +10,7 @@ import sys
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
-from test_bubble import OPEN, OUT, STUB, serve  # noqa: E402
+from test_bubble import OPEN, OUT, STUB, serve, take_violations, wait_for  # noqa: E402
 
 SETTINGS = {"ui_lang": "en", "crash_reports": True}
 REPORT = (
@@ -62,7 +62,7 @@ def test_send_discard_and_copy_call_the_right_commands(browser, base):
     c.page.click("#send")
     assert len(c.calls("crash_send")) == 1 and c.calls("crash_discard") == []
     c.page.click("#copy")
-    c.page.wait_for_function("document.getElementById('copy').textContent === 'Copied'")
+    wait_for(c.page, "document.getElementById('copy').textContent === 'Copied'")
     assert c.page.evaluate("window.__copied") == REPORT
     c.page.click("#discard")
     assert len(c.calls("crash_discard")) == 1
@@ -71,7 +71,7 @@ def test_send_discard_and_copy_call_the_right_commands(browser, base):
 def test_send_failure_is_shown(browser, base):
     c = Crash(browser, base, crash_send={"reject": "Windows could not open your browser."})
     c.page.click("#send")
-    c.page.wait_for_function("document.getElementById('msg').textContent !== ''")
+    wait_for(c.page, "document.getElementById('msg').textContent !== ''")
     assert c.text("#msg") == "Windows could not open your browser."
 
 
@@ -93,6 +93,7 @@ def main():
             try:
                 fn(browser, base)
                 errs = [e for c in OPEN for e in c.errors]
+                errs += take_violations()
                 assert not errs, f"page errors: {errs}"
                 print(f"ok   {fn.__name__}")
             except Exception as e:  # noqa: BLE001 - report every test, then fail the run

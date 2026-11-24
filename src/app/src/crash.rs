@@ -76,13 +76,17 @@ pub fn offer_if_pending(app: &AppHandle) {
         return;
     }
     // Same app data dir as every other window: one WebView2 environment (Orbit lesson 6).
-    let built = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("crash.html".into()))
-        .title("Teko closed unexpectedly")
-        .inner_size(560.0, 520.0)
-        .resizable(false)
-        .maximizable(false)
-        .center()
-        .build();
+    let built = crate::lock::locked(WebviewWindowBuilder::new(
+        app,
+        LABEL,
+        WebviewUrl::App("crash.html".into()),
+    ))
+    .title("Teko closed unexpectedly")
+    .inner_size(560.0, 520.0)
+    .resizable(false)
+    .maximizable(false)
+    .center()
+    .build();
     if let Err(e) = built {
         log(&format!("crash window failed: {e}"));
     }

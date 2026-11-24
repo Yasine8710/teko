@@ -10,7 +10,7 @@ import sys
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
-from test_bubble import OPEN, OUT, STUB, serve  # noqa: E402
+from test_bubble import OPEN, OUT, STUB, serve, take_violations, wait_for  # noqa: E402
 
 SETTINGS = {
     "dock": "bottom_right", "show_pebble": True, "shortcut": "Ctrl+Shift+Space",
@@ -238,7 +238,7 @@ def test_attachments_text_image_limits_and_unsupported(browser, base):
       const dt = new DataTransfer(); dt.items.add(png);
       document.getElementById('input').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
     }""")
-    c.page.wait_for_function("document.querySelectorAll('#attached .chip').length === 2")
+    wait_for(c.page, "document.querySelectorAll('#attached .chip').length === 2")
     c.drop("setup.exe", "application/octet-stream", "MZ")
     c.page.wait_for_selector(".note.oops")
     assert "setup.exe" in c.text(".note.oops")
@@ -257,7 +257,7 @@ def test_at_most_six_attachments_and_remove(browser, base):
     for i in range(7):
         c.drop(f"f{i}.txt", "text/plain", "x")
         c.page.wait_for_timeout(30)
-    c.page.wait_for_function("document.querySelectorAll('#attached .chip').length === 6")
+    wait_for(c.page, "document.querySelectorAll('#attached .chip').length === 6")
     assert "up to 6" in c.text(".note.oops")
     c.page.click("#attached .chip button")
     assert c.page.locator("#attached .chip").count() == 5
@@ -286,10 +286,10 @@ def test_search_marks_matches_as_text(browser, base):
     c.page.wait_for_selector("#list mark")
     assert c.page.locator("#list img").count() == 0
     c.page.fill("#search", "zzzz")
-    c.page.wait_for_function("document.getElementById('list').textContent === 'Nothing found.'")
+    wait_for(c.page, "document.getElementById('list').textContent === 'Nothing found.'")
     c.page.click('#search', click_count=3)
     c.page.fill("#search", "")
-    c.page.wait_for_function("document.querySelectorAll('#list .item').length === 2")
+    wait_for(c.page, "document.querySelectorAll('#list .item').length === 2")
     c.page.fill("#search", "rome")
     c.page.wait_for_selector("#list .item")
     c.page.click("#list .item")
@@ -303,7 +303,7 @@ def test_rename_and_delete_a_thread(browser, base):
     c.page.click("#rename")
     c.page.fill("#title-edit", "  Rome 2027 ")
     c.page.press("#title-edit", "Enter")
-    c.page.wait_for_function("document.getElementById('title').textContent === 'Rome 2027'")
+    wait_for(c.page, "document.getElementById('title').textContent === 'Rome 2027'")
     assert c.calls("chat_rename")[-1] == {"id": 1, "title": "Rome 2027"}
     assert "Rome 2027" in c.titles()
     c.page.click("#rename")
@@ -321,7 +321,7 @@ def test_wipe_needs_two_clicks_then_clears_everything(browser, base):
     assert c.text("#wipe") == "Click again to delete everything"
     assert c.calls("chat_wipe") == []
     c.page.click("#wipe")
-    c.page.wait_for_function("document.getElementById('list').textContent === 'Your chats will appear here.'")
+    wait_for(c.page, "document.getElementById('list').textContent === 'Your chats will appear here.'")
     assert len(c.calls("chat_wipe")) == 1
     assert c.text("#wipe") == "Delete all history" and c.visible(".welcome")
     c.shot("46-chat-wiped.png")
@@ -356,7 +356,7 @@ def test_open_from_bubble_by_initial_id_and_by_event(browser, base):
     c.page.wait_for_selector(".msg")
     assert c.text("#title") == "Fix my script"
     c.emit("chat://open", {"id": 1})
-    c.page.wait_for_function("document.getElementById('title').textContent === 'Trip to Rome'")
+    wait_for(c.page, "document.getElementById('title').textContent === 'Trip to Rome'")
 
 
 def test_wiped_event_resets_the_view(browser, base):
@@ -381,6 +381,7 @@ def main():
             try:
                 fn(browser, base)
                 errs = [e for c in OPEN for e in c.errors]
+                errs += take_violations()
                 assert not errs, f"page errors: {errs}"
                 print(f"ok   {fn.__name__}")
             except Exception as e:  # noqa: BLE001 - report every test, then fail the run

@@ -13,12 +13,16 @@ pub fn open(app: &AppHandle) {
         return;
     }
     // Same app data dir as every other window: one WebView2 environment (Orbit lesson 6).
-    let built = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("settings.html".into()))
-        .title("Teko settings")
-        .inner_size(620.0, 560.0)
-        .min_inner_size(520.0, 480.0)
-        .center()
-        .build();
+    let built = crate::lock::locked(WebviewWindowBuilder::new(
+        app,
+        LABEL,
+        WebviewUrl::App("settings.html".into()),
+    ))
+    .title("Teko settings")
+    .inner_size(620.0, 560.0)
+    .min_inner_size(520.0, 480.0)
+    .center()
+    .build();
     if let Err(e) = built {
         log(&format!("settings window failed: {e}"));
     }

@@ -4,6 +4,9 @@ mod bubble;
 mod chat;
 mod commands;
 mod crash;
+mod lock;
+#[cfg(test)]
+mod log_audit;
 mod onboarding;
 mod pebble;
 mod settings_win;
@@ -67,6 +70,7 @@ pub(crate) fn log(msg: &str) {
 fn main() {
     crash::install_hook();
     tauri::Builder::default()
+        .on_permission_request(lock::deny_permission)
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_single_instance::init(|_app, _args, _cwd| {

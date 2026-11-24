@@ -66,3 +66,9 @@ Run by the owner on their PC. Tick only after seeing it work. v1.0.0 ships only 
 - [ ] Ctrl+Shift+C copies the answer. A long answer shows its first lines with "Show full answer" and "Show less".
 - [ ] Settings > General > Close the bubble by itself: set 5 seconds, ask something, leave it alone: it closes. Typing or moving the pointer over it keeps it open.
 - [ ] "Continue in chat" after a follow-up opens a chat with the whole exchange, not just the last answer.
+
+## Hardening (#39)
+- [ ] FIRST: every window still works under the new content security policy: the bubble answers, Settings opens and saves, the chat streams, onboarding runs. (The policy was tested on the pages in a browser, not yet inside the real app: if a window is blank or its buttons do nothing, this is the suspect; the policy is in src/app/tauri.conf.json.)
+- [ ] A link or script cannot take a window away from Teko's own pages. Windows never show a permission prompt (microphone, camera, location).
+- [ ] After a long session, %APPDATA%\Teko\teko.log contains no text you selected, asked or said, no key, and no screenshot data.
+- [ ] A developer key in GEMINI_API_KEY (or ANTHROPIC_API_KEY, OPENAI_API_KEY) works when nothing is saved in Windows, and is never written to settings.json.

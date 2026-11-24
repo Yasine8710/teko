@@ -9,6 +9,7 @@ import pathlib
 import re
 import sys
 import threading
+import time
 
 from playwright.sync_api import sync_playwright
 
@@ -60,10 +61,44 @@ SELECTION = "Our meeting is moved to thursday becuase the client cant come on mo
 FIXED = "Our meeting is moved to Thursday because the client can't come on Monday."
 
 
+# Pages are served under the same content security policy the app ships with, so a page that
+# breaks it (an inline script, a remote file) fails its test instead of the live app.
+CSP = json.loads((ROOT / "src" / "app" / "tauri.conf.json").read_text(encoding="utf-8"))["app"]["security"]["csp"]
+VIOLATIONS = []
+
+
+def wait_for(page, expression, timeout=30000):
+    """Waits until the JavaScript expression is truthy. Playwright's own wait_for_function
+    evaluates a string, which the page's policy forbids, so this polls through the protocol."""
+    deadline = time.time() + timeout / 1000
+    while time.time() < deadline:
+        if page.evaluate(expression):
+            return
+        time.sleep(0.05)
+    raise TimeoutError(f"still false after {timeout} ms: {expression}")
+
+
+def take_violations():
+    """Policy violations the browser reported since the last call."""
+    time.sleep(0.05)
+    out, VIOLATIONS[:] = list(VIOLATIONS), []
+    return [f"CSP violation: {v}" for v in out]
+
+
 def serve():
     class Quiet(http.server.SimpleHTTPRequestHandler):
         def log_message(self, *args):
             pass
+
+        def end_headers(self):
+            self.send_header("Content-Security-Policy", f"{CSP}; report-uri /__csp")
+            super().end_headers()
+
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            VIOLATIONS.append(body.decode("utf-8", "replace")[:300])
+            self.send_response(204)
+            self.end_headers()
 
     handler = functools.partial(Quiet, directory=str(UI))
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
@@ -272,7 +307,7 @@ def test_translate_caret_picks_another_language_for_one_run(browser, base):
     assert b.page.locator("#lang-pop .langpick-item").all_inner_texts() == ["Arabic\nالعربية", "French\nFrançais", "German\nDeutsch"]
     b.page.fill("#lang-pop input", "f")
     assert b.calls("run_action") == [], "letters typed in the language box are not action keys"
-    b.page.wait_for_function("document.querySelectorAll('#lang-pop .langpick-item').length === 1")
+    wait_for(b.page, "document.querySelectorAll('#lang-pop .langpick-item').length === 1")
     b.shot("14-translate-languages.png")
     b.page.keyboard.press("Enter")
     assert b.calls("run_action")[-1]["action"] == {"kind": "run", "id": "translate", "target_lang": "French"}
@@ -358,7 +393,7 @@ def test_auto_close_waits_for_quiet(browser, base):
     _answered(b)
     b.page.wait_for_timeout(300)
     assert b.calls("bubble_close") == []
-    b.page.wait_for_function("window.__calls.some((c) => c[0] === 'bubble_close')", timeout=3000)
+    wait_for(b.page, "window.__calls.some((c) => c[0] === 'bubble_close')", timeout=3000)
     typing = Bubble(browser, base, text_state(auto_close=1))
     _answered(typing)
     typing.page.fill("#ask", "a follow-up I am typing")
@@ -368,6 +403,16 @@ def test_auto_close_waits_for_quiet(browser, base):
     _answered(never)
     never.page.wait_for_timeout(1500)
     assert never.calls("bubble_close") == []
+
+
+def test_the_content_security_policy_is_enforced_by_the_harness(browser, base):
+    b = Bubble(browser, base, text_state())
+    take_violations()
+    b.page.evaluate("""() => { const s = document.createElement('script'); s.textContent = 'window.__injected = 1'; document.head.append(s); }""")
+    assert b.page.evaluate("window.__injected") is None, "an inline script must not run"
+    found = take_violations()
+    assert found and "script-src" in found[0], found
+    b.errors.clear()
 
 
 def test_paste_failure_says_copied(browser, base):
@@ -482,7 +527,7 @@ def test_ai_error_and_stale_events(browser, base):
 
 def test_flip_classes_follow_placement(browser, base):
     b = Bubble(browser, base, text_state(), bubble_resize={"flip_x": True, "flip_y": False})
-    b.page.wait_for_function("document.getElementById('bubble').classList.contains('flip-x')")
+    wait_for(b.page, "document.getElementById('bubble').classList.contains('flip-x')")
     assert "flip-y" not in b.page.get_attribute("#bubble", "class")
 
 
@@ -499,6 +544,7 @@ def main():
             try:
                 fn(browser, base)
                 errs = [e for b in OPEN for e in b.errors]
+                errs += take_violations()
                 assert not errs, f"page errors: {errs}"
                 print(f"ok   {fn.__name__}")
             except Exception as e:  # noqa: BLE001 - report every test, then fail the run

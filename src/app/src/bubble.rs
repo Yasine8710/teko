@@ -94,17 +94,21 @@ fn window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         return Ok(w);
     }
     // Same app data dir as every other window: one WebView2 environment (Orbit lesson 6).
-    let w = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("bubble.html".into()))
-        .title("Teko")
-        .transparent(true)
-        .decorations(false)
-        .always_on_top(true)
-        .skip_taskbar(true)
-        .shadow(false)
-        .resizable(false)
-        .visible(false)
-        .inner_size(400.0, 200.0)
-        .build()?;
+    let w = crate::lock::locked(WebviewWindowBuilder::new(
+        app,
+        LABEL,
+        WebviewUrl::App("bubble.html".into()),
+    ))
+    .title("Teko")
+    .transparent(true)
+    .decorations(false)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .shadow(false)
+    .resizable(false)
+    .visible(false)
+    .inner_size(400.0, 200.0)
+    .build()?;
     let app2 = app.clone();
     w.on_window_event(move |e| {
         if let WindowEvent::Focused(false) = e {
@@ -233,9 +237,27 @@ pub(crate) fn provider(name: &str) -> Option<Provider> {
     })
 }
 
-/// The stored key. Err means Credential Manager failed (logged).
+/// The environment variable a developer can set instead of saving a key.
+pub(crate) fn env_key_name(provider: &str) -> Option<&'static str> {
+    match provider {
+        "gemini" => Some("GEMINI_API_KEY"),
+        "anthropic" => Some("ANTHROPIC_API_KEY"),
+        "openai" => Some("OPENAI_API_KEY"),
+        _ => None,
+    }
+}
+
+/// The saved key, else the provider's environment variable (for developers; never saved).
+/// Err means Credential Manager failed (logged).
 fn key_for(name: &str) -> Result<Option<String>, ()> {
-    keys::get(keys::SERVICE, name).map_err(|e| log(&format!("credential read failed: {e:?}")))
+    let saved = keys::get(keys::SERVICE, name)
+        .map_err(|e| log(&format!("credential read failed: {e:?}")))?;
+    Ok(saved.or_else(|| {
+        env_key_name(name)
+            .and_then(|v| std::env::var(v).ok())
+            .map(|k| k.trim().to_string())
+            .filter(|k| !k.is_empty())
+    }))
 }
 
 /// Ollama runs locally and needs no key.
@@ -605,6 +627,15 @@ mod tests {
         );
         assert_eq!(r.system.as_deref(), Some("sys"));
         assert!(r.messages.iter().step_by(2).all(|m| m.role == Role::User));
+    }
+
+    #[test]
+    fn developer_key_variables_exist_only_for_providers_with_keys() {
+        assert_eq!(env_key_name("gemini"), Some("GEMINI_API_KEY"));
+        assert_eq!(env_key_name("anthropic"), Some("ANTHROPIC_API_KEY"));
+        assert_eq!(env_key_name("openai"), Some("OPENAI_API_KEY"));
+        assert_eq!(env_key_name("ollama"), None);
+        assert_eq!(env_key_name("evil"), None);
     }
 
     #[test]

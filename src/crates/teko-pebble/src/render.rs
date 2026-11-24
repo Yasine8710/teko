@@ -20,6 +20,62 @@ pub fn render_bgra(svg: &[u8], size: u32) -> Result<Vec<u8>, String> {
     Ok(buf)
 }
 
+/// Bilinear sample of premultiplied BGRA at (x, y) in pixels; outside the image is transparent.
+fn sample(src: &[u8], size: u32, x: f32, y: f32) -> [f32; 4] {
+    let (x0, y0) = (x.floor(), y.floor());
+    let (fx, fy) = (x - x0, y - y0);
+    let at = |ix: i32, iy: i32| -> [f32; 4] {
+        if ix < 0 || iy < 0 || ix >= size as i32 || iy >= size as i32 {
+            return [0.0; 4];
+        }
+        let i = ((iy as u32 * size + ix as u32) * 4) as usize;
+        [
+            src[i] as f32,
+            src[i + 1] as f32,
+            src[i + 2] as f32,
+            src[i + 3] as f32,
+        ]
+    };
+    let (a, b, c, d) = (
+        at(x0 as i32, y0 as i32),
+        at(x0 as i32 + 1, y0 as i32),
+        at(x0 as i32, y0 as i32 + 1),
+        at(x0 as i32 + 1, y0 as i32 + 1),
+    );
+    let mut out = [0.0; 4];
+    for k in 0..4 {
+        out[k] =
+            (a[k] * (1.0 - fx) + b[k] * fx) * (1.0 - fy) + (c[k] * (1.0 - fx) + d[k] * fx) * fy;
+    }
+    out
+}
+
+/// Scales `src` by `sx` along the direction `angle` (radians) and by `sy` across it, about the
+/// centre, keeping the size. This is how Pebble stretches along its flight and squashes on
+/// arrival; the picture is resampled, not re-rendered, so a frame costs well under a millisecond.
+pub fn deform(src: &[u8], size: u32, sx: f32, sy: f32, angle: f32) -> Vec<u8> {
+    let n = size as usize;
+    let mut out = vec![0u8; n * n * 4];
+    let (sx, sy) = (sx.max(0.05), sy.max(0.05));
+    let (c, s) = (angle.cos(), angle.sin());
+    let mid = (size as f32 - 1.0) / 2.0;
+    for y in 0..n {
+        for x in 0..n {
+            // Destination to source: undo the rotation, the scale, then rotate back.
+            let (dx, dy) = (x as f32 - mid, y as f32 - mid);
+            let (u, v) = (dx * c + dy * s, -dx * s + dy * c);
+            let (u, v) = (u / sx, v / sy);
+            let (px, py) = (u * c - v * s + mid, u * s + v * c + mid);
+            let p = sample(src, size, px, py);
+            let i = (y * n + x) * 4;
+            for k in 0..4 {
+                out[i + k] = p[k].round().clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -56,6 +112,89 @@ mod tests {
     fn bad_svg_is_an_error_not_a_panic() {
         assert!(render_bgra(b"<svg", 32).is_err());
     }
+    fn alpha_sum(b: &[u8]) -> u64 {
+        b.as_chunks::<4>().0.iter().map(|p| p[3] as u64).sum()
+    }
+
+    #[test]
+    fn deform_by_one_is_the_same_picture() {
+        let b = render_bgra(PEBBLE_SVG, 64).unwrap();
+        let d = deform(&b, 64, 1.0, 1.0, 0.0);
+        let worst = b
+            .iter()
+            .zip(&d)
+            .map(|(a, c)| (*a as i32 - *c as i32).abs())
+            .max()
+            .unwrap();
+        assert!(worst <= 2, "identity moved pixels by {worst}");
+        let rot = deform(&b, 64, 1.0, 1.0, 1.3);
+        assert!(
+            b.iter()
+                .zip(&rot)
+                .map(|(a, c)| (*a as i32 - *c as i32).abs())
+                .max()
+                .unwrap()
+                <= 2,
+            "no scale means no change at any angle"
+        );
+    }
+
+    #[test]
+    fn deform_scales_the_area_and_stays_premultiplied() {
+        let b = render_bgra(PEBBLE_SVG, 80).unwrap();
+        let (base, half, wide) = (
+            alpha_sum(&b),
+            alpha_sum(&deform(&b, 80, 0.5, 0.5, 0.0)),
+            alpha_sum(&deform(&b, 80, 1.1, 0.9, 0.0)),
+        );
+        assert!(
+            (half as f64 / base as f64 - 0.25).abs() < 0.03,
+            "half size is a quarter of the area: {half} of {base}"
+        );
+        assert!(
+            (wide as f64 / base as f64 - 0.99).abs() < 0.04,
+            "1.1 x 0.9 keeps nearly the same area"
+        );
+        for p in deform(&b, 80, 1.15, 0.85, 0.7).as_chunks::<4>().0 {
+            assert!(p[0] <= p[3] && p[1] <= p[3] && p[2] <= p[3]);
+        }
+    }
+
+    #[test]
+    fn deform_stretches_along_the_given_direction() {
+        let b = render_bgra(PEBBLE_SVG, 80).unwrap();
+        let extent = |img: &[u8], horizontal: bool| -> u32 {
+            let cols: Vec<u32> = (0..80u32)
+                .filter(|i| {
+                    (0..80u32).any(|j| {
+                        let (x, y) = if horizontal { (*i, j) } else { (j, *i) };
+                        img[((y * 80 + x) * 4 + 3) as usize] > 128
+                    })
+                })
+                .collect();
+            cols.last().unwrap() - cols.first().unwrap()
+        };
+        let along_x = deform(&b, 80, 1.1, 0.9, 0.0);
+        let along_y = deform(&b, 80, 1.1, 0.9, std::f32::consts::FRAC_PI_2);
+        assert!(
+            extent(&along_x, true) > extent(&b, true)
+                && extent(&along_x, false) < extent(&b, false)
+        );
+        assert!(
+            extent(&along_y, false) > extent(&b, false)
+                && extent(&along_y, true) < extent(&b, true)
+        );
+    }
+
+    #[test]
+    fn deform_never_panics_on_odd_input() {
+        let b = render_bgra(PEBBLE_SVG, 16).unwrap();
+        for (sx, sy) in [(0.0, 0.0), (-1.0, 3.0), (50.0, 50.0), (f32::NAN, 1.0)] {
+            assert_eq!(deform(&b, 16, sx, sy, 0.3).len(), b.len());
+        }
+        assert_eq!(deform(&[], 0, 1.0, 1.0, 0.0).len(), 0);
+    }
+
     #[test]
     fn zero_size_is_an_error() {
         assert!(render_bgra(PEBBLE_SVG, 0).is_err());

@@ -76,3 +76,20 @@ Run by the owner on their PC. Tick only after seeing it work. v1.0.0 ships only 
 ## Start with Windows and second launch (#38)
 - [ ] Settings > General > Start with Windows: turn it on, sign out and in: Teko is in the tray and the shortcut works. Turn it off in Task Manager > Startup: the box in Settings shows off next time.
 - [ ] Starting Teko a second time opens Settings in the running one (or focuses the welcome window) and never creates a second tray icon.
+
+## Shortcuts and read aloud (#34 #18)
+
+- [ ] All four shortcuts work from another app; main tap and hold still behave as before.
+- [ ] Chat opens with Alt+Q and a saved lone F-key.
+- [ ] Reserved, duplicate and bare letter/digit shortcuts show plain errors.
+- [ ] Another app owning a replacement leaves every previous shortcut working.
+- [ ] Rebinding several shortcuts rolls back if a later registration fails.
+- [ ] Read selection, then press its shortcut again or Esc in the source app: speech stops.
+- [ ] Esc during capture, translation or synthesis prevents late speech.
+- [ ] Translate-and-read uses the UI language; missing voices fall back automatically.
+- [ ] Voice, speed (0.5-2) and read-answers preference survive restart; Preview uses them.
+- [ ] Pebble uses its happy mood while speaking and returns when speech ends or stops.
+- [ ] Finished short answers are read entirely; long answers stop near 800 characters.
+- [ ] First Esc in the bubble stops speech; second Esc closes it. Holding Esc never closes it.
+- [ ] A cancelled or superseded answer never starts speaking later.
+- [ ] Missing voices and playback failures show plain notices.

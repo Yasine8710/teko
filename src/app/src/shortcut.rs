@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use tauri_plugin_notification::NotificationExt;
-use teko_core::shortcut::{Gesture, TapHold, HOLD_MS};
+use teko_core::shortcut::{accelerator, Gesture, Slot, TapHold, HOLD_MS, SLOTS};
 
 static CLASSIFIER: Mutex<TapHold> = Mutex::new(TapHold::new());
 /// Modifier wait (600 ms) + Ctrl+C answer (400 ms) + UIA, with room for a slow app.
@@ -22,58 +22,101 @@ fn classifier() -> std::sync::MutexGuard<'static, TapHold> {
     CLASSIFIER.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Registers `accel`. On failure: log, a plain-words notification and a tray tooltip.
-pub fn init(app: &AppHandle, accel: &str) {
-    let res = accel
+fn parsed(value: &str, slot: Slot) -> Result<Shortcut, String> {
+    accelerator(value, slot)?
         .parse::<Shortcut>()
-        .map_err(|e| (e.to_string(), false))
-        .and_then(|sc| {
-            app.global_shortcut()
-                .on_shortcut(sc, |app, _, ev| on_event(app, ev.state))
-                .map_err(|e| (e.to_string(), true))
-        });
-    if let Err((e, taken)) = res {
-        log(&format!("shortcut {accel} not registered: {e}"));
-        let msg = if taken {
-            format!("{accel} is used by another app. Pick another shortcut in Settings.")
-        } else {
-            format!("Teko cannot read the shortcut \"{accel}\". Pick another shortcut in Settings.")
-        };
-        if let Err(e) = app.notification().builder().title("Teko").body(&msg).show() {
-            log(&format!("notification failed: {e}"));
-        }
-        if let Some(tray) = app.tray_by_id("teko") {
-            let _ = tray.set_tooltip(Some(&format!("Teko: {msg}")));
+        .map_err(|_| format!("Teko cannot read the shortcut \"{value}\"."))
+}
+
+fn register(app: &AppHandle, slot: Slot, key: Shortcut) -> Result<(), String> {
+    app.global_shortcut()
+        .on_shortcut(key, move |app, _, ev| {
+            if slot == Slot::Main {
+                on_event(app, ev.state);
+            } else if ev.state == ShortcutState::Pressed {
+                let a = app.clone();
+                let _ = app.run_on_main_thread(move || match slot {
+                    Slot::Chat => crate::chat::open_window(&a),
+                    Slot::Speak => crate::read_aloud::selection(&a, false),
+                    Slot::Translate => crate::read_aloud::selection(&a, true),
+                    Slot::Main => {}
+                });
+            }
+        })
+        .map_err(|e| {
+            log(&format!("shortcut registration failed: {e}"));
+            "That shortcut is used by another app. Pick another shortcut.".into()
+        })
+}
+
+/// A conflict at startup leaves the other shortcuts working.
+pub fn init(app: &AppHandle, settings: &teko_core::settings::Settings) {
+    for (slot, value) in SLOTS.into_iter().zip(settings.shortcuts()) {
+        if let Err(msg) = parsed(value, slot).and_then(|key| register(app, slot, key)) {
+            let msg = format!("{value}: {msg}");
+            log(&msg);
+            let _ = app.notification().builder().title("Teko").body(&msg).show();
+            if let Some(tray) = app.tray_by_id("teko") {
+                let _ = tray.set_tooltip(Some(&format!("Teko: {msg}")));
+            }
         }
     }
 }
 
-/// Moves the shortcut to `new`. On failure the old one stays registered and the error is plain
-/// words for the settings window.
-pub fn rebind(app: &AppHandle, old: &str, new: &str) -> Result<(), String> {
-    if old == new {
-        return Ok(());
-    }
-    let sc = new
-        .parse::<Shortcut>()
-        .map_err(|_| format!("Teko cannot read the shortcut \"{new}\"."))?;
-    let gs = app.global_shortcut();
-    let old_sc = old.parse::<Shortcut>().ok();
-    if let Some(o) = old_sc {
-        let _ = gs.unregister(o);
-    }
-    if let Err(e) = gs.on_shortcut(sc, |app, _, ev| on_event(app, ev.state)) {
-        log(&format!("shortcut {new} not registered: {e}"));
-        if let Some(o) = old_sc {
-            let _ = gs.on_shortcut(o, |app, _, ev| on_event(app, ev.state));
-        }
-        return Err(format!(
-            "{new} is used by another app. Pick another shortcut."
-        ));
-    }
-    // A conflict at startup leaves a warning in the tooltip; the shortcut works now.
+/// A conflict at startup leaves a warning in the tray tooltip; call this once shortcuts work.
+pub fn clear_conflict_notice(app: &AppHandle) {
     if let Some(tray) = app.tray_by_id("teko") {
         let _ = tray.set_tooltip(Some("Teko"));
+    }
+}
+
+/// Register first: a rejected replacement never releases the working shortcut.
+pub fn rebind(app: &AppHandle, slot: Slot, old: &str, new: &str) -> Result<(), String> {
+    let new_key = parsed(new, slot)?;
+    let old_key = parsed(old, slot).ok();
+    if old_key == Some(new_key) && app.global_shortcut().is_registered(new_key) {
+        return Ok(());
+    }
+    register(app, slot, new_key)?;
+    if let Some(old_key) =
+        old_key.filter(|key| *key != new_key && app.global_shortcut().is_registered(*key))
+    {
+        if let Err(e) = app.global_shortcut().unregister(old_key) {
+            let _ = app.global_shortcut().unregister(new_key);
+            log(&format!("shortcut release failed: {e}"));
+            return Err("Windows could not change that shortcut. Try again.".into());
+        }
+    }
+    Ok(())
+}
+
+pub fn rebind_all(
+    app: &AppHandle,
+    old: &teko_core::settings::Settings,
+    new: &teko_core::settings::Settings,
+) -> Result<(), String> {
+    let mut changed = Vec::new();
+    for ((slot, before), after) in SLOTS.into_iter().zip(old.shortcuts()).zip(new.shortcuts()) {
+        if before == after {
+            continue;
+        }
+        let registered =
+            parsed(before, slot).is_ok_and(|key| app.global_shortcut().is_registered(key));
+        if let Err(e) = rebind(app, slot, before, after) {
+            for (slot, before, after, registered) in changed.into_iter().rev() {
+                if registered {
+                    if let Err(rollback) = rebind(app, slot, after, before) {
+                        log(&rollback);
+                    }
+                } else if let Ok(key) = parsed(after, slot) {
+                    if let Err(rollback) = app.global_shortcut().unregister(key) {
+                        log(&rollback.to_string());
+                    }
+                }
+            }
+            return Err(e);
+        }
+        changed.push((slot, before, after, registered));
     }
     Ok(())
 }
@@ -141,6 +184,23 @@ pub fn on_hold_end(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn canonical_shortcuts_parse_for_windows() {
+        for value in [
+            "Ctrl+Shift+Space",
+            "Alt+Q",
+            "Ctrl+Alt+R",
+            "Ctrl+Alt+T",
+            "Win+Home",
+            "Ctrl+ArrowUp",
+            "Alt+Comma",
+            "Ctrl+F24",
+        ] {
+            assert!(parsed(value, Slot::Main).is_ok(), "{value}");
+        }
+        assert!(parsed("F8", Slot::Chat).is_ok());
+    }
 
     #[test]
     fn default_shortcut_parses() {

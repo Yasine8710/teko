@@ -5,6 +5,120 @@ pub const HOLD_MS: u64 = 250;
 pub const DEFAULT: &str = "Ctrl+Shift+Space";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Slot {
+    Main,
+    Chat,
+    Speak,
+    Translate,
+}
+
+pub const SLOTS: [Slot; 4] = [Slot::Main, Slot::Chat, Slot::Speak, Slot::Translate];
+
+/// Canonical spelling makes modifier order and aliases irrelevant to conflicts.
+pub fn accelerator(value: &str, slot: Slot) -> Result<String, String> {
+    let mut mods = [false; 4];
+    let mut key = None;
+    for part in value.split('+') {
+        let part = part.trim().to_ascii_uppercase();
+        let modifier = match part.as_str() {
+            "CTRL" | "CONTROL" => Some(0),
+            "ALT" => Some(1),
+            "SHIFT" => Some(2),
+            "WIN" | "SUPER" | "META" => Some(3),
+            _ => None,
+        };
+        if let Some(i) = modifier {
+            if mods[i] {
+                return Err("Use each modifier only once.".into());
+            }
+            mods[i] = true;
+        } else {
+            let part = match part.as_str() {
+                "ESC" => "ESCAPE".to_string(),
+                "DEL" => "DELETE".to_string(),
+                _ => part,
+            };
+            let function = part
+                .strip_prefix('F')
+                .and_then(|n| n.parse::<u8>().ok())
+                .is_some_and(|n| (1..=24).contains(&n) && part == format!("F{n}"));
+            let valid = (part.len() == 1 && part.as_bytes()[0].is_ascii_alphanumeric())
+                || function
+                || matches!(
+                    part.as_str(),
+                    "SPACE"
+                        | "TAB"
+                        | "ENTER"
+                        | "ESCAPE"
+                        | "BACKSPACE"
+                        | "DELETE"
+                        | "INSERT"
+                        | "HOME"
+                        | "END"
+                        | "PAGEUP"
+                        | "PAGEDOWN"
+                        | "ARROWUP"
+                        | "ARROWDOWN"
+                        | "ARROWLEFT"
+                        | "ARROWRIGHT"
+                        | "COMMA"
+                        | "PERIOD"
+                        | "SLASH"
+                        | "BACKSLASH"
+                        | "SEMICOLON"
+                        | "QUOTE"
+                        | "BRACKETLEFT"
+                        | "BRACKETRIGHT"
+                        | "MINUS"
+                        | "EQUAL"
+                        | "BACKQUOTE"
+                );
+            if !valid || key.replace((part, function)).is_some() {
+                return Err("Choose one letter, number, function key or navigation key.".into());
+            }
+        }
+    }
+    let (key, function) = key.ok_or("Add a key after the modifiers.")?;
+    if !mods.iter().any(|m| *m) && !(slot == Slot::Chat && function) {
+        return Err("Hold Ctrl, Alt, Shift or Win with the key.".into());
+    }
+    let mut parts: Vec<&str> = ["CTRL", "ALT", "SHIFT", "SUPER"]
+        .into_iter()
+        .zip(mods)
+        .filter_map(|(name, used)| used.then_some(name))
+        .collect();
+    parts.push(&key);
+    let canonical = parts.join("+");
+    if [
+        "CTRL+C",
+        "CTRL+V",
+        "CTRL+X",
+        "CTRL+Z",
+        "ALT+F4",
+        "SUPER+L",
+        "CTRL+ALT+DELETE",
+        "CTRL+SHIFT+ESCAPE",
+    ]
+    .contains(&canonical.as_str())
+    {
+        return Err("That shortcut is reserved by Windows. Choose another.".into());
+    }
+    Ok(canonical)
+}
+
+pub fn validate_all(values: [&str; 4]) -> Result<(), String> {
+    let mut seen = Vec::new();
+    for (slot, value) in SLOTS.into_iter().zip(values) {
+        let value = accelerator(value, slot)?;
+        if seen.contains(&value) {
+            return Err("Choose a different shortcut for each action.".into());
+        }
+        seen.push(value);
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Gesture {
     Tap,
     HoldStart,
@@ -115,5 +229,68 @@ mod tests {
         let mut c = TapHold::new();
         assert_eq!(c.release(5), vec![]);
         assert_eq!(c.tick(500), None);
+    }
+}
+
+#[cfg(test)]
+mod accelerator_tests {
+    use super::*;
+    #[test]
+    fn modifiers_and_keys() {
+        for value in ["Ctrl+A", "Alt+1", "Shift+Space", "Win+Home", "Ctrl+Alt+F24"] {
+            assert!(accelerator(value, Slot::Main).is_ok(), "{value}");
+        }
+        for value in [
+            "",
+            "A",
+            "1",
+            "Space",
+            "Ctrl",
+            "Ctrl+",
+            "Ctrl+A+B",
+            "Ctrl+Ctrl+A",
+            "Ctrl+Nope",
+            "Ctrl+F25",
+            "Ctrl+F01",
+        ] {
+            assert!(accelerator(value, Slot::Main).is_err(), "{value}");
+        }
+    }
+    #[test]
+    fn function_keys_only_stand_alone_for_chat() {
+        for slot in SLOTS {
+            assert_eq!(accelerator("F8", slot).is_ok(), slot == Slot::Chat);
+        }
+    }
+    #[test]
+    fn reserved_shortcuts_and_aliases() {
+        for value in [
+            "Ctrl+C",
+            "Ctrl+V",
+            "Ctrl+X",
+            "Ctrl+Z",
+            "Alt+F4",
+            "Win+L",
+            "Ctrl+Alt+Delete",
+            "Ctrl+Shift+Esc",
+            "shift+control+Escape",
+            "META+l",
+        ] {
+            assert!(accelerator(value, Slot::Chat).is_err(), "{value}");
+        }
+        assert!(accelerator("Ctrl+Shift+C", Slot::Main).is_ok());
+    }
+    #[test]
+    fn duplicate_shortcuts_use_canonical_spelling() {
+        assert!(validate_all([DEFAULT, "Alt+Q", "Ctrl+Alt+R", "Ctrl+Alt+T"]).is_ok());
+        for i in 1..4 {
+            let mut values = [DEFAULT, "Alt+Q", "Ctrl+Alt+R", "Ctrl+Alt+T"];
+            values[i] = "shift+control+space";
+            assert!(validate_all(values).is_err());
+        }
+        assert_eq!(
+            accelerator("Win+Q", Slot::Main),
+            accelerator("Super+Q", Slot::Main)
+        );
     }
 }

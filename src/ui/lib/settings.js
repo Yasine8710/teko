@@ -6,6 +6,7 @@ const { invoke } = window.__TAURI__.core;
 const $ = (id) => document.getElementById(id);
 
 const CHECKS = ["capture", "ocr", "mic", "speaker", "search", "provider", "internet"];
+const SHORTCUTS = ["shortcut", "chat_shortcut", "speak_shortcut", "translate_shortcut"];
 const MODIFIER_CODES = /^(Control|Shift|Alt|Meta)(Left|Right)$/;
 
 let cur = null; // the settings in force
@@ -18,12 +19,16 @@ function say(text, kind = "") {
 }
 
 function fill() {
-  $("shortcut").textContent = cur.shortcut;
+  for (const field of SHORTCUTS) $(field).textContent = cur[field];
   $("lang").value = cur.ui_lang;
   $("tone").value = cur.rewrite_tone;
   $("autoclose").value = String(cur.auto_close_secs);
   $("target").textContent = cur.translate_target || t("lang.auto");
   $("mic").value = cur.mic;
+  $("tts_voice").value = cur.tts_voice ?? "";
+  $("tts_speed").value = cur.tts_speed ?? 1;
+  $("tts-speed-value").textContent = t("set.tts_speed.value", { speed: cur.tts_speed ?? 1 });
+  $("read_answers").checked = cur.read_answers ?? false;
   $("provider").value = cur.provider;
   $("show").checked = cur.show_pebble;
   $("crash").checked = cur.crash_reports;
@@ -55,6 +60,7 @@ async function relabel() {
   apply();
   fillAutoClose();
   $("advanced").label = t("set.advanced");
+  await loadVoices();
 }
 
 function showTab(name) {
@@ -64,31 +70,32 @@ function showTab(name) {
 }
 
 /** "Ctrl+Shift+Space" from a keydown, or null while only modifiers are down. */
-function accel(e) {
+function accel(e, allowFunction) {
   if (MODIFIER_CODES.test(e.code)) return null;
   const mods = [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Super"].filter(Boolean);
   const k = e.code.replace(/^Key/, "").replace(/^Digit/, "");
-  return mods.length ? [...mods, k].join("+") : "";
+  return mods.length ? [...mods, k].join("+") : allowFunction && /^F([1-9]|1[0-9]|2[0-4])$/.test(k) ? k : "";
 }
 
-function listenForShortcut() {
-  const btn = $("shortcut");
+function listenForShortcut(field) {
+  const btn = $(field);
+  if (btn.classList.contains("listening")) return;
   btn.classList.add("listening");
   btn.textContent = t("set.shortcut.press");
   const done = () => {
     btn.classList.remove("listening");
     btn.removeEventListener("keydown", onKey);
     btn.removeEventListener("blur", done);
-    btn.textContent = cur.shortcut;
+    btn.textContent = cur[field];
   };
   const onKey = (e) => {
     e.preventDefault();
     if (e.key === "Escape") return done();
-    const a = accel(e);
+    const a = accel(e, field === "chat_shortcut");
     if (a === null) return;
     if (a === "") return say(t("set.shortcut.needs_modifier"), "oops");
     done();
-    save({ shortcut: a });
+    save({ [field]: a });
   };
   btn.addEventListener("keydown", onKey);
   btn.addEventListener("blur", done);
@@ -278,18 +285,45 @@ async function runChecks() {
   run.disabled = false;
 }
 
+async function loadVoices() {
+  const select = $("tts_voice");
+  try {
+    const voices = await invoke("list_voices");
+    const options = [["", t("set.tts_voice.default")]];
+    if (cur.tts_voice && !voices.some((v) => v.id === cur.tts_voice)) {
+      options.push([cur.tts_voice, t("set.tts_voice.missing")]);
+    }
+    for (const v of voices) options.push([v.id, `${v.name} (${v.lang})`]);
+    select.disabled = false;
+    select.replaceChildren(...options.map(([id, name]) => new Option(name, id)));
+    select.value = cur.tts_voice ?? "";
+    $("tts-voice-help").textContent = t(voices.length ? "set.tts_voice.help" : "set.tts_voice.none");
+    $("tts-preview").disabled = voices.length === 0;
+  } catch (e) {
+    select.replaceChildren(new Option(t("set.tts_voice.default"), ""));
+    select.disabled = true;
+    $("tts-preview").disabled = true;
+    $("tts-voice-help").textContent = String(e);
+  }
+}
+
 async function main() {
   cur = await invoke("get_settings");
   await relabel();
   fill();
   for (const b of document.querySelectorAll("[data-tab]")) b.addEventListener("click", () => showTab(b.dataset.tab));
   showTab("general");
-  $("shortcut").addEventListener("click", listenForShortcut);
+  for (const field of SHORTCUTS) $(field).addEventListener("click", () => listenForShortcut(field));
   $("lang").addEventListener("change", (e) => save({ ui_lang: e.target.value }));
   $("tone").addEventListener("change", (e) => save({ rewrite_tone: e.target.value }));
   $("autoclose").addEventListener("change", (e) => save({ auto_close_secs: Number(e.target.value) }));
   $("autostart").addEventListener("change", setAutostart);
   setupTargetPicker();
+  $("tts_voice").addEventListener("change", (e) => save({ tts_voice: e.target.value }));
+  $("tts_speed").addEventListener("input", (e) => { $("tts-speed-value").textContent = t("set.tts_speed.value", { speed: e.target.value }); });
+  $("tts_speed").addEventListener("change", (e) => save({ tts_speed: Number(e.target.value) }));
+  $("read_answers").addEventListener("change", (e) => save({ read_answers: e.target.checked }));
+  $("tts-preview").addEventListener("click", () => invoke("preview_speech", { text: t("set.tts_preview.text") }).catch((e) => say(String(e), "oops")));
   $("mic").addEventListener("change", (e) => save({ mic: e.target.value }));
   $("provider").addEventListener("change", (e) => save({ provider: e.target.value, model: "" }));
   $("show").addEventListener("change", (e) => save({ show_pebble: e.target.checked }));

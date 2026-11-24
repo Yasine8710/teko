@@ -14,13 +14,16 @@ pub enum Corner {
 use std::io;
 use std::path::{Path, PathBuf};
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub dock: Corner,
     pub show_pebble: bool,
     /// Global shortcut, e.g. "Ctrl+Shift+Space".
     pub shortcut: String,
+    pub chat_shortcut: String,
+    pub speak_shortcut: String,
+    pub translate_shortcut: String,
     /// AI provider: gemini, anthropic, openai or ollama. Its key lives in Credential Manager.
     pub provider: String,
     /// Empty: the provider's default model.
@@ -37,6 +40,9 @@ pub struct Settings {
     pub translate_target: String,
     /// Microphone id from Windows; empty is the default microphone.
     pub mic: String,
+    pub tts_voice: String,
+    pub tts_speed: f64,
+    pub read_answers: bool,
     /// Write a crash report when Teko panics and offer to send it next start. Off by default.
     pub crash_reports: bool,
     /// Set by the last onboarding step. An older settings file lacks it, so it shows once.
@@ -49,6 +55,9 @@ impl Default for Settings {
             dock: Corner::BottomRight,
             show_pebble: true,
             shortcut: crate::shortcut::DEFAULT.into(),
+            chat_shortcut: "Alt+Q".into(),
+            speak_shortcut: "Ctrl+Alt+R".into(),
+            translate_shortcut: "Ctrl+Alt+T".into(),
             provider: "gemini".into(),
             model: String::new(),
             ui_lang: "en".into(),
@@ -57,9 +66,23 @@ impl Default for Settings {
             rewrite_tone: "default".into(),
             translate_target: String::new(),
             mic: String::new(),
+            tts_voice: String::new(),
+            tts_speed: 1.0,
+            read_answers: false,
             crash_reports: false,
             onboarded: false,
         }
+    }
+}
+
+impl Settings {
+    pub fn shortcuts(&self) -> [&str; 4] {
+        [
+            &self.shortcut,
+            &self.chat_shortcut,
+            &self.speak_shortcut,
+            &self.translate_shortcut,
+        ]
     }
 }
 
@@ -116,6 +139,18 @@ mod tests {
         pairs: &'a [(&'a str, &'a str)],
     ) -> impl Fn(&str) -> Option<std::ffi::OsString> + 'a {
         move |k| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| v.into())
+    }
+
+    #[test]
+    fn speech_preferences_round_trip() {
+        let s = Settings {
+            tts_voice: "installed-voice".into(),
+            tts_speed: 1.5,
+            read_answers: true,
+            ..Default::default()
+        };
+        let saved = serde_json::to_string(&s).unwrap();
+        assert_eq!(serde_json::from_str::<Settings>(&saved).unwrap(), s);
     }
 
     #[test]
@@ -183,9 +218,15 @@ mod tests {
         let s = load(&p);
         assert_eq!(s.dock, Corner::TopRight);
         assert!(s.show_pebble);
-        assert_eq!(s.shortcut, "Ctrl+Shift+Space");
+        assert_eq!(
+            s.shortcuts(),
+            ["Ctrl+Shift+Space", "Alt+Q", "Ctrl+Alt+R", "Ctrl+Alt+T"]
+        );
         assert_eq!((s.provider.as_str(), s.model.as_str()), ("gemini", ""));
         assert_eq!(s.ui_lang, "en");
+        assert_eq!(s.tts_voice, "");
+        assert_eq!(s.tts_speed, 1.0);
+        assert!(!s.read_answers);
     }
 
     #[test]

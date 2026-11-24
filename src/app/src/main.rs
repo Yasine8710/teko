@@ -9,6 +9,7 @@ mod lock;
 mod log_audit;
 mod onboarding;
 mod pebble;
+mod read_aloud;
 mod settings_win;
 mod shortcut;
 mod voice;
@@ -103,6 +104,9 @@ fn main() {
             crash::crash_send,
             crash::crash_discard,
             voice::list_mics,
+            read_aloud::list_voices,
+            read_aloud::preview_speech,
+            read_aloud::stop_speech,
             onboarding::practice_run,
             onboarding::finish_onboarding,
             onboarding::open_target,
@@ -173,7 +177,6 @@ fn main() {
             let sep = PredefinedMenuItem::separator(app)?;
             let menu = Menu::with_items(app, &[&talk, &show, &dock, &prefs, &sep, &quit])?;
 
-            let accel = s.shortcut.clone();
             app.manage(chat::ChatState::default());
             app.manage(TrayItems {
                 show: show.clone(),
@@ -224,7 +227,14 @@ fn main() {
                     }
                 })
                 .build(app)?;
-            shortcut::init(app.handle(), &accel); // after the tray: a conflict sets its tooltip
+            shortcut::init(
+                app.handle(),
+                &app.state::<State>()
+                    .0
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .clone(),
+            ); // after the tray: a conflict sets its tooltip
             if first_run {
                 onboarding::open(app.handle());
             }

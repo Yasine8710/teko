@@ -37,6 +37,21 @@ pub struct Open {
     pub auto_close: u32,
 }
 
+impl Open {
+    /// The Ask bubble with no selection: it says `notice`, or waits for the transcription `voice`.
+    pub(crate) fn ask(s: &Settings, notice: Option<&'static str>, voice: Option<u64>) -> Self {
+        Open {
+            lang: s.ui_lang.clone(),
+            mode: "ask",
+            selection: String::new(),
+            notice,
+            voice,
+            actions: Vec::new(),
+            auto_close: s.auto_close_secs,
+        }
+    }
+}
+
 /// One action as the bubble needs it.
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 pub struct ActionView {
@@ -164,6 +179,7 @@ pub fn close(app: &AppHandle) {
     let Some(old) = session().take() else {
         return;
     };
+    crate::read_aloud::stop_speech(app.clone());
     if let Some(c) = old.cancel {
         c.cancel(); // stop streaming: nobody will see it
     }
@@ -463,6 +479,7 @@ pub fn run_action(app: AppHandle, id: u64, action: Action) -> Result<(), String>
             x.history.clear();
         }
     }
+    crate::read_aloud::stop_speech(app.clone());
     set_mood(&app, Mood::Thinking);
     tauri::async_runtime::spawn(async move {
         let res = retry_on_quota(QUOTA_RETRY_DELAY, || {
@@ -534,8 +551,17 @@ fn finish(app: &AppHandle, id: u64, ran: &Ran, res: Result<String, AiError>) {
         Ok(text) => {
             let text = text.trim().to_string();
             let diff = kind.is_edit().then(|| word_diff(selection.trim(), &text));
-            let _ = app.emit_to(LABEL, "ai://done", Done { id, text, diff });
+            let _ = app.emit_to(
+                LABEL,
+                "ai://done",
+                Done {
+                    id,
+                    text: text.clone(),
+                    diff,
+                },
+            );
             set_mood(app, Mood::Happy);
+            crate::read_aloud::answer(app, &text);
         }
         Err(AiError::Cancelled) => {}
         Err(e) => {

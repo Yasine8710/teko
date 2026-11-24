@@ -14,9 +14,12 @@ from test_bubble import LANG_FAKE, OPEN, OUT, STUB, serve, take_violations, wait
 
 DEFAULTS = {
     "dock": "bottom_right", "show_pebble": True, "shortcut": "Ctrl+Shift+Space",
+    "tts_voice": "", "tts_speed": 1.0, "read_answers": False,
+    "chat_shortcut": "Alt+Q", "speak_shortcut": "Ctrl+Alt+R", "translate_shortcut": "Ctrl+Alt+T",
     "provider": "gemini", "model": "", "ui_lang": "en", "mic": "", "crash_reports": False, "rewrite_tone": "default", "translate_target": "", "auto_close_secs": 0,
 }
 MODELS = {"default": "gemini-3.8-flash", "models": ["gemini-3.8-flash", "gemini-3.8-pro"], "error": None}
+VOICES = [{"id": "en1", "name": "English voice", "lang": "en-US"}, {"id": "fr1", "name": "French voice", "lang": "fr-FR"}]
 MICS = [{"id": "{0.0.1}.abc", "name": "Headset (USB)", "is_default": True}, {"id": "{0.0.1}.def", "name": "Webcam mic", "is_default": False}]
 CHECKS = ["capture", "ocr", "mic", "speaker", "search", "provider", "internet"]
 
@@ -51,7 +54,7 @@ class Settings:
         self.page = browser.new_page(viewport={"width": 620, "height": 560}, device_scale_factor=2)
         self.errors = []
         self.page.on("pageerror", lambda e: self.errors.append(str(e)))
-        res = {"get_settings": {**DEFAULTS, **(settings or {})}, "has_key": False, "provider_models": MODELS, "list_mics": MICS, "get_autostart": False}
+        res = {"get_settings": {**DEFAULTS, **(settings or {})}, "has_key": False, "provider_models": MODELS, "list_mics": MICS, "get_autostart": False, "list_voices": VOICES}
         res.update(responses)
         self.page.add_init_script(STUB % json.dumps(res))
         self.page.add_init_script(LANG_FAKE)
@@ -363,6 +366,77 @@ def test_delete_key_in_privacy(browser, base):
     s.page.click("#key-delete")
     assert s.calls("delete_key")[-1] == {"provider": "gemini"}
     assert s.text("#msg") == "Key deleted."
+
+
+def test_four_shortcuts_share_capture(browser, base):
+    s = Settings(browser, base)
+    for field, keys, value in [("chat_shortcut", "F8", "F8"), ("speak_shortcut", "Control+Alt+Y", "Ctrl+Alt+Y"), ("translate_shortcut", "Control+Alt+U", "Ctrl+Alt+U")]:
+        s.page.click(f"#{field}")
+        s.page.press(f"#{field}", keys)
+        s.page.wait_for_function("!document.querySelector('.listening')")
+        assert s.calls("save_settings")[-1]["new"][field] == value
+    no_raw_keys(s)
+
+
+def test_extra_shortcut_rejection_and_cancel(browser, base):
+    s = Settings(browser, base, save_settings={"reject": "Choose a different shortcut for each action."})
+    s.page.click("#speak_shortcut")
+    s.page.press("#speak_shortcut", "Escape")
+    assert not s.calls("save_settings")
+    s.page.click("#speak_shortcut")
+    s.page.press("#speak_shortcut", "r")
+    assert not s.calls("save_settings")
+    s.page.press("#speak_shortcut", "Escape")
+    assert s.text("#speak_shortcut") == "Ctrl+Alt+R"
+    s.page.click("#speak_shortcut")
+    s.page.press("#speak_shortcut", "Alt+Q")
+    s.page.wait_for_selector(".msg.oops")
+    assert s.text("#speak_shortcut") == "Ctrl+Alt+R"
+    assert "different shortcut" in s.text("#msg")
+
+
+def test_voice_settings_save_and_preview(browser, base):
+    s = Settings(browser, base)
+    s.tab("voice")
+    assert not s.page.is_checked("#read_answers")
+    assert s.page.input_value("#tts_speed") == "1"
+    s.page.select_option("#tts_voice", "fr1")
+    assert s.calls("save_settings")[-1]["new"]["tts_voice"] == "fr1"
+    s.page.locator("#tts_speed").fill("1.5")
+    s.page.locator("#tts_speed").dispatch_event("change")
+    s.page.wait_for_function("__calls.filter(c => c[0] === 'save_settings').at(-1)[1].new.tts_speed === 1.5")
+    assert s.text("#tts-speed-value") == "1.5x"
+    s.page.check("#read_answers")
+    assert s.calls("save_settings")[-1]["new"]["read_answers"] is True
+    s.page.click("#tts-preview")
+    assert "Teko" in s.calls("preview_speech")[-1]["text"]
+    no_raw_keys(s)
+
+
+def test_voice_list_missing_empty_and_error(browser, base):
+    missing = Settings(browser, base, settings={"tts_voice": "gone"})
+    missing.tab("voice")
+    assert missing.page.input_value("#tts_voice") == "gone"
+    assert "unavailable" in missing.text("#tts_voice")
+    empty = Settings(browser, base, list_voices=[])
+    empty.tab("voice")
+    assert empty.page.is_disabled("#tts-preview")
+    assert "No Windows voices" in empty.text("#tts-voice-help")
+    bad = Settings(browser, base, list_voices={"reject": "Windows could not list voices."})
+    bad.tab("voice")
+    assert bad.page.is_disabled("#tts-preview")
+    assert "could not list" in bad.text("#tts-voice-help")
+
+
+def test_voice_save_failure_restores_controls(browser, base):
+    s = Settings(browser, base, save_settings={"reject": "Windows could not save your settings."})
+    s.tab("voice")
+    s.page.click("#read_answers")
+    s.page.wait_for_selector(".msg.oops")
+    assert not s.page.is_checked("#read_answers")
+    s.page.select_option("#tts_voice", "fr1")
+    s.page.wait_for_function("document.querySelector('#tts_voice').value === ''")
+    assert "could not save" in s.text("#msg")
 
 
 def main():

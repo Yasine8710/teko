@@ -278,13 +278,21 @@ document.addEventListener("keydown", (e) => {
   if (e.target.closest?.(".langpick")) return; // the language box handles its own keys
   if (e.key === "Escape") {
     e.preventDefault();
-    // First Esc empties a follow-up you started typing; the next one closes the bubble.
-    if (e.target === ask && ask.value !== "") {
-      ask.value = "";
-      typed = false;
-      return;
-    }
-    return close();
+    if (e.repeat) return; // holding Esc must not close the bubble
+    // Esc order: stop speech, then empty a follow-up you started typing, then close.
+    const field = e.target;
+    invoke("stop_speech")
+      .then((stopped) => {
+        if (stopped) return;
+        if (field === ask && ask.value !== "") {
+          ask.value = "";
+          typed = false;
+          return;
+        }
+        close();
+      })
+      .catch((err) => noticeText(String(err)));
+    return;
   }
   if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "c" && bubble.dataset.state === "done") {
     e.preventDefault();

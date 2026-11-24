@@ -168,15 +168,7 @@ fn open_bubble(app: &AppHandle, voice: u64, notice: Option<&'static str>) {
     } else {
         Mood::Oops
     });
-    let open = Open {
-        lang: s.ui_lang,
-        mode: "ask",
-        selection: String::new(),
-        notice,
-        voice: (voice != 0).then_some(voice),
-        actions: Vec::new(),
-        auto_close: s.auto_close_secs,
-    };
+    let open = Open::ask(&s, notice, (voice != 0).then_some(voice));
     bubble::show(app, open, 0, bubble::anchor_or_cursor(anchor));
 }
 

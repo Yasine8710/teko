@@ -50,8 +50,7 @@ pub fn delete_key(provider: String) -> Result<(), String> {
 
 const LANGS: [&str; 5] = ["en", "fr", "ar", "es", "de"];
 
-/// What the settings window may save. The shortcut is checked by `shortcut::rebind`, which owns
-/// the registration.
+/// Validate settings before touching global registrations or the saved file.
 fn validate(s: &Settings) -> Result<(), String> {
     known(&s.provider)?;
     if !LANGS.contains(&s.ui_lang.as_str()) {
@@ -70,9 +69,13 @@ fn validate(s: &Settings) -> Result<(), String> {
     if s.mic.chars().count() > 300 {
         return Err("That microphone id is too long.".into());
     }
-    if s.shortcut.trim().is_empty() {
-        return Err("The shortcut is empty.".into());
+    if !s.tts_speed.is_finite() || !(0.5..=2.0).contains(&s.tts_speed) {
+        return Err("Choose a reading speed between 0.5 and 2.".into());
     }
+    if s.tts_voice.chars().count() > 1000 {
+        return Err("That voice id is too long.".into());
+    }
+    teko_core::shortcut::validate_all(s.shortcuts())?;
     Ok(())
 }
 
@@ -131,19 +134,25 @@ pub fn save_settings(
     state: tauri::State<State>,
     new: Settings,
 ) -> Result<Settings, String> {
+    static SAVE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _save = SAVE.lock().unwrap_or_else(|e| e.into_inner());
     validate(&new)?;
     let old = state.0.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let mut new = keep_server_fields(&old, new);
     new.actions.tidy();
-    shortcut::rebind(&app, &old.shortcut, &new.shortcut)?;
-    *state.0.lock().unwrap_or_else(|e| e.into_inner()) = new.clone();
-    crate::sync_tray(&app, &new);
-    crate::crash::set_enabled(new.crash_reports);
-    pebble::apply(&new); // never under the lock: apply() may re-enter via the display hook
+    shortcut::rebind_all(&app, &old, &new)?;
     if let Err(e) = settings::save(&settings::default_path(), &new) {
+        if let Err(rollback) = shortcut::rebind_all(&app, &new, &old) {
+            log(&rollback);
+        }
         log(&format!("settings save failed: {e}"));
         return Err("Windows could not save your settings.".into());
     }
+    *state.0.lock().unwrap_or_else(|e| e.into_inner()) = new.clone();
+    shortcut::clear_conflict_notice(&app);
+    crate::sync_tray(&app, &new);
+    crate::crash::set_enabled(new.crash_reports);
+    pebble::apply(&new); // never under the lock: apply() may re-enter via the display hook
     Ok(new)
 }
 
@@ -346,6 +355,29 @@ pub async fn check_pc(state: tauri::State<'_, State>, name: String) -> Result<Ch
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn speech_settings_reject_invalid_rates_and_long_ids() {
+        for speed in [f64::NAN, f64::INFINITY, 0.49, 2.01] {
+            assert!(validate(&Settings {
+                tts_speed: speed,
+                ..Default::default()
+            })
+            .is_err());
+        }
+        for speed in [0.5, 1.0, 2.0] {
+            assert!(validate(&Settings {
+                tts_speed: speed,
+                ..Default::default()
+            })
+            .is_ok());
+        }
+        assert!(validate(&Settings {
+            tts_voice: "x".repeat(1001),
+            ..Default::default()
+        })
+        .is_err());
+    }
 
     #[test]
     fn validate_refuses_unknown_provider_language_and_empty_shortcut() {

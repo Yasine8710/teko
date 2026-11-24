@@ -66,9 +66,22 @@
 </nav>
 <main>
   <section id="general" role="tabpanel">
+    <h2 data-i18n="set.shortcuts"></h2>
     <div class="row">
       <div><div class="label" data-i18n="set.shortcut"></div><div class="help" data-i18n="set.shortcut.help"></div></div>
       <div class="ctl"><button class="keycap" id="shortcut"></button></div>
+    </div>
+    <div class="row">
+      <div><div class="label" data-i18n="set.chat_shortcut"></div><div class="help" data-i18n="set.chat_shortcut.help"></div></div>
+      <div class="ctl"><button class="keycap" id="chat_shortcut"></button></div>
+    </div>
+    <div class="row">
+      <div><div class="label" data-i18n="set.speak_shortcut"></div><div class="help" data-i18n="set.speak_shortcut.help"></div></div>
+      <div class="ctl"><button class="keycap" id="speak_shortcut"></button></div>
+    </div>
+    <div class="row">
+      <div><div class="label" data-i18n="set.translate_shortcut"></div><div class="help" data-i18n="set.translate_shortcut.help"></div></div>
+      <div class="ctl"><button class="keycap" id="translate_shortcut"></button></div>
     </div>
     <div class="row">
       <div><div class="label" data-i18n="set.lang"></div><div class="help" data-i18n="set.lang.help"></div></div>
@@ -148,6 +161,22 @@
     <div class="row">
       <div><div class="label" data-i18n="set.mic"></div><div class="help" id="mic-help" data-i18n="set.mic.help"></div></div>
       <div class="ctl"><select id="mic"></select></div>
+    </div>
+    <div class="row">
+      <div><label class="label" for="tts_voice" data-i18n="set.tts_voice"></label><div class="help" id="tts-voice-help" data-i18n="set.tts_voice.help"></div></div>
+      <div class="ctl"><select id="tts_voice"></select></div>
+    </div>
+    <div class="row">
+      <div><label class="label" for="tts_speed" data-i18n="set.tts_speed"></label><div class="help" data-i18n="set.tts_speed.help"></div></div>
+      <div class="ctl"><input id="tts_speed" type="range" min="0.5" max="2" step="0.1"><output id="tts-speed-value" for="tts_speed"></output></div>
+    </div>
+    <div class="row">
+      <div><div class="label" data-i18n="set.tts_preview"></div><div class="help" data-i18n="set.tts_preview.help"></div></div>
+      <div class="ctl"><button class="btn" id="tts-preview" data-i18n="set.tts_preview"></button></div>
+    </div>
+    <div class="row">
+      <div><label class="label" for="read_answers" data-i18n="set.read_answers"></label><div class="help" data-i18n="set.read_answers.help"></div></div>
+      <div class="ctl"><input id="read_answers" type="checkbox"></div>
     </div>
   </section>
 

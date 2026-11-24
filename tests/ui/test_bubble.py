@@ -531,6 +531,28 @@ def test_flip_classes_follow_placement(browser, base):
     assert "flip-y" not in b.page.get_attribute("#bubble", "class")
 
 
+def test_escape_stops_speech_before_closing(browser, base):
+    b = Bubble(browser, base, text_state(), stop_speech=True)
+    b.page.keyboard.press("Escape")
+    b.page.wait_for_function("__calls.some(c => c[0] === 'stop_speech')")
+    assert not b.calls("bubble_close")
+    b.page.evaluate("__responses.stop_speech = false")
+    b.page.keyboard.press("Escape")
+    b.page.wait_for_function("__calls.some(c => c[0] === 'bubble_close')")
+    assert len(b.calls("bubble_close")) == 1
+
+
+def test_held_escape_does_not_close_after_stopping(browser, base):
+    b = Bubble(browser, base, text_state(), stop_speech=True)
+    b.page.keyboard.down("Escape")
+    b.page.wait_for_function("__calls.some(c => c[0] === 'stop_speech')")
+    b.page.evaluate("__responses.stop_speech = false")
+    b.page.keyboard.down("Escape")
+    b.page.keyboard.up("Escape")
+    assert len(b.calls("stop_speech")) == 1
+    assert not b.calls("bubble_close")
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     srv = serve()

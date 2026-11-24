@@ -1,8 +1,12 @@
 //! Read answers aloud: Windows.Media.SpeechSynthesis voices, played with a MediaPlayer.
 //!
 //! Call from a worker thread, not the UI thread: synthesis blocks until the audio is ready.
-use std::sync::Mutex;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex,
+};
 use windows::core::HSTRING;
+use windows::Foundation::TypedEventHandler;
 use windows::Media::Core::MediaSource;
 use windows::Media::Playback::MediaPlayer;
 use windows::Media::SpeechSynthesis::{SpeechSynthesisStream, SpeechSynthesizer, VoiceInformation};
@@ -19,8 +23,65 @@ pub struct Voice {
     pub lang: String,
 }
 
-/// The one voice playing now. Kept alive here, because dropping the player stops the sound.
-static PLAYER: Mutex<Option<MediaPlayer>> = Mutex::new(None);
+/// A request exists before capture or synthesis, so Esc also cancels pending work.
+#[derive(Clone, Default)]
+pub struct Speech {
+    cancelled: Arc<AtomicBool>,
+    finished: Arc<AtomicBool>,
+    failed: Arc<AtomicBool>,
+}
+
+impl Speech {
+    pub fn cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Acquire)
+    }
+    pub fn finished(&self) -> bool {
+        self.finished.load(Ordering::Acquire)
+    }
+    pub fn failed(&self) -> bool {
+        self.failed.load(Ordering::Acquire)
+    }
+}
+
+struct Playback {
+    speech: Speech,
+    player: Option<MediaPlayer>,
+}
+static PLAYER: Mutex<Option<Playback>> = Mutex::new(None);
+
+/// Supersedes both pending synthesis and current playback.
+pub fn begin() -> Speech {
+    let speech = Speech::default();
+    let old = PLAYER
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .replace(Playback {
+            speech: speech.clone(),
+            player: None,
+        });
+    cancel(old);
+    speech
+}
+
+fn cancel(old: Option<Playback>) {
+    if let Some(old) = old {
+        old.speech.cancelled.store(true, Ordering::Release);
+        if let Some(p) = old.player {
+            let _ = p.Pause();
+            let _ = p.Close();
+        }
+    }
+}
+
+fn rate(speed: f64) -> Result<f64> {
+    if speed.is_finite() && (0.5..=2.0).contains(&speed) {
+        Ok(speed)
+    } else {
+        Err(windows::core::Error::from_hresult(
+            windows::Win32::Foundation::E_INVALIDARG,
+        ))
+    }
+}
 
 fn com() {
     // S_FALSE or RPC_E_CHANGED_MODE (already an STA) are both fine for WinRT calls.
@@ -58,9 +119,16 @@ pub fn pick_voice<'a>(voices: &'a [Voice], wanted: Option<&str>, lang: &str) -> 
         .or_else(|| (!want.is_empty()).then(|| voices.iter().find(|v| base(&v.lang) == want))?)
 }
 
-fn synth(text: &str, wanted: Option<&str>, lang: &str) -> Result<SpeechSynthesisStream> {
+fn synth(
+    text: &str,
+    wanted: Option<&str>,
+    lang: &str,
+    speed: f64,
+) -> Result<SpeechSynthesisStream> {
     com();
+    let speed = rate(speed)?;
     let s = SpeechSynthesizer::new()?;
+    s.Options()?.SetSpeakingRate(speed)?;
     let all: Vec<VoiceInformation> = SpeechSynthesizer::AllVoices()?.into_iter().collect();
     let voices = all.iter().map(voice).collect::<Result<Vec<_>>>()?;
     if let Some(v) = pick_voice(&voices, wanted, lang) {
@@ -72,7 +140,7 @@ fn synth(text: &str, wanted: Option<&str>, lang: &str) -> Result<SpeechSynthesis
 
 /// The spoken text as audio bytes (a WAV stream), without playing it.
 pub fn synthesize(text: &str, voice: Option<&str>, lang: &str) -> Result<Vec<u8>> {
-    let stream = synth(text, voice, lang)?;
+    let stream = synth(text, voice, lang, 1.0)?;
     let size = stream.Size()? as u32;
     let r = DataReader::CreateDataReader(&stream.GetInputStreamAt(0)?)?;
     let got = r.LoadAsync(size)?.get()?;
@@ -83,29 +151,90 @@ pub fn synthesize(text: &str, voice: Option<&str>, lang: &str) -> Result<Vec<u8>
 
 /// Stops anything playing, then speaks `text`. Returns once playback has started.
 pub fn speak(text: &str, voice: Option<&str>, lang: &str) -> Result<()> {
-    stop();
-    let stream = synth(text, voice, lang)?;
+    speak_with_rate(&begin(), text, voice, lang, 1.0)
+}
+
+/// Synthesis stays off the UI thread. A cancelled request can never start late playback.
+pub fn speak_with_rate(
+    speech: &Speech,
+    text: &str,
+    voice: Option<&str>,
+    lang: &str,
+    speed: f64,
+) -> Result<()> {
+    if speech.cancelled() {
+        return Ok(());
+    }
+    let stream = synth(text, voice, lang, speed)?;
+    if speech.cancelled() {
+        return Ok(());
+    }
     let player = MediaPlayer::new()?;
+    let finished = speech.finished.clone();
+    player.MediaEnded(&TypedEventHandler::new(move |_, _| {
+        finished.store(true, Ordering::Release);
+        Ok(())
+    }))?;
+    let finished = speech.finished.clone();
+    let failed = speech.failed.clone();
+    player.MediaFailed(&TypedEventHandler::new(move |_, _| {
+        failed.store(true, Ordering::Release);
+        finished.store(true, Ordering::Release);
+        Ok(())
+    }))?;
     player.SetSource(&MediaSource::CreateFromStream(
         &stream,
         &stream.ContentType()?,
     )?)?;
-    player.Play()?;
-    *PLAYER.lock().unwrap_or_else(|e| e.into_inner()) = Some(player);
+    let mut current = PLAYER.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(current) = current
+        .as_mut()
+        .filter(|p| Arc::ptr_eq(&p.speech.cancelled, &speech.cancelled))
+    {
+        if !speech.cancelled() {
+            player.Play()?;
+            current.player = Some(player);
+        }
+    }
     Ok(())
 }
 
-/// Stops speech (Esc, or a new summon). No-op when nothing plays.
+/// Stops pending synthesis as well as playback. No-op when nothing plays.
 pub fn stop() {
-    if let Some(p) = PLAYER.lock().unwrap_or_else(|e| e.into_inner()).take() {
-        let _ = p.Pause();
-        let _ = p.Close();
-    }
+    let old = PLAYER.lock().unwrap_or_else(|e| e.into_inner()).take();
+    cancel(old);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn speaking_rate_bounds() {
+        for speed in [0.5, 1.0, 2.0] {
+            assert_eq!(rate(speed).unwrap(), speed);
+        }
+        for speed in [0.49, 2.01, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert!(rate(speed).is_err());
+        }
+    }
+
+    #[test]
+    fn pending_speech_is_cancelled_before_synthesis() {
+        let speech = begin();
+        stop();
+        assert!(speech.cancelled());
+        assert!(speak_with_rate(&speech, "Never spoken", None, "en", 1.0).is_ok());
+    }
+
+    #[test]
+    fn newer_request_cancels_pending_speech() {
+        let first = begin();
+        let second = begin();
+        assert!(first.cancelled());
+        assert!(!second.cancelled());
+        stop();
+    }
 
     fn v(id: &str, lang: &str) -> Voice {
         Voice {

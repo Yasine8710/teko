@@ -7,3 +7,4 @@ pub mod history;
 pub mod languages;
 pub mod settings;
 pub mod shortcut;
+pub mod speech;

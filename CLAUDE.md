@@ -1,4 +1,5 @@
 # Teko agent rules
+- Code questions: `graphify query "<q>"` first (graph in graphify-out/, gitignored). Refresh after changes: `graphify update .`.
 - Spec: knowledge/spec.md. Plans: knowledge/plans/. Read the relevant section, not the whole file.
 - Cargo commands run in src/. Gate: scripts/check.ps1 must pass before each commit.
 - Commits: one line, past tense, `<Action>: <What> (<Metrics>). <Details>.` No co-author trailer.

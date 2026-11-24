@@ -209,5 +209,9 @@
   "err.ocr_language": "Windows has no text-reading language installed for that. Add one in Windows Settings > Language.",
   "err.ocr_failed": "Teko could not read the text in that area. You can still ask about the picture.",
   "err.screen_failed": "Teko could not take a picture of that area. Try again.",
-  "status.fallback": "Answered by {model} (yours was busy)"
+  "status.fallback": "Answered by {model} (yours was busy)",
+  "foot.ask": "ask",
+  "foot.follow": "ask a follow-up",
+  "foot.replace": "replace",
+  "foot.close": "close"
 }

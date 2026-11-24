@@ -162,6 +162,7 @@ function open(s) {
   bubble.dataset.mode = s.mode;
   session.actions ??= [];
   autoClose = s.auto_close ?? 0;
+  bubble.classList.remove("can-replace");
   stopAutoClose();
   answer.classList.remove("collapsed");
   $("expand").hidden = true;
@@ -241,6 +242,7 @@ function onDone({ id, text, diff, note }) {
   // Text read from the screen has no window to paste back into.
   const pasteable = session.mode === "text" && session.source !== "screen";
   $("replace").hidden = !(current.kind !== "answer" && pasteable) || unchanged;
+  bubble.classList.toggle("can-replace", !$("replace").hidden);
   $("copy").textContent = t("button.copy");
   $("to-chat").hidden = false;
   ask.placeholder = t("ask.follow_up");

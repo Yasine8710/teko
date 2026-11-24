@@ -19,8 +19,8 @@ pub fn open(app: &AppHandle) {
         WebviewUrl::App("settings.html".into()),
     ))
     .title("Teko settings")
-    .inner_size(620.0, 560.0)
-    .min_inner_size(520.0, 480.0)
+    .inner_size(840.0, 620.0)
+    .min_inner_size(720.0, 520.0)
     .center()
     .build();
     if let Err(e) = built {

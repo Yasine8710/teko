@@ -51,7 +51,7 @@ window.__TAURI__.core.invoke = (cmd, args) => {
 class Settings:
     def __init__(self, browser, base, settings=None, **responses):
         OPEN.append(self)
-        self.page = browser.new_page(viewport={"width": 620, "height": 560}, device_scale_factor=2)
+        self.page = browser.new_page(viewport={"width": 840, "height": 620}, device_scale_factor=2)
         self.errors = []
         self.page.on("pageerror", lambda e: self.errors.append(str(e)))
         res = {"get_settings": {**DEFAULTS, **(settings or {})}, "has_key": False, "provider_models": MODELS, "list_mics": MICS, "get_autostart": False, "list_voices": VOICES}

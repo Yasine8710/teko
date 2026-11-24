@@ -7,144 +7,124 @@
 <style>
   html, body { background: transparent; overflow: hidden; }
   /* Room for the shadow inside the transparent window. */
-  body { padding: 14px 16px 20px; user-select: none; }
+  body { padding: 16px 18px 28px; user-select: none; }
 
+  /* The card: a pearl hairline edge, soft shadow. It grows out of Pebble a beat after Pebble
+     lands, so flight and bubble read as one movement. The corner nearest Pebble is the tail. */
   .bubble {
     position: relative;
-    width: 368px;
+    width: 440px;
+    display: flex; flex-direction: column; gap: 12px;
+    padding: 14px 16px 12px;
+    border: 1.5px solid transparent;
     border-radius: var(--radius-bubble);
-    background: var(--card);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 0 0 1px var(--line),
-      0 18px 40px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.35);
-    padding: 12px 14px 14px;
+    background: linear-gradient(var(--card), var(--card)) padding-box, var(--pearl) border-box;
+    box-shadow: var(--shadow-card);
     opacity: 0;
-    transform: translateY(4px) scale(0.97);
+    transform: translateY(8px) scale(0.96);
     transform-origin: 0 100%;
-    transition: opacity 0.14s ease-out, transform 0.32s var(--spring), border-radius 0.2s;
+    transition: opacity 0.18s var(--ease) 0.12s, transform 0.38s var(--spring) 0.12s;
   }
   .bubble.shown { opacity: 1; transform: none; }
-  /* The small corner points at Pebble; it moves when the bubble flips. */
-  .bubble.flip-x { border-radius: 18px 18px 6px 18px; transform-origin: 100% 100%; }
-  .bubble.flip-y { border-radius: 6px 18px 18px 18px; transform-origin: 0 0; }
-  .bubble.flip-x.flip-y { border-radius: 18px 6px 18px 18px; transform-origin: 100% 0; }
+  .bubble.flip-x { border-radius: 22px 22px 8px 22px; transform-origin: 100% 100%; }
+  .bubble.flip-y { border-radius: 8px 22px 22px 22px; transform-origin: 0 0; }
+  .bubble.flip-x.flip-y { border-radius: 22px 8px 22px 22px; transform-origin: 100% 0; }
 
-  header { display: flex; align-items: center; gap: 7px; height: 18px; }
+  /* Reading order, whatever order the markup is in: who and what, the answer, what you can do
+     with it, more things to try, then the box to ask. */
+  header { order: 0; } .quote { order: 1; } .shot { order: 2; } .notice { order: 3; } .answer { order: 4; }
+  .actions { order: 5; } #tools { order: 6; } #chips { order: 7; } #more { order: 8; } .lang-pop { order: 9; }
+  .ask-row { order: 10; } .foot { order: 11; }
+
+  header { display: flex; align-items: center; gap: 8px; min-height: 20px; }
   .dot {
-    width: 9px; height: 9px; border-radius: 50%;
+    width: 10px; height: 10px; border-radius: 50%;
     background: var(--pearl);
-    box-shadow: 0 0 0 2px rgba(159, 212, 255, 0.14);
-    transition: box-shadow 0.2s;
+    box-shadow: 0 0 0 3px rgba(185, 198, 255, 0.28);
+    transition: box-shadow 0.25s, background 0.25s;
   }
-  .bubble[data-mood="thinking"] .dot { box-shadow: 0 0 0 2px rgba(159, 212, 255, 0.5); }
-  .bubble[data-mood="happy"] .dot { box-shadow: 0 0 0 2px rgba(159, 240, 228, 0.5); }
-  .bubble[data-mood="oops"] .dot { background: var(--oops); box-shadow: 0 0 0 2px rgba(255, 154, 168, 0.3); }
-  .name { color: var(--accent); font-size: 11.5px; font-weight: 600; letter-spacing: 0.01em; }
-  .status { color: var(--muted); font-size: 11.5px; }
-  .status:not(:empty)::before { content: "·"; margin: 0 6px 0 1px; }
-  .esc { margin-inline-start: auto; display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 11px; }
+  .bubble[data-mood="thinking"] .dot { animation: breathe 1.6s ease-in-out infinite; }
+  .bubble[data-mood="happy"] .dot { box-shadow: 0 0 0 3px rgba(46, 156, 130, 0.3); }
+  .bubble[data-mood="oops"] .dot { background: var(--oops); box-shadow: 0 0 0 3px rgba(212, 71, 107, 0.22); }
+  @keyframes breathe { 50% { box-shadow: 0 0 0 6px rgba(185, 198, 255, 0.4); } }
+  .name { color: var(--accent); font-size: 12px; font-weight: 700; letter-spacing: 0.01em; }
+  .status { color: var(--muted); font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .status:not(:empty)::before { content: "·"; margin: 0 7px 0 1px; }
+  .esc { margin-inline-start: auto; display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 11px; flex: none; }
 
   .quote {
-    margin-top: 9px;
-    padding-inline-start: 9px;
-    border-inline-start: 2px solid var(--line);
-    color: var(--muted);
-    font-size: 12px;
+    padding: 8px 12px; border-radius: 12px; background: var(--surface-2);
+    color: var(--muted); font-size: 12.5px;
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
     white-space: pre-wrap; word-break: break-word;
   }
 
-  .chips { display: flex; gap: 6px; margin-top: 11px; flex-wrap: wrap; }
-  .chip {
-    font: 500 12px/1 var(--font);
-    color: var(--text);
-    display: inline-flex; align-items: center; gap: 7px;
-    height: 28px; padding: 0 12px 0 6px;
-    border: 0; border-radius: 999px;
-    background: rgba(255, 255, 255, 0.045);
-    box-shadow: inset 0 0 0 1px var(--line);
-    cursor: pointer;
-    transition: background 0.12s, box-shadow 0.12s, color 0.12s;
-  }
-  .chip kbd { min-width: 18px; height: 18px; border-radius: 999px; }
-  .chip.more-btn { padding: 0 12px; color: var(--muted); }
-  .chip.more-btn[aria-expanded="true"] { color: var(--text); }
-  .chips + .chips { margin-top: 6px; }
-  .shot { display: flex; gap: 12px; align-items: center; margin-top: 10px; }
-  .shot[hidden] { display: none; }
-  .shot img { max-width: 120px; max-height: 80px; border-radius: 8px; box-shadow: 0 0 0 1px var(--line); object-fit: contain; background: var(--surface-2); }
-  .shot-side { display: grid; gap: 7px; justify-items: start; min-width: 0; }
-  .shot-help { color: var(--muted); font-size: 11.5px; }
-  .chip.caret { padding: 0 9px; margin-inline-start: -4px; color: var(--muted); }
-  .lang-pop { margin-top: 8px; padding: 8px; border-radius: 12px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); }
-  .lang-pop[hidden] { display: none; }
-  .chip:hover { background: rgba(255, 255, 255, 0.08); }
-  .chip:focus-visible, .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .chip.on { background: var(--accent); color: var(--on-accent); font-weight: 600; box-shadow: none; }
-  .chip.on kbd { background: rgba(6, 25, 42, 0.14); color: var(--on-accent); box-shadow: none; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip.more-btn { padding: 0 13px; color: var(--muted); }
+  .chip.more-btn[aria-expanded="true"] { color: var(--text); background: var(--surface-2); }
+  .chip.caret { padding: 0 10px; margin-inline-start: -4px; color: var(--muted); }
+  .chip.on { font-weight: 600; }
 
-  .ask-row { position: relative; margin-top: 10px; }
+  .shot { display: flex; gap: 12px; align-items: center; }
+  .shot img { max-width: 120px; max-height: 80px; border-radius: 12px; border: 1px solid var(--line); object-fit: contain; background: var(--surface-2); }
+  .shot-side { display: grid; gap: 8px; justify-items: start; min-width: 0; }
+  .shot-help { color: var(--muted); font-size: 12px; }
+  .lang-pop { padding: 10px; border-radius: 16px; background: var(--surface-2); border: 1px solid var(--line); }
+
+  .ask-row { position: relative; }
   .ask {
-    width: 100%; height: 34px;
-    font: 13px var(--font); color: var(--text);
-    background: rgba(5, 6, 8, 0.55);
-    border: 0; border-radius: 10px;
-    box-shadow: inset 0 0 0 1px var(--line);
-    padding: 0 38px 0 11px;
-    outline: none;
-    transition: box-shadow 0.15s;
+    width: 100%; height: 38px; padding: 0 44px 0 16px;
+    font: 13.5px var(--font); color: var(--text);
+    background: var(--surface); border: 1px solid var(--line); border-radius: 999px; outline: none;
+    transition: border-color 0.15s, box-shadow 0.15s;
   }
-  .ask:focus { box-shadow: inset 0 0 0 1px #3a4757, 0 0 0 3px rgba(159, 212, 255, 0.08); }
-  .ask::placeholder { color: var(--muted); }
-  .ask-row kbd { position: absolute; inset-inline-end: 9px; top: 8px; }
+  .ask:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .ask-row kbd { position: absolute; inset-inline-end: 11px; top: 10px; }
 
   .answer {
     display: none;
-    margin-top: 11px;
     max-height: 260px; overflow-y: auto;
     white-space: pre-wrap; word-break: break-word;
-    font-size: 13.5px; line-height: 1.55;
+    font-size: 14.5px; line-height: 1.6;
     user-select: text;
-    scrollbar-width: thin; scrollbar-color: var(--line) transparent;
   }
   .bubble[data-state="streaming"] .answer, .bubble[data-state="done"] .answer { display: block; }
+  .bubble[data-state="streaming"] .answer::after {
+    content: ""; display: inline-block; width: 7px; height: 15px; margin-inline-start: 2px;
+    vertical-align: -2px; border-radius: 3px; background: var(--accent); opacity: 0.7;
+    animation: caret 1s steps(1) infinite;
+  }
+  @keyframes caret { 50% { opacity: 0; } }
+  .bubble[data-state="streaming"] .quote, .bubble[data-state="done"] .quote { display: none; }
   /* A long finished answer shows its first lines; Show full answer opens it. */
   .answer.collapsed {
     max-height: 132px; overflow: hidden;
     -webkit-mask-image: linear-gradient(#000 68%, transparent); mask-image: linear-gradient(#000 68%, transparent);
   }
-  .bubble[data-state="streaming"] .answer::after {
-    content: ""; display: inline-block; width: 7px; height: 14px; margin-inline-start: 2px;
-    vertical-align: -2px; border-radius: 2px; background: var(--accent); opacity: 0.7;
-  }
-  .bubble[data-state="streaming"] .quote, .bubble[data-state="done"] .quote { display: none; }
-  .answer del { color: var(--del); text-decoration-thickness: 1.5px; opacity: 0.75; }
-  .answer ins { color: #fff; text-decoration: none; background: var(--ins); border-radius: 3px; box-shadow: 0 0 0 1px rgba(159, 212, 255, 0.18); padding: 0 2px; }
+  .answer del { color: var(--del); text-decoration-thickness: 1.5px; opacity: 0.8; }
+  .answer ins { color: var(--text); text-decoration: none; background: var(--ins); border-radius: 5px; padding: 0 3px; }
   .answer del + ins { margin-inline-start: 4px; }
 
   .notice {
-    display: none; margin-top: 10px; gap: 10px; align-items: center; flex-wrap: wrap;
-    font-size: 12.5px; color: var(--text);
+    display: none; gap: 10px; align-items: center; flex-wrap: wrap;
+    padding: 9px 12px; border-radius: 14px; background: var(--surface-2);
+    font-size: 13px; color: var(--text);
   }
   .notice.on { display: flex; }
-  .notice.oops::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--oops); flex: none; }
-  .notice.ok::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--happy); flex: none; }
+  .notice.oops { background: rgba(212, 71, 107, 0.08); }
+  .notice.oops::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--oops); flex: none; }
+  .notice.ok::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--happy); flex: none; }
 
-  .actions { display: none; gap: 6px; margin-top: 12px; }
+  .actions { display: none; gap: 8px; flex-wrap: wrap; }
   .bubble[data-state="done"] .actions { display: flex; }
-  .btn {
-    font: 600 12px/1 var(--font);
-    display: inline-flex; align-items: center; gap: 7px;
-    height: 28px; padding: 0 12px;
-    border: 0; border-radius: 999px; cursor: pointer;
-    color: var(--text); background: rgba(255, 255, 255, 0.05);
-    box-shadow: inset 0 0 0 1px var(--line);
-    transition: background 0.12s, filter 0.12s;
-  }
-  .btn:hover { background: rgba(255, 255, 255, 0.09); }
-  .btn.primary { background: var(--accent); color: var(--on-accent); box-shadow: none; padding-inline-end: 6px; }
-  .btn.primary:hover { filter: brightness(1.06); }
-  .btn.primary kbd { background: rgba(6, 25, 42, 0.14); color: var(--on-accent); box-shadow: none; }
-  .btn[hidden], .chips[hidden], .quote[hidden] { display: none; }
+
+  /* The keys that work right now, so nothing has to be learned by trying. */
+  .foot { display: flex; gap: 14px; flex-wrap: wrap; font-size: 11.5px; color: var(--muted); padding-top: 2px; }
+  .foot span { display: inline-flex; align-items: center; gap: 6px; }
+  .foot .rep, .foot .follow { display: none; }
+  .bubble.can-replace .foot .rep { display: inline-flex; }
+  .bubble[data-state="done"] .foot .follow { display: inline-flex; }
+  .bubble[data-state="done"] .foot .first { display: none; }
 </style>
 </head>
 <body>
@@ -178,6 +158,12 @@
     <button class="btn" id="expand" hidden></button>
     <button class="btn" id="copy" data-i18n="button.copy" data-i18n-title="button.copy_hint"></button>
     <button class="btn" id="to-chat" hidden data-i18n="button.to_chat"></button>
+  </div>
+  <div class="foot" aria-hidden="true">
+    <span class="first"><kbd>↵</kbd><span data-i18n="foot.ask"></span></span>
+    <span class="follow"><kbd>↵</kbd><span data-i18n="foot.follow"></span></span>
+    <span class="rep"><kbd>Tab</kbd><span data-i18n="foot.replace"></span></span>
+    <span><kbd>Esc</kbd><span data-i18n="foot.close"></span></span>
   </div>
 </div>
 <script type="module" src="lib/bubble.js"></script>

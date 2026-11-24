@@ -166,3 +166,49 @@ fn focused_password_field_is_detected_when_our_window_is_in_front() {
     let front = uia::snapshot_foreground(10).unwrap();
     assert_eq!(front[0].name, "Teko UIA test");
 }
+
+/// How much of each open app UI Automation can read, and how fast. Prints only the program name,
+/// counts and timings (never a title or a label). Run:
+/// cargo test --release -p teko-win --test uia uia_coverage_of_open_windows -- --ignored --nocapture
+#[test]
+#[ignore]
+fn uia_coverage_of_open_windows() {
+    unsafe extern "system" fn collect(h: HWND, l: LPARAM) -> windows::core::BOOL {
+        let v = &mut *(l.0 as *mut Vec<isize>);
+        let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
+        let mut r = RECT::default();
+        let _ = GetWindowRect(h, &mut r);
+        if IsWindowVisible(h).as_bool() && GetWindowTextLengthW(h) > 0 && ex & WS_EX_TOOLWINDOW.0 == 0 && r.right - r.left > 100 && r.bottom - r.top > 60 {
+            v.push(h.0 as isize);
+        }
+        true.into()
+    }
+    let mut wins: Vec<isize> = Vec::new();
+    unsafe {
+        let _ = EnumWindows(Some(collect), LPARAM(&mut wins as *mut _ as isize));
+    }
+    let interactive = ["Button", "Edit", "CheckBox", "ComboBox", "MenuItem", "TabItem", "ListItem", "Hyperlink", "RadioButton", "SplitButton", "TreeItem", "Slider"];
+    let mut seen = std::collections::HashSet::new();
+    println!("{:<22} {:>6} {:>7} {:>9} {:>8}", "program", "nodes", "named", "actionable", "ms");
+    for h in wins {
+        let name = foreground::process_name(h).unwrap_or_else(|| "?".into());
+        if !seen.insert(name.clone()) {
+            continue;
+        }
+        let (tx, rx) = mpsc::channel();
+        thread::spawn(move || {
+            let t0 = std::time::Instant::now();
+            let r = uia::snapshot(h, 1500);
+            let _ = tx.send((r, t0.elapsed()));
+        });
+        match rx.recv_timeout(Duration::from_secs(6)) {
+            Ok((Ok(nodes), took)) => {
+                let named = nodes.iter().filter(|n| !n.name.trim().is_empty()).count();
+                let act = nodes.iter().filter(|n| interactive.contains(&n.control_type) && !n.name.trim().is_empty()).count();
+                println!("{name:<22} {:>6} {named:>7} {act:>9} {:>8}", nodes.len(), took.as_millis());
+            }
+            Ok((Err(e), _)) => println!("{name:<22} error {e}"),
+            Err(_) => println!("{name:<22} timed out after 6 s"),
+        }
+    }
+}

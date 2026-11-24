@@ -53,8 +53,22 @@ Run by the owner on their PC. Tick only after seeing it work. v1.0.0 ships only 
 
 ## Actions (#30)
 - [ ] Select a single word: the first chips are Synonyms, Examples, Translate, Explain. Select a sentence: Fix, Rewrite, Translate, Explain. Select a paragraph: Summarize first. Select code or a link: Explain first.
-- [ ] "More" opens the other four actions. Their letter keys work only while More is open (typing a question that starts with S, I, X or Y never fires an action).
-- [ ] Summarize, Examples and Synonyms show an answer with Copy but never offer Replace. Simplify shows a word diff and Tab replaces.
+- [ ] "More" opens the other four actions. Their letter keys work only while More is open (typing a question that starts with S, I, X or Y never fires an action). These chips and letters belong to the card you reach through Ask in the menu.
+- [ ] Summarize, Examples and Synonyms show an answer with Copy but never offer Replace. Simplify shows a word diff and Ctrl+Alt+V replaces (Tab does too).
+
+## Choice menu and Orbit's keys
+Compare with Orbit side by side where you can: the keys must feel the same.
+- [ ] Default shortcut is Ctrl+Alt+Space; an install that still had Ctrl+Shift+Space moved to it once. Settings > shortcuts shows it. Ctrl+Alt+C, V, D and S are refused as shortcuts ("used in the answer box").
+- [ ] Select a sentence, press Ctrl+Alt+Space: Pebble flies in, the menu blooms around it, Fix is highlighted. Enter runs Fix. Do it again: 3 runs Translate, the arrows move (and wrap), Esc closes. Digits 0 and letters do nothing in the menu.
+- [ ] Leave the menu untouched for 10 seconds: it closes by itself and Pebble goes home.
+- [ ] Menu style in Settings > Pebble: Ring, Arc, Dial. Each opens at the selection, never off the screen. Try near each screen edge and the corner where Pebble rests. Arc opens to the left when there is no room on the right.
+- [ ] Ring: the pointer sitting near Pebble does not change the highlight until you move it; moving toward a choice highlights it; click picks.
+- [ ] Dial: scroll wheel and arrows turn it, the highlighted choice sits above Pebble with its name, digits pick directly.
+- [ ] The 9th choice onwards (your own actions, then Ask) have no number: reach them with the arrows. Ask opens the card with the box focused and nothing run.
+- [ ] After a pick the card grows out beside Pebble. With Windows animations off the menu fades instead.
+- [ ] Answer box: Ctrl+Alt+V replaces, Ctrl+Alt+C copies, Ctrl+Alt+D dismisses, Esc closes. With no API key the notice offers Add key and Ctrl+Alt+S opens Settings.
+- [ ] Typed question: Ctrl+Enter sends (Enter does too).
+- [ ] On an AZERTY keyboard (or with AltGr), the Ctrl+Alt chords and the digit keys still work. Menu clicks outside the choices do not reach the app underneath (the window is only as big as the menu).
 
 ## Rewrite tone and Translate target (#32)
 - [ ] Settings > General > Rewrite tone: Formal, Casual and Shorter visibly change a Rewrite result (Natural is the old behaviour).
@@ -63,7 +77,7 @@ Run by the owner on their PC. Tick only after seeing it work. v1.0.0 ships only 
 
 ## Follow-up, Copy, long answers, auto-close (#33)
 - [ ] After any answer, type a question and press Enter: the answer replaces the old one and knows the earlier exchange (ask "and shorter?" after a Rewrite). Esc first empties what you typed, the next Esc closes.
-- [ ] Ctrl+Shift+C copies the answer. A long answer shows its first lines with "Show full answer" and "Show less".
+- [ ] Ctrl+Alt+C copies the answer. A long answer shows its first lines with "Show full answer" and "Show less".
 - [ ] Settings > General > Close the bubble by itself: set 5 seconds, ask something, leave it alone: it closes. Typing or moving the pointer over it keeps it open.
 - [ ] "Continue in chat" after a follow-up opens a chat with the whole exchange, not just the last answer.
 

@@ -19,6 +19,7 @@ const STEP = (38 * Math.PI) / 180; // dial: angle between neighbours
 const AUTO_HIDE_MS = 10_000; // Orbit closes an untouched ring after 10 s
 const BLOOM_MS = 360;
 const STAGGER_MS = 22;
+const LEAD_MS = 140; // Pebble is still landing when the window opens; the choices follow a beat later, like the card
 const digit = (code) => /^(Digit|Numpad)[1-9]$/.exec(code)?.[0].slice(-1);
 
 function icon(id) {
@@ -165,10 +166,10 @@ export function createMenu({ root, invoke, reduced, onPick, onClose }) {
       if (!motion()) return void it.el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 120, fill: "both" });
       it.el.animate(
         [{ transform: "translate(0px, 0px) scale(0.2)", opacity: 0 }, { transform: `${to} scale(1)`, opacity: 1 }],
-        { duration: BLOOM_MS, delay: i * STAGGER_MS, easing: "cubic-bezier(0.34, 1.56, 0.64, 1)", fill: "both" },
+        { duration: BLOOM_MS, delay: LEAD_MS + i * STAGGER_MS, easing: "cubic-bezier(0.34, 1.56, 0.64, 1)", fill: "both" },
       );
     });
-    setTimeout(() => (armed = true), motion() ? BLOOM_MS + items.length * STAGGER_MS : 140);
+    setTimeout(() => (armed = true), motion() ? LEAD_MS + BLOOM_MS + items.length * STAGGER_MS : 140);
   }
 
   /** Before items fly in or out, make each one's base position its current spot, so the dial's turn offset cannot skew the flight. */

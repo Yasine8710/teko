@@ -1,0 +1,272 @@
+//! Hold-to-talk: the shortcut held starts the microphone, releasing it sends the recording to
+//! Gemini, which writes down what was said; the bubble then answers that text as a question.
+//! Only Gemini can listen today, so other providers get a plain message instead.
+
+use crate::bubble::{self, Open};
+use crate::chat::base64;
+use crate::{log, pebble, State};
+use serde::Serialize;
+use std::sync::Mutex;
+use tauri::{AppHandle, Emitter, Manager};
+use teko_ai::{
+    retry_on_quota, stream, AiError, CancellationToken, ChatRequest, Message, Part, Role,
+    QUOTA_RETRY_DELAY,
+};
+use teko_pebble::Mood;
+use teko_win::audio::{self, AudioError, Recorder};
+
+/// Shorter than this is a fumbled hold, not a question: 0.4 s of 16 kHz 16-bit mono.
+const MIN_WAV_BYTES: usize = 44 + 16_000 * 2 * 2 / 5;
+const SYSTEM: &str = "You transcribe speech. Write down exactly what the speaker says, in the \
+language they speak, with normal punctuation. Output only the transcript. If there is no \
+intelligible speech, output exactly: [no speech]";
+
+enum Active {
+    Recording(Recorder),
+    /// Voice cannot start (no key, wrong provider): the bubble says why on release.
+    Blocked(&'static str),
+}
+
+static ACTIVE: Mutex<Option<Active>> = Mutex::new(None);
+static NEXT_ID: Mutex<u64> = Mutex::new(0);
+
+fn active() -> std::sync::MutexGuard<'static, Option<Active>> {
+    ACTIVE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn next_id() -> u64 {
+    let mut g = NEXT_ID.lock().unwrap_or_else(|e| e.into_inner());
+    *g += 1;
+    *g
+}
+
+#[derive(Clone, Serialize)]
+struct VoiceText {
+    id: u64,
+    text: String,
+}
+
+#[derive(Clone, Serialize)]
+struct VoiceFailed {
+    id: u64,
+    message: String,
+}
+
+/// The transcript, or None when the model heard nothing. Strips wrapping quotes and the marker.
+pub(crate) fn clean_transcript(raw: &str) -> Option<String> {
+    let t = raw
+        .trim()
+        .trim_matches(|c| matches!(c, '"' | '“' | '”'))
+        .trim();
+    if t.is_empty() || t.eq_ignore_ascii_case("[no speech]") {
+        None
+    } else {
+        Some(t.to_string())
+    }
+}
+
+pub(crate) fn too_short(wav_len: usize) -> bool {
+    wav_len < MIN_WAV_BYTES
+}
+
+/// Notice code for a microphone problem (the bubble shows `err.<code>`).
+fn mic_notice(e: &AudioError) -> &'static str {
+    match e {
+        AudioError::NoMicrophone => "no_mic",
+        AudioError::Blocked => "mic_blocked",
+        AudioError::Other(_) => "mic_failed",
+    }
+}
+
+/// Hold started: open the microphone. A chosen microphone that is gone falls back to the default.
+pub fn hold_start(app: &AppHandle) {
+    if active().is_some() {
+        return;
+    }
+    let s = app
+        .state::<State>()
+        .0
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    let blocked = if s.provider != "gemini" {
+        Some("voice_provider")
+    } else if bubble::needs_key(&s.provider) {
+        Some("no_key")
+    } else {
+        None
+    };
+    if let Some(code) = blocked {
+        *active() = Some(Active::Blocked(code));
+        return;
+    }
+    let device = (!s.mic.is_empty()).then(|| s.mic.clone());
+    let started = Recorder::start(device.clone(), |_| {}).or_else(|e| match (&device, &e) {
+        (Some(_), AudioError::NoMicrophone) => Recorder::start(None, |_| {}),
+        _ => Err(e),
+    });
+    match started {
+        Ok(r) => {
+            *active() = Some(Active::Recording(r));
+            pebble::summon(Mood::Listening);
+        }
+        Err(e) => {
+            log(&format!("microphone failed: {e}"));
+            *active() = Some(Active::Blocked(mic_notice(&e)));
+        }
+    }
+}
+
+/// Hold released: stop, then transcribe in the background and let the bubble answer.
+pub fn hold_end(app: &AppHandle, show_pebble: bool) {
+    let Some(state) = active().take() else {
+        return pebble::rest(show_pebble);
+    };
+    match state {
+        Active::Blocked(code) => {
+            pebble::rest(show_pebble);
+            open_bubble(app, 0, Some(code));
+        }
+        Active::Recording(rec) => {
+            let id = next_id();
+            open_bubble(app, id, None);
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                let wav = tauri::async_runtime::spawn_blocking(move || rec.stop()).await;
+                let res = match wav {
+                    Ok(Ok(w)) if too_short(w.len()) => Err("too_short".to_string()),
+                    Ok(Ok(w)) => transcribe(&app, &w).await,
+                    Ok(Err(e)) => {
+                        log(&format!("recording failed: {e}"));
+                        Err(e.to_string())
+                    }
+                    Err(e) => Err(e.to_string()),
+                };
+                match res {
+                    Ok(text) => {
+                        let _ = app.emit_to("bubble", "voice://text", VoiceText { id, text });
+                    }
+                    Err(message) => {
+                        let _ = app.emit_to("bubble", "voice://error", VoiceFailed { id, message });
+                        let _ = app.run_on_main_thread(|| pebble::mood(Mood::Oops));
+                    }
+                }
+            });
+        }
+    }
+}
+
+fn open_bubble(app: &AppHandle, voice: u64, notice: Option<&'static str>) {
+    let s = app
+        .state::<State>()
+        .0
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    let anchor = pebble::summon(if voice != 0 {
+        Mood::Thinking
+    } else {
+        Mood::Oops
+    });
+    let open = Open {
+        lang: s.ui_lang,
+        mode: "ask",
+        selection: String::new(),
+        notice,
+        voice: (voice != 0).then_some(voice),
+    };
+    bubble::show(app, open, 0, bubble::anchor_or_cursor(anchor));
+}
+
+/// Plain-words error for the bubble.
+async fn transcribe(app: &AppHandle, wav: &[u8]) -> Result<String, String> {
+    let s = app
+        .state::<State>()
+        .0
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    let lang = s.ui_lang.clone();
+    let cfg = bubble::ai_config(&s).map_err(|c| {
+        if c == "no_key" {
+            AiError::BadKey.user_message(&lang)
+        } else {
+            AiError::Other("settings".into()).user_message(&lang)
+        }
+    })?;
+    let req = ChatRequest {
+        system: Some(SYSTEM.into()),
+        messages: vec![Message {
+            role: Role::User,
+            content: vec![Part::Audio {
+                mime: "audio/wav".into(),
+                data_b64: base64(wav),
+            }],
+        }],
+    };
+    let token = CancellationToken::new();
+    let out = retry_on_quota(QUOTA_RETRY_DELAY, || stream(&cfg, &req, &token, |_| {}))
+        .await
+        .map_err(|e| {
+            log(&format!("transcription failed: {e:?}"));
+            e.user_message(&lang)
+        })?;
+    clean_transcript(&out).ok_or_else(|| "no_speech".to_string())
+}
+
+#[derive(Serialize)]
+pub struct Mic {
+    id: String,
+    name: String,
+    is_default: bool,
+}
+
+/// The microphones Windows lists, for the Voice tab.
+#[tauri::command]
+pub async fn list_mics() -> Result<Vec<Mic>, String> {
+    tauri::async_runtime::spawn_blocking(audio::list_input_devices)
+        .await
+        .map_err(|e| e.to_string())?
+        .map(|v| {
+            v.into_iter()
+                .map(|d| Mic {
+                    id: d.id,
+                    name: d.name,
+                    is_default: d.is_default,
+                })
+                .collect()
+        })
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn transcript_is_cleaned_and_silence_is_none() {
+        assert_eq!(
+            clean_transcript("  Hello there. \n"),
+            Some("Hello there.".into())
+        );
+        assert_eq!(clean_transcript("\"Bonjour\""), Some("Bonjour".into()));
+        assert_eq!(clean_transcript("[no speech]"), None);
+        assert_eq!(clean_transcript(" [No Speech] "), None);
+        assert_eq!(clean_transcript("   "), None);
+    }
+
+    #[test]
+    fn a_fumbled_hold_is_too_short() {
+        assert!(too_short(44));
+        assert!(too_short(MIN_WAV_BYTES - 1));
+        assert!(!too_short(MIN_WAV_BYTES));
+        assert!(!too_short(1_920_044));
+    }
+
+    #[test]
+    fn microphone_errors_map_to_notices() {
+        assert_eq!(mic_notice(&AudioError::NoMicrophone), "no_mic");
+        assert_eq!(mic_notice(&AudioError::Blocked), "mic_blocked");
+        assert_eq!(mic_notice(&AudioError::Other("x".into())), "mic_failed");
+    }
+}

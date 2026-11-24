@@ -15,6 +15,7 @@ const REPLACES = new Set(["fix", "rewrite", "translate"]);
 let session = { selection: "", mode: "ask" };
 let runId = 0; // events for older runs are ignored
 let current = null; // { id, kind, text }
+let voiceId = null; // the transcription this bubble waits for
 let typed = false; // once the user types, F/R/T/E are letters again
 
 function setState(state, mood) {
@@ -66,7 +67,12 @@ function open(s) {
   answer.textContent = "";
   $("status").textContent = "";
   for (const c of document.querySelectorAll(".chip")) c.classList.remove("on");
-  setState("idle", "idle");
+  voiceId = s.voice ?? null;
+  if (voiceId) {
+    // A spoken question: wait for the transcript, then answer it like a typed one.
+    $("status").textContent = t("status.transcribing");
+    setState("streaming", "thinking");
+  } else setState("idle", "idle");
   showNotice(s.notice);
   bubble.classList.remove("shown");
   requestAnimationFrame(() => bubble.classList.add("shown"));
@@ -192,6 +198,21 @@ listen("ai://error", ({ payload }) => {
   noticeText(payload.message);
 });
 listen("bubble://open", ({ payload }) => open(payload));
+listen("voice://text", ({ payload }) => {
+  if (payload.id !== voiceId) return;
+  voiceId = null;
+  ask.value = payload.text;
+  run("ask", payload.text);
+});
+listen("voice://error", ({ payload }) => {
+  if (payload.id !== voiceId) return;
+  voiceId = null;
+  $("status").textContent = "";
+  setState("idle", "oops");
+  const code = payload.message;
+  if (["too_short", "no_speech"].includes(code)) notice(`err.${code}`);
+  else noticeText(code);
+});
 listen("bubble://notice", ({ payload }) => showNotice(payload));
 
 const first = await invoke("bubble_state");

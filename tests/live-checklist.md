@@ -37,3 +37,10 @@ Run by the owner on their PC. Tick only after seeing it work. v1.0.0 ships only 
 - [ ] Model picker: the list shows real models; picking one for a chat sticks after a restart. Switching provider in Settings does not send an old model to the new provider.
 - [ ] Select text in any app, ask or Fix, then "Continue in chat": the chat opens on a new thread with your request and Teko's answer.
 - [ ] With no key saved, sending shows "Teko needs your AI key" with an Add key button that opens Settings.
+
+## Hold-to-talk (#17)
+- [ ] Settings > Voice lists your microphones; pick one and it is remembered after a restart. A microphone you unplugged falls back to the Windows default.
+- [ ] With Gemini and a key: hold the shortcut, say a question, let go. Pebble listens, the bubble says "Listening to what you said…", then answers the question it heard.
+- [ ] A very short hold says "That was too short". Holding in silence says "Teko did not hear anything".
+- [ ] With another provider selected, holding says "Voice needs Gemini". With the microphone blocked in Windows or unplugged, the bubble says so in plain words.
+- [ ] Esc while it is transcribing closes the bubble and nothing answers later.

@@ -225,6 +225,38 @@ def test_no_key_offers_add_key(browser, base):
     assert len(b.calls("open_settings")) == 1
 
 
+def test_spoken_question_waits_for_the_transcript_then_asks(browser, base):
+    b = Bubble(browser, base, ask_state(voice=7))
+    assert b.text("#status") == "Listening to what you said…"
+    assert b.page.get_attribute("#bubble", "data-mood") == "thinking"
+    b.emit("voice://text", {"id": 99, "text": "stale"})
+    assert b.calls("run_action") == [], "another recording's text is ignored"
+    b.emit("voice://text", {"id": 7, "text": "what is two plus two"})
+    run = b.calls("run_action")[-1]
+    assert run["action"] == {"kind": "ask", "question": "what is two plus two"}
+    assert b.page.input_value("#ask") == "what is two plus two"
+    b.shot("10-voice-asking.png")
+
+
+def test_voice_errors_show_plain_words(browser, base):
+    b = Bubble(browser, base, ask_state(voice=3))
+    b.emit("voice://error", {"id": 3, "message": "too_short"})
+    assert b.text("#notice-text") == "That was too short. Hold the shortcut while you speak."
+    assert b.page.get_attribute("#bubble", "data-mood") == "oops" and b.text("#status") == ""
+    b = Bubble(browser, base, ask_state(voice=4))
+    b.emit("voice://error", {"id": 4, "message": "Can't reach the AI. Check your internet connection."})
+    assert b.text("#notice-text") == "Can't reach the AI. Check your internet connection."
+    b.shot("11-voice-error.png")
+
+
+def test_microphone_notices_on_open(browser, base):
+    for code, words in [("no_mic", "No microphone found"), ("mic_blocked", "Windows blocks the microphone"),
+                        ("voice_provider", "Voice needs Gemini"), ("mic_failed", "did not work")]:
+        b = Bubble(browser, base, ask_state(notice=code))
+        assert words in b.text("#notice-text"), code
+        no_raw_keys(b)
+
+
 def test_elevated_notice_on_open(browser, base):
     b = Bubble(browser, base, ask_state(notice="elevated"))
     assert b.text("#notice-text") == "Teko can't read apps running as administrator."

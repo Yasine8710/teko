@@ -19,6 +19,7 @@ function say(text, kind = "") {
 function fill() {
   $("shortcut").textContent = cur.shortcut;
   $("lang").value = cur.ui_lang;
+  $("mic").value = cur.mic;
   $("provider").value = cur.provider;
   $("show").checked = cur.show_pebble;
   $("dock").value = cur.dock;
@@ -154,6 +155,22 @@ async function deleteKey() {
   await keyStatus();
 }
 
+/** The microphones Windows lists, with "Windows default" first. A saved one that is gone stays listed. */
+async function loadMics() {
+  let list = [];
+  try {
+    list = await invoke("list_mics");
+  } catch {
+    // The picker still works with just the default.
+  }
+  const sel = $("mic");
+  const opts = [["", t("set.mic.default")], ...list.map((m) => [m.id, m.name])];
+  if (cur.mic && !list.some((m) => m.id === cur.mic)) opts.push([cur.mic, cur.mic]);
+  sel.replaceChildren(...opts.map(([v, label]) => new Option(label, v)));
+  sel.value = cur.mic;
+  $("mic-help").textContent = list.length ? t("set.mic.help") : t("set.mic.none");
+}
+
 /** Two clicks: the first arms the button, the second erases every chat for good. */
 let historyArmed = null;
 async function deleteHistory() {
@@ -211,6 +228,7 @@ async function main() {
   showTab("general");
   $("shortcut").addEventListener("click", listenForShortcut);
   $("lang").addEventListener("change", (e) => save({ ui_lang: e.target.value }));
+  $("mic").addEventListener("change", (e) => save({ mic: e.target.value }));
   $("provider").addEventListener("change", (e) => save({ provider: e.target.value, model: "" }));
   $("show").addEventListener("change", (e) => save({ show_pebble: e.target.checked }));
   $("dock").addEventListener("change", (e) => save({ dock: e.target.value }));
@@ -224,6 +242,7 @@ async function main() {
   $("check-run").addEventListener("click", runChecks);
   await keyStatus();
   await loadModels();
+  await loadMics();
   document.body.dataset.ready = "1";
 }
 

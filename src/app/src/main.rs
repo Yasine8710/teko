@@ -7,6 +7,7 @@ mod onboarding;
 mod pebble;
 mod settings_win;
 mod shortcut;
+mod voice;
 
 use std::cell::RefCell;
 use std::io::Write;
@@ -78,6 +79,7 @@ fn main() {
             commands::get_settings,
             commands::save_settings,
             commands::check_pc,
+            voice::list_mics,
             onboarding::practice_run,
             onboarding::finish_onboarding,
             onboarding::open_target,

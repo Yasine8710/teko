@@ -28,6 +28,8 @@ pub struct Open {
     pub mode: &'static str,
     pub selection: String,
     pub notice: Option<&'static str>,
+    /// Set when the question was spoken: the id of the transcription the bubble is waiting for.
+    pub voice: Option<u64>,
 }
 
 pub(crate) struct Session {
@@ -203,7 +205,7 @@ fn key_for(name: &str) -> Result<Option<String>, ()> {
 }
 
 /// Ollama runs locally and needs no key.
-fn needs_key(name: &str) -> bool {
+pub(crate) fn needs_key(name: &str) -> bool {
     name != "ollama" && !matches!(key_for(name), Ok(Some(_)))
 }
 
@@ -237,8 +239,22 @@ pub fn open_from_capture(app: &AppHandle, res: Result<Captured, CaptureError>) {
         mode: if text { "text" } else { "ask" },
         selection,
         notice,
+        voice: None,
     };
     show(app, open, hwnd, anchor);
+}
+
+/// Where Pebble landed, or the cursor when it did not.
+pub(crate) fn anchor_or_cursor(landed: Option<Rect>) -> Rect {
+    landed.unwrap_or_else(|| {
+        let (x, y) = cursor_pos();
+        Rect {
+            left: x,
+            top: y,
+            right: x,
+            bottom: y,
+        }
+    })
 }
 
 pub fn is_open() -> bool {

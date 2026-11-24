@@ -1,14 +1,13 @@
 //! Global shortcut: tap vs hold, conflict check. Callback seam: on_tap / on_hold_start /
 //! on_hold_end (all run on the main thread).
 
-use crate::{bubble, log, pebble, State};
+use crate::{bubble, log, State};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use tauri_plugin_notification::NotificationExt;
 use teko_core::shortcut::{Gesture, TapHold, HOLD_MS};
-use teko_pebble::Mood;
 
 static CLASSIFIER: Mutex<TapHold> = Mutex::new(TapHold::new());
 /// Modifier wait (600 ms) + Ctrl+C answer (400 ms) + UIA, with room for a slow app.
@@ -104,7 +103,7 @@ fn dispatch(app: &AppHandle, gestures: Vec<Gesture>) {
         let a = app.clone();
         let _ = app.run_on_main_thread(move || match g {
             Gesture::Tap => on_tap(&a),
-            Gesture::HoldStart => on_hold_start(),
+            Gesture::HoldStart => on_hold_start(&a),
             Gesture::HoldEnd => on_hold_end(&a),
         });
     }
@@ -131,12 +130,12 @@ pub fn on_tap(app: &AppHandle) {
 }
 
 /// Hold: Pebble listens at the cursor until release (M3 wires the microphone).
-pub fn on_hold_start() {
-    pebble::summon(Mood::Listening);
+pub fn on_hold_start(app: &AppHandle) {
+    crate::voice::hold_start(app);
 }
 
 pub fn on_hold_end(app: &AppHandle) {
-    pebble::rest(show_pebble(app));
+    crate::voice::hold_end(app, show_pebble(app));
 }
 
 #[cfg(test)]

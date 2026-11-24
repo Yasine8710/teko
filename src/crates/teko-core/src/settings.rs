@@ -26,6 +26,8 @@ pub struct Settings {
     pub model: String,
     /// UI language code: en, fr, ar, es or de.
     pub ui_lang: String,
+    /// Microphone id from Windows; empty is the default microphone.
+    pub mic: String,
     /// Set by the last onboarding step. An older settings file lacks it, so it shows once.
     pub onboarded: bool,
 }
@@ -39,6 +41,7 @@ impl Default for Settings {
             provider: "gemini".into(),
             model: String::new(),
             ui_lang: "en".into(),
+            mic: String::new(),
             onboarded: false,
         }
     }

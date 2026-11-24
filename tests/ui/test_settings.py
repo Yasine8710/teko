@@ -14,9 +14,10 @@ from test_bubble import OPEN, OUT, STUB, serve  # noqa: E402
 
 DEFAULTS = {
     "dock": "bottom_right", "show_pebble": True, "shortcut": "Ctrl+Shift+Space",
-    "provider": "gemini", "model": "", "ui_lang": "en",
+    "provider": "gemini", "model": "", "ui_lang": "en", "mic": "",
 }
 MODELS = {"default": "gemini-3.8-flash", "models": ["gemini-3.8-flash", "gemini-3.8-pro"], "error": None}
+MICS = [{"id": "{0.0.1}.abc", "name": "Headset (USB)", "is_default": True}, {"id": "{0.0.1}.def", "name": "Webcam mic", "is_default": False}]
 CHECKS = ["capture", "ocr", "mic", "speaker", "search", "provider", "internet"]
 
 # save_settings echoes what it was given, like the real command, unless a response rejects it.
@@ -43,7 +44,7 @@ class Settings:
         self.page = browser.new_page(viewport={"width": 620, "height": 560}, device_scale_factor=2)
         self.errors = []
         self.page.on("pageerror", lambda e: self.errors.append(str(e)))
-        res = {"get_settings": {**DEFAULTS, **(settings or {})}, "has_key": False, "provider_models": MODELS}
+        res = {"get_settings": {**DEFAULTS, **(settings or {})}, "has_key": False, "provider_models": MODELS, "list_mics": MICS}
         res.update(responses)
         self.page.add_init_script(STUB % json.dumps(res))
         self.page.add_init_script(ECHO)
@@ -235,6 +236,26 @@ def test_check_my_pc_runs_in_order_and_marks_failures(browser, base):
     assert "Broken: mic" in s.text("#checks .check.bad .detail")
     assert not s.page.is_disabled("#check-run"), "button comes back after the run"
     s.shot("24-check-my-pc.png")
+
+
+def test_microphone_picker_lists_windows_devices_and_saves(browser, base):
+    s = Settings(browser, base)
+    s.tab("voice")
+    assert s.page.locator("#mic option").all_inner_texts() == ["Windows default", "Headset (USB)", "Webcam mic"]
+    s.page.select_option("#mic", "{0.0.1}.def")
+    assert s.calls("save_settings")[-1]["new"]["mic"] == "{0.0.1}.def"
+    assert s.page.input_value("#mic") == "{0.0.1}.def"
+    s.shot("27-settings-voice.png")
+
+
+def test_unplugged_saved_microphone_stays_listed_and_no_mics_says_so(browser, base):
+    s = Settings(browser, base, settings={"mic": "{gone}"})
+    s.tab("voice")
+    assert s.page.input_value("#mic") == "{gone}"
+    n = Settings(browser, base, list_mics=[])
+    n.tab("voice")
+    assert n.text("#mic-help") == "No microphone found."
+    assert n.page.locator("#mic option").all_inner_texts() == ["Windows default"]
 
 
 def test_delete_history_needs_two_clicks(browser, base):

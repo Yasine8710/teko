@@ -57,6 +57,9 @@ fn validate(s: &Settings) -> Result<(), String> {
     if !LANGS.contains(&s.ui_lang.as_str()) {
         return Err(format!("unknown language {}", s.ui_lang));
     }
+    if s.mic.chars().count() > 300 {
+        return Err("That microphone id is too long.".into());
+    }
     if s.shortcut.trim().is_empty() {
         return Err("The shortcut is empty.".into());
     }

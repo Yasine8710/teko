@@ -54,7 +54,6 @@
   "set.key.save": "Save key",
   "set.key.have": "A key is saved on this PC. Paste a new one to replace it.",
   "set.key.none": "No key yet. Paste one and press Save.",
-  "set.voice.soon": "Voice options appear here once voice input is ready.",
   "set.show": "Show Pebble",
   "set.show.help": "Pebble waits in a corner and flies to your cursor when you call it.",
   "set.dock": "Pebble position",
@@ -132,5 +131,16 @@
   "set.history.help": "Erases every chat and message Teko saved on this PC. This cannot be undone.",
   "set.history.delete": "Delete history",
   "set.history.confirm": "Click again to delete",
-  "msg.history_deleted": "History deleted."
+  "msg.history_deleted": "History deleted.",
+  "status.transcribing": "Listening to what you said…",
+  "err.no_mic": "No microphone found. Plug one in and try again.",
+  "err.mic_blocked": "Windows blocks the microphone. Turn it on in Settings > Privacy > Microphone.",
+  "err.mic_failed": "The microphone did not work. Try another one in Settings > Voice.",
+  "err.voice_provider": "Voice needs Gemini. Pick Gemini in Settings > AI.",
+  "err.too_short": "That was too short. Hold the shortcut while you speak.",
+  "err.no_speech": "Teko did not hear anything. Speak closer to the microphone.",
+  "set.mic": "Microphone",
+  "set.mic.help": "Hold the shortcut and speak; let go to send. Needs Gemini as the AI provider.",
+  "set.mic.default": "Windows default",
+  "set.mic.none": "No microphone found."
 }

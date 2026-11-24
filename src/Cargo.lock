@@ -4489,7 +4489,7 @@ dependencies = [
 
 [[package]]
 name = "teko"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -4506,7 +4506,7 @@ dependencies = [
 
 [[package]]
 name = "teko-ai"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "base64 0.22.1",
  "reqwest",
@@ -4518,7 +4518,7 @@ dependencies = [
 
 [[package]]
 name = "teko-core"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "rusqlite",
  "serde",
@@ -4528,7 +4528,7 @@ dependencies = [
 
 [[package]]
 name = "teko-pebble"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "resvg",
  "teko-core",
@@ -4537,7 +4537,7 @@ dependencies = [
 
 [[package]]
 name = "teko-win"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "png 0.18.1",
  "teko-core",

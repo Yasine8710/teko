@@ -79,6 +79,7 @@ fn main() {
             commands::validate_key,
             commands::provider_models,
             commands::get_settings,
+            commands::search_languages,
             commands::save_settings,
             commands::check_pc,
             crash::crash_pending,

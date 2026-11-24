@@ -1,5 +1,6 @@
 // Settings window: five tabs, every change saves at once, "Check my PC" runs the self-tests.
 import { init, t, apply } from "../i18n.js";
+import { createLangPicker } from "./langpicker.js";
 
 const { invoke } = window.__TAURI__.core;
 const $ = (id) => document.getElementById(id);
@@ -19,6 +20,8 @@ function say(text, kind = "") {
 function fill() {
   $("shortcut").textContent = cur.shortcut;
   $("lang").value = cur.ui_lang;
+  $("tone").value = cur.rewrite_tone;
+  $("target").textContent = cur.translate_target || t("lang.auto");
   $("mic").value = cur.mic;
   $("provider").value = cur.provider;
   $("show").checked = cur.show_pebble;
@@ -156,6 +159,32 @@ async function deleteKey() {
   await keyStatus();
 }
 
+/** "Translate to": a button that opens the searchable language list under its row. */
+function setupTargetPicker() {
+  const pop = $("target-pop");
+  const btn = $("target");
+  const close = () => {
+    pop.hidden = true;
+    btn.setAttribute("aria-expanded", "false");
+    btn.focus();
+  };
+  const picker = createLangPicker({
+    allowAuto: true,
+    onPick: (name) => {
+      close();
+      save({ translate_target: name });
+    },
+    onCancel: close,
+  });
+  pop.append(picker.el);
+  btn.addEventListener("click", async () => {
+    if (!pop.hidden) return close();
+    pop.hidden = false;
+    btn.setAttribute("aria-expanded", "true");
+    await picker.open();
+  });
+}
+
 /** The microphones Windows lists, with "Windows default" first. A saved one that is gone stays listed. */
 async function loadMics() {
   let list = [];
@@ -229,6 +258,8 @@ async function main() {
   showTab("general");
   $("shortcut").addEventListener("click", listenForShortcut);
   $("lang").addEventListener("change", (e) => save({ ui_lang: e.target.value }));
+  $("tone").addEventListener("change", (e) => save({ rewrite_tone: e.target.value }));
+  setupTargetPicker();
   $("mic").addEventListener("change", (e) => save({ mic: e.target.value }));
   $("provider").addEventListener("change", (e) => save({ provider: e.target.value, model: "" }));
   $("show").addEventListener("change", (e) => save({ show_pebble: e.target.checked }));

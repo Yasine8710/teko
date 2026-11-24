@@ -156,5 +156,17 @@
   "action.simplify": "Simplify",
   "action.examples": "Examples",
   "action.synonyms": "Synonyms",
-  "status.simplified": "Simplified"
+  "status.simplified": "Simplified",
+  "set.tone": "Rewrite tone",
+  "set.tone.help": "How Rewrite sounds. Your own Rewrite prompt, if you set one, always wins.",
+  "tone.default": "Natural",
+  "tone.formal": "Formal",
+  "tone.casual": "Casual",
+  "tone.short": "Shorter",
+  "set.target": "Translate to",
+  "set.target.help": "The language Translate writes in. Search by name, native name or code.",
+  "lang.search": "Search languages",
+  "lang.auto": "Same as my language",
+  "lang.none": "No language found.",
+  "chip.translate_to": "Translate into another language"
 }

@@ -35,6 +35,24 @@ window.__TAURI__ = {
 window.__emit = (n, p) => window.__TAURI__.event.emit(n, p);
 """
 
+# A small stand-in for the Rust language search (name, native name or exact code).
+LANG_FAKE = """
+(() => {
+  const inner = window.__TAURI__.core.invoke;
+  const L = [
+    { code: 'ar', name: 'Arabic', native: 'العربية', rtl: true },
+    { code: 'fr', name: 'French', native: 'Français', rtl: false },
+    { code: 'de', name: 'German', native: 'Deutsch', rtl: false },
+  ];
+  window.__TAURI__.core.invoke = (cmd, args) => {
+    if (cmd !== 'search_languages') return inner(cmd, args);
+    __calls.push([cmd, args]);
+    const q = args.query.trim().toLowerCase();
+    return Promise.resolve(L.filter((l) => !q || l.name.toLowerCase().includes(q) || l.native.toLowerCase().includes(q) || l.code === q));
+  };
+})();
+"""
+
 # Stands in for whatever app is under the bubble, so screenshots show the real contrast.
 BACKDROP = "html{height:100%;background:radial-gradient(120% 90% at 20% 10%,#2c3644,#161b22 70%)!important}"
 
@@ -78,6 +96,7 @@ class Bubble:
         res = {"bubble_state": state, "bubble_resize": {"flip_x": False, "flip_y": False}}
         res.update(responses)
         self.page.add_init_script(STUB % json.dumps(res))
+        self.page.add_init_script(LANG_FAKE)
         self.page.goto(f"{base}/bubble.html")
         self.page.add_style_tag(content=BACKDROP)
         self.page.wait_for_selector(".bubble.shown")
@@ -133,7 +152,7 @@ def no_raw_keys(b):
 def test_text_mode_open(browser, base):
     b = Bubble(browser, base, text_state())
     assert [b.visible(f'.chip[data-key="{k}"]') for k in "frte"] == [True] * 4
-    assert b.text("#chips").replace("\n", " ").split() == ["F", "Fix", "R", "Rewrite", "T", "Translate", "E", "Explain", "More"]
+    assert b.text("#chips").replace("\n", " ").split() == ["F", "Fix", "R", "Rewrite", "T", "Translate", "▾", "E", "Explain", "More"]
     assert not b.visible("#more"), "the other actions wait behind More"
     assert SELECTION in b.text("#quote")
     assert b.page.evaluate("document.activeElement.id") == "ask"
@@ -243,6 +262,36 @@ def test_no_actions_in_ask_mode(browser, base):
     assert b.page.locator("#chips .chip").count() == 0 and not b.visible("#more")
     b.page.keyboard.type("fresh")
     assert b.page.input_value("#ask") == "fresh" and b.calls("run_action") == []
+
+
+def test_translate_caret_picks_another_language_for_one_run(browser, base):
+    b = Bubble(browser, base, text_state())
+    assert b.visible(".chip.caret")
+    b.page.click(".chip.caret")
+    b.page.wait_for_selector("#lang-pop .langpick-item")
+    assert b.page.locator("#lang-pop .langpick-item").all_inner_texts() == ["Arabic\nالعربية", "French\nFrançais", "German\nDeutsch"]
+    b.page.fill("#lang-pop input", "f")
+    assert b.calls("run_action") == [], "letters typed in the language box are not action keys"
+    b.page.wait_for_function("document.querySelectorAll('#lang-pop .langpick-item').length === 1")
+    b.shot("14-translate-languages.png")
+    b.page.keyboard.press("Enter")
+    assert b.calls("run_action")[-1]["action"] == {"kind": "run", "id": "translate", "target_lang": "French"}
+    assert not b.visible("#lang-pop")
+
+
+def test_esc_in_the_language_box_closes_only_the_box(browser, base):
+    b = Bubble(browser, base, text_state())
+    b.page.click(".chip.caret")
+    b.page.wait_for_selector("#lang-pop .langpick-item")
+    b.page.keyboard.press("Escape")
+    assert not b.visible("#lang-pop") and b.calls("bubble_close") == []
+    b.page.keyboard.press("Escape")
+    assert len(b.calls("bubble_close")) == 1
+
+
+def test_no_caret_when_translate_is_hidden(browser, base):
+    b = Bubble(browser, base, text_state(actions=views(order=("fix", "rewrite", "explain"))))
+    assert not b.visible(".chip.caret")
 
 
 def test_paste_failure_says_copied(browser, base):

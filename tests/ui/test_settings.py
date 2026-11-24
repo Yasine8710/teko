@@ -10,11 +10,11 @@ import sys
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
-from test_bubble import OPEN, OUT, STUB, serve  # noqa: E402
+from test_bubble import LANG_FAKE, OPEN, OUT, STUB, serve  # noqa: E402
 
 DEFAULTS = {
     "dock": "bottom_right", "show_pebble": True, "shortcut": "Ctrl+Shift+Space",
-    "provider": "gemini", "model": "", "ui_lang": "en", "mic": "", "crash_reports": False,
+    "provider": "gemini", "model": "", "ui_lang": "en", "mic": "", "crash_reports": False, "rewrite_tone": "default", "translate_target": "",
 }
 MODELS = {"default": "gemini-3.8-flash", "models": ["gemini-3.8-flash", "gemini-3.8-pro"], "error": None}
 MICS = [{"id": "{0.0.1}.abc", "name": "Headset (USB)", "is_default": True}, {"id": "{0.0.1}.def", "name": "Webcam mic", "is_default": False}]
@@ -47,6 +47,7 @@ class Settings:
         res = {"get_settings": {**DEFAULTS, **(settings or {})}, "has_key": False, "provider_models": MODELS, "list_mics": MICS}
         res.update(responses)
         self.page.add_init_script(STUB % json.dumps(res))
+        self.page.add_init_script(LANG_FAKE)
         self.page.add_init_script(ECHO)
         self.page.goto(f"{base}/settings.html")
         self.page.wait_for_selector("body[data-ready]")
@@ -140,6 +141,42 @@ def test_shortcut_needs_a_modifier_and_escape_cancels(browser, base):
     assert s.calls("save_settings") == []
     s.page.keyboard.press("Escape")
     assert s.text("#shortcut") == "Ctrl+Shift+Space"
+
+
+def test_rewrite_tone_saves(browser, base):
+    s = Settings(browser, base)
+    assert s.page.input_value("#tone") == "default"
+    s.page.select_option("#tone", "formal")
+    assert s.calls("save_settings")[-1]["new"]["rewrite_tone"] == "formal"
+    assert s.page.locator("#tone option").all_inner_texts() == ["Natural", "Formal", "Casual", "Shorter"]
+
+
+def test_translate_target_picker_searches_and_saves_the_english_name(browser, base):
+    s = Settings(browser, base)
+    assert s.text("#target") == "Same as my language"
+    s.page.click("#target")
+    s.page.wait_for_selector("#target-pop .langpick-item")
+    assert s.page.locator("#target-pop .langpick-item").first.inner_text() == "Same as my language"
+    s.page.fill("#target-pop input", "deu")
+    s.page.wait_for_function("document.querySelectorAll('#target-pop .langpick-item').length === 1")
+    s.shot("29-settings-translate-target.png")
+    s.page.click("#target-pop .langpick-item")
+    assert s.calls("save_settings")[-1]["new"]["translate_target"] == "German"
+    assert s.text("#target") == "German" and not s.visible("#target-pop")
+
+
+def test_translate_target_can_go_back_to_my_language_and_esc_closes(browser, base):
+    s = Settings(browser, base, settings={"translate_target": "French"})
+    assert s.text("#target") == "French"
+    s.page.click("#target")
+    s.page.wait_for_selector("#target-pop .langpick-item")
+    s.page.keyboard.press("Escape")
+    assert not s.visible("#target-pop") and s.calls("save_settings") == []
+    s.page.click("#target")
+    s.page.wait_for_selector("#target-pop .langpick-item")
+    s.page.keyboard.press("Enter")
+    assert s.calls("save_settings")[-1]["new"]["translate_target"] == ""
+    assert s.text("#target") == "Same as my language"
 
 
 def test_language_switch_relabels(browser, base):

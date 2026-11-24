@@ -83,6 +83,22 @@
       </div>
     </div>
     <div class="row">
+      <div><div class="label" data-i18n="set.tone"></div><div class="help" data-i18n="set.tone.help"></div></div>
+      <div class="ctl">
+        <select id="tone">
+          <option value="default" data-i18n="tone.default"></option>
+          <option value="formal" data-i18n="tone.formal"></option>
+          <option value="casual" data-i18n="tone.casual"></option>
+          <option value="short" data-i18n="tone.short"></option>
+        </select>
+      </div>
+    </div>
+    <div class="row">
+      <div><div class="label" data-i18n="set.target"></div><div class="help" data-i18n="set.target.help"></div></div>
+      <div class="ctl"><button class="btn" id="target" aria-expanded="false"></button></div>
+    </div>
+    <div id="target-pop" hidden></div>
+    <div class="row">
       <div><div class="label" data-i18n="set.check"></div><div class="help" data-i18n="set.check.help"></div></div>
       <div class="ctl"><button class="btn" id="check-run" data-i18n="set.check.run"></button></div>
     </div>

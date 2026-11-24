@@ -1,5 +1,6 @@
 // The bubble beside Pebble: action keys, Ask, streamed answer, Replace (Tab) / Copy, Esc closes.
 import { init, t, apply } from "../i18n.js";
+import { createLangPicker } from "./langpicker.js";
 
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
@@ -69,12 +70,47 @@ function chip(a) {
   return b;
 }
 
+const picker = createLangPicker({
+  onPick: (name) => {
+    closeLangs();
+    run("translate", undefined, name);
+  },
+  onCancel: () => closeLangs(),
+});
+$("lang-pop").append(picker.el);
+
+function closeLangs() {
+  $("lang-pop").hidden = true;
+  document.querySelector(".chip.caret")?.setAttribute("aria-expanded", "false");
+  ask.focus();
+}
+
+function caret() {
+  const b = document.createElement("button");
+  b.className = "chip caret";
+  b.textContent = "▾";
+  b.title = t("chip.translate_to");
+  b.setAttribute("aria-label", t("chip.translate_to"));
+  b.setAttribute("aria-expanded", "false");
+  b.addEventListener("click", async () => {
+    const open = $("lang-pop").hidden;
+    $("lang-pop").hidden = !open;
+    b.setAttribute("aria-expanded", String(open));
+    if (open) await picker.open();
+    else ask.focus();
+  });
+  return b;
+}
+
 /** The best-fitting actions as chips; the rest sit behind "More". */
 function renderChips(actions) {
   const primary = actions.filter((a) => a.primary).map(chip);
   const extra = actions.filter((a) => !a.primary).map(chip);
   $("chips").replaceChildren(...primary);
   $("more").replaceChildren(...extra);
+  // Translate gets a caret: pick another language for this one translation.
+  const tr = $("chips").querySelector('.chip[data-id="translate"]');
+  if (tr) tr.after(caret());
   if (!extra.length) return;
   const more = document.createElement("button");
   more.className = "chip more-btn";
@@ -117,13 +153,14 @@ function open(s) {
     $("status").textContent = t("status.transcribing");
     setState("streaming", "thinking");
   } else setState("idle", "idle");
+  $("lang-pop").hidden = true;
   showNotice(s.notice);
   bubble.classList.remove("shown");
   requestAnimationFrame(() => bubble.classList.add("shown"));
   ask.focus();
 }
 
-async function run(actionId, question) {
+async function run(actionId, question, targetLang) {
   const id = ++runId;
   const view = session.actions.find((a) => a.id === actionId);
   current = { id, action: actionId, kind: view?.kind ?? "answer", text: "" };
@@ -132,7 +169,10 @@ async function run(actionId, question) {
   $("status").textContent = t("status.thinking");
   notice(null);
   setState("streaming", "thinking");
-  const action = actionId === "ask" ? { kind: "ask", question } : { kind: "run", id: actionId };
+  const action =
+    actionId === "ask"
+      ? { kind: "ask", question }
+      : { kind: "run", id: actionId, ...(targetLang ? { target_lang: targetLang } : {}) };
   try {
     await invoke("run_action", { id, action });
   } catch (code) {
@@ -190,6 +230,7 @@ function close() {
 }
 
 document.addEventListener("keydown", (e) => {
+  if (e.target.closest?.(".langpick")) return; // the language box handles its own keys
   if (e.key === "Escape") return e.preventDefault(), close();
   if (e.key === "Tab") return e.preventDefault(), replace();
   if (e.target === ask && e.key === "Enter") {

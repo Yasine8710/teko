@@ -81,6 +81,12 @@ fn keep_server_fields(old: &Settings, new: Settings) -> Settings {
     }
 }
 
+/// Languages matching `query` for the translate-target picker (name, native name or code).
+#[tauri::command]
+pub fn search_languages(query: String) -> Vec<&'static teko_core::languages::Language> {
+    teko_core::languages::search(&query)
+}
+
 #[tauri::command]
 pub fn get_settings(state: tauri::State<State>) -> Settings {
     state.0.lock().unwrap_or_else(|e| e.into_inner()).clone()

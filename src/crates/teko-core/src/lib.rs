@@ -4,5 +4,6 @@ pub mod crash;
 pub mod diff;
 pub mod dock;
 pub mod history;
+pub mod languages;
 pub mod settings;
 pub mod shortcut;

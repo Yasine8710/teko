@@ -55,3 +55,8 @@ Run by the owner on their PC. Tick only after seeing it work. v1.0.0 ships only 
 - [ ] Select a single word: the first chips are Synonyms, Examples, Translate, Explain. Select a sentence: Fix, Rewrite, Translate, Explain. Select a paragraph: Summarize first. Select code or a link: Explain first.
 - [ ] "More" opens the other four actions. Their letter keys work only while More is open (typing a question that starts with S, I, X or Y never fires an action).
 - [ ] Summarize, Examples and Synonyms show an answer with Copy but never offer Replace. Simplify shows a word diff and Tab replaces.
+
+## Rewrite tone and Translate target (#32)
+- [ ] Settings > General > Rewrite tone: Formal, Casual and Shorter visibly change a Rewrite result (Natural is the old behaviour).
+- [ ] Settings > General > Translate to: search "deu" finds German, "francais" finds French, an Arabic or Tunisian Arabic target writes right to left in the bubble. "Same as my language" goes back to the UI language.
+- [ ] In the bubble, the caret next to Translate opens the language list; Enter translates once into that language and does not change the saved setting. Esc closes only the list.

@@ -7,8 +7,12 @@ pub mod clipboard;
 pub mod foreground;
 pub mod input;
 pub mod keys;
+pub mod ocr;
 pub mod paste;
+pub mod screen;
+pub mod search;
 pub mod tts;
+pub mod uia;
 
 pub use capture::{capture_selection, CaptureError, Captured, Method};
 pub use paste::{paste_text, PasteError};

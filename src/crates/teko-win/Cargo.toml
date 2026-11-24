@@ -15,4 +15,9 @@ windows = { version = "0.61", features = [
   "Win32_System_Com_StructuredStorage", "Win32_System_Variant",
   # tts
   "Media_SpeechSynthesis", "Media_Playback", "Media_Core", "Storage_Streams", "Foundation",
+  # screen / ocr / search / uia
+  "Win32_UI_Shell",
+  "Foundation_Collections", "Globalization", "Graphics_Imaging", "Media_Ocr",
+  "Storage", "Storage_Search",
 ] }
+png = "0.18"

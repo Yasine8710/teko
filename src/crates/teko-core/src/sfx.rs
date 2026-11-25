@@ -18,10 +18,22 @@ pub enum Sfx {
     Shutter,
     Send,
     Receive,
+    ListenStart,
+    PlanReady,
+    Step1,
+    Step2,
+    Step3,
+    Step4,
+    Step5,
+    Step6,
+    Ask,
+    AllDone,
+    Refuse,
+    Undo,
 }
 
 impl Sfx {
-    pub const ALL: [Sfx; 16] = [
+    pub const ALL: [Sfx; 28] = [
         Sfx::Fly,
         Sfx::Bloom,
         Sfx::Tick,
@@ -38,6 +50,18 @@ impl Sfx {
         Sfx::Shutter,
         Sfx::Send,
         Sfx::Receive,
+        Sfx::ListenStart,
+        Sfx::PlanReady,
+        Sfx::Step1,
+        Sfx::Step2,
+        Sfx::Step3,
+        Sfx::Step4,
+        Sfx::Step5,
+        Sfx::Step6,
+        Sfx::Ask,
+        Sfx::AllDone,
+        Sfx::Refuse,
+        Sfx::Undo,
     ];
 
     /// The file stem and the name pages use.
@@ -59,6 +83,18 @@ impl Sfx {
             Sfx::Shutter => "shutter",
             Sfx::Send => "send",
             Sfx::Receive => "receive",
+            Sfx::ListenStart => "listen_start",
+            Sfx::PlanReady => "plan_ready",
+            Sfx::Step1 => "step_1",
+            Sfx::Step2 => "step_2",
+            Sfx::Step3 => "step_3",
+            Sfx::Step4 => "step_4",
+            Sfx::Step5 => "step_5",
+            Sfx::Step6 => "step_6",
+            Sfx::Ask => "ask",
+            Sfx::AllDone => "all_done",
+            Sfx::Refuse => "refuse",
+            Sfx::Undo => "undo",
         }
     }
 
@@ -73,6 +109,21 @@ pub fn gain(volume: u32) -> f64 {
     v * v
 }
 
+impl Sfx {
+    /// The sound for the `n`th finished step of a plan (counting from 0): a rising run of notes
+    /// that tops out after six.
+    pub fn step(n: usize) -> Sfx {
+        [
+            Sfx::Step1,
+            Sfx::Step2,
+            Sfx::Step3,
+            Sfx::Step4,
+            Sfx::Step5,
+            Sfx::Step6,
+        ][n.min(5)]
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -84,7 +135,7 @@ mod tests {
             assert_eq!(Sfx::parse(s.name()), Some(s));
             assert!(seen.insert(s.name()), "{}", s.name());
         }
-        assert_eq!(seen.len(), 16);
+        assert_eq!(seen.len(), 28);
     }
 
     #[test]
@@ -92,6 +143,13 @@ mod tests {
         for bad in ["", "Fly", "../fly", "fly.wav", "fly ", "rec-on"] {
             assert_eq!(Sfx::parse(bad), None, "{bad:?}");
         }
+    }
+
+    #[test]
+    fn step_sounds_climb_and_stop_at_six() {
+        assert_eq!(Sfx::step(0), Sfx::Step1);
+        assert_eq!(Sfx::step(5), Sfx::Step6);
+        assert_eq!(Sfx::step(40), Sfx::Step6);
     }
 
     #[test]

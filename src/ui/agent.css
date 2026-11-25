@@ -1,0 +1,64 @@
+/* The voice command card and the ring around Pebble. Pearl tokens from theme.css. */
+html, body { background: transparent; overflow: hidden; height: 100%; }
+body { user-select: none; position: relative; }
+
+.ring { position: absolute; width: 150px; height: 150px; margin: -75px 0 0 -75px; pointer-events: none; opacity: 0; transition: opacity 0.3s; }
+.ring.on { opacity: 1; }
+.ring canvas { width: 100%; height: 100%; display: block; }
+
+.cmd {
+  position: absolute; right: 16px; width: 380px;
+  opacity: 0; transform: translateY(10px) scale(0.94); transform-origin: 90% 100%;
+  transition: opacity 0.2s var(--ease), transform 0.4s var(--spring);
+}
+.cmd.on { opacity: 1; transform: none; }
+.card {
+  display: flex; flex-direction: column; gap: 8px; padding: 12px 14px;
+  border: 1.5px solid transparent; border-radius: 20px 20px 8px 20px;
+  background: linear-gradient(var(--card), var(--card)) padding-box, var(--pearl) border-box;
+  box-shadow: var(--shadow-card);
+}
+header { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.name { color: var(--accent); font-weight: 700; }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--pearl); box-shadow: 0 0 0 3px rgba(185, 198, 255, 0.3); }
+.dot.pulse { animation: breathe 1.4s ease-in-out infinite; }
+@keyframes breathe { 50% { box-shadow: 0 0 0 6px rgba(185, 198, 255, 0.45); } }
+.st { margin-inline-start: auto; font: 500 11px var(--mono); color: var(--muted); }
+.said { font-size: 16px; font-weight: 600; line-height: 1.35; min-height: 22px; word-break: break-word; }
+.said:empty { display: none; }
+.said.bad { color: var(--oops); font-size: 14px; font-weight: 600; }
+
+.steps { display: grid; gap: 6px; max-height: 230px; overflow-y: auto; }
+.steps:empty { display: none; }
+.step {
+  display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 12px; background: var(--surface-2); font-size: 13.5px;
+  opacity: 0; transform: translateY(6px) scale(0.97);
+  transition: opacity 0.25s, transform 0.35s var(--spring), background 0.25s, box-shadow 0.25s;
+}
+.step.in { opacity: 1; transform: none; }
+.step .ic { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--surface); color: var(--accent); font-size: 12px; }
+.step .how { margin-inline-start: auto; font: 500 10.5px var(--mono); color: var(--muted); max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.step.run { background: #eef2ff; box-shadow: 0 0 0 2px rgba(79, 109, 245, 0.35); }
+.step.run .ic { animation: turn 1.1s linear infinite; }
+@keyframes turn { to { transform: rotate(360deg); } }
+.step.done { background: #eefaf6; }
+.step.done .ic { background: var(--happy); color: #fff; animation: none; }
+.step.fail { background: #fdeef2; }
+.step.fail .ic { background: var(--oops); color: #fff; animation: none; }
+.step.ask-me .ic { background: #fff3d6; color: #a07400; }
+
+.ask { background: #fff7e6; border-radius: 14px; padding: 10px 12px; display: grid; gap: 8px; }
+.ask b { font-size: 13.5px; }
+.ask p { color: #8a6a1f; font-size: 12.5px; margin: 0; }
+.ask .row { display: flex; gap: 8px; }
+.result { font-size: 13px; font-weight: 600; color: var(--happy); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.result.bad { color: var(--oops); }
+.foot { display: flex; gap: 14px; flex-wrap: wrap; font-size: 11.5px; color: var(--muted); }
+.foot span { display: inline-flex; gap: 6px; align-items: center; }
+.again { display: none; }
+.cmd[data-state="done"] .again, .cmd[data-state="failed"] .again, .cmd[data-state="refused"] .again, .cmd[data-state="stopped"] .again, .cmd[data-state="notice"] .again { display: inline-flex; }
+
+@media (prefers-reduced-motion: reduce) {
+  .cmd, .step { transition: opacity 0.15s !important; transform: none !important; }
+  .dot.pulse, .step.run .ic { animation: none !important; }
+}

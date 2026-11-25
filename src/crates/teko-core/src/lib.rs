@@ -4,6 +4,7 @@ pub mod command;
 pub mod crash;
 pub mod diff;
 pub mod dock;
+pub mod endpoint;
 pub mod history;
 pub mod languages;
 pub mod life;

@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod agent;
 mod bubble;
 mod chat;
 mod commands;
@@ -120,6 +121,11 @@ fn main() {
             bubble::bubble_menu_room,
             bubble::bubble_menu_place,
             read_aloud::provider_voices,
+            agent::agent_place,
+            agent::agent_state,
+            agent::agent_decide,
+            agent::agent_cancel,
+            agent::agent_undo,
             pebble::pebble_play,
             pebble::life_presets,
             sfx::sfx,

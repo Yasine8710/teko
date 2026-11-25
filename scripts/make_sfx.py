@@ -121,7 +121,21 @@ SOUNDS = {
     # chat: message sent, reply finished
     "send": lambda: soft(C5, 0.15, 0.32, glide=G5),
     "receive": lambda: mix(at(0, bell(G5, 0.18, 0.30, 0.07)), at(100, bell(C6, 0.30, 0.32, 0.12))),
+    # voice command
+    "listen_start": lambda: mix(at(0, bell(E5, 0.14, 0.30, 0.05)), at(70, bell(A5, 0.16, 0.34, 0.06)), at(140, bell(E6, 0.14, 0.22, 0.05))),
+    "plan_ready": lambda: mix(at(0, bell(G5, 0.12, 0.30, 0.05)), at(70, bell(C6, 0.18, 0.34, 0.07))),
+    "step_1": lambda: bell(C5, 0.22, 0.45, 0.09),
+    "step_2": lambda: bell(D5, 0.22, 0.45, 0.09),
+    "step_3": lambda: bell(E5, 0.22, 0.45, 0.09),
+    "step_4": lambda: bell(G5, 0.22, 0.45, 0.09),
+    "step_5": lambda: bell(A5, 0.22, 0.45, 0.09),
+    "step_6": lambda: bell(C6, 0.24, 0.45, 0.10),
+    "ask": lambda: mix(at(0, bell(G5, 0.16, 0.34, 0.07)), at(120, bell(E5, 0.28, 0.34, 0.12))),
+    "all_done": lambda: mix(at(0, bell(C5, 0.16, 0.28, 0.06)), at(60, bell(E5, 0.16, 0.28, 0.06)), at(120, bell(G5, 0.18, 0.30, 0.07)), at(185, bell(C6, 0.38, 0.34, 0.14))),
+    "refuse": lambda: mix(at(0, soft(329.63, 0.14, 0.34)), at(160, soft(329.63, 0.20, 0.34))),
+    "undo": lambda: mix(at(0, soft(G5, 0.22, 0.34, glide=C5)), at(110, bell(C5, 0.14, 0.18, 0.05))),
 }
+
 
 
 def finish(samples, peak=0.5):

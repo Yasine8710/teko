@@ -15,7 +15,7 @@ from test_bubble import LANG_FAKE, OPEN, OUT, STUB, serve, take_violations, wait
 DEFAULTS = {
     "dock": "bottom_right", "show_pebble": True, "shortcut": "Ctrl+Alt+Space",
     "tts_voice": "", "tts_speed": 1.0, "read_answers": False,
-    "chat_shortcut": "Alt+Q", "speak_shortcut": "Ctrl+Alt+R", "translate_shortcut": "Ctrl+Alt+T",
+    "chat_shortcut": "Alt+Q", "speak_shortcut": "Ctrl+Alt+R", "translate_shortcut": "Ctrl+Alt+T", "command_shortcut": "Ctrl+Alt+G", "command_enabled": True,
     "voice_engine": "provider", "provider_voice": "", "sfx_enabled": True, "sfx_volume": 60,
     "pebble_life": {"personality": "playful", "custom": [], "energy": 6},
     "provider": "gemini", "model": "", "ui_lang": "en", "mic": "", "crash_reports": False, "rewrite_tone": "default", "translate_target": "", "auto_close_secs": 0,
@@ -506,7 +506,7 @@ def test_delete_key_in_privacy(browser, base):
 
 def test_four_shortcuts_share_capture(browser, base):
     s = Settings(browser, base)
-    for field, keys, value in [("chat_shortcut", "F8", "F8"), ("speak_shortcut", "Control+Alt+Y", "Ctrl+Alt+Y"), ("translate_shortcut", "Control+Alt+U", "Ctrl+Alt+U")]:
+    for field, keys, value in [("chat_shortcut", "F8", "F8"), ("speak_shortcut", "Control+Alt+Y", "Ctrl+Alt+Y"), ("translate_shortcut", "Control+Alt+U", "Ctrl+Alt+U"), ("command_shortcut", "Control+Alt+J", "Ctrl+Alt+J")]:
         s.page.click(f"#{field}")
         s.page.press(f"#{field}", keys)
         s.page.wait_for_function("!document.querySelector('.listening')")

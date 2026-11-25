@@ -44,6 +44,9 @@ pub struct Settings {
     pub chat_shortcut: String,
     pub speak_shortcut: String,
     pub translate_shortcut: String,
+    /// Voice command: press, say what to do, Pebble does it.
+    pub command_shortcut: String,
+    pub command_enabled: bool,
     /// AI provider: gemini, anthropic, openai or ollama. Its key lives in Credential Manager.
     pub provider: String,
     /// Empty: the provider's default model.
@@ -100,6 +103,8 @@ impl Default for Settings {
             chat_shortcut: "Alt+Q".into(),
             speak_shortcut: "Ctrl+Alt+R".into(),
             translate_shortcut: "Ctrl+Alt+T".into(),
+            command_shortcut: "Ctrl+Alt+G".into(),
+            command_enabled: true,
             provider: "gemini".into(),
             model: String::new(),
             ui_lang: "en".into(),
@@ -125,12 +130,13 @@ impl Default for Settings {
 }
 
 impl Settings {
-    pub fn shortcuts(&self) -> [&str; 4] {
+    pub fn shortcuts(&self) -> [&str; 5] {
         [
             &self.shortcut,
             &self.chat_shortcut,
             &self.speak_shortcut,
             &self.translate_shortcut,
+            &self.command_shortcut,
         ]
     }
 }
@@ -277,7 +283,13 @@ mod tests {
         assert!(s.show_pebble);
         assert_eq!(
             s.shortcuts(),
-            ["Ctrl+Alt+Space", "Alt+Q", "Ctrl+Alt+R", "Ctrl+Alt+T"]
+            [
+                "Ctrl+Alt+Space",
+                "Alt+Q",
+                "Ctrl+Alt+R",
+                "Ctrl+Alt+T",
+                "Ctrl+Alt+G"
+            ]
         );
         assert_eq!(s.menu_style, MenuStyle::Ring);
         assert_eq!(s.voice_engine, VoiceEngine::Provider);

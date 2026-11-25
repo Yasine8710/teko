@@ -532,6 +532,135 @@ pub fn refusal_for(step: &Step, ctx: &Context) -> Option<String> {
     None
 }
 
+/// One thing the person is asked to approve, in plain words.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ask {
+    pub step: usize,
+    pub title: String,
+    pub detail: String,
+}
+
+/// A plan that has been checked against the screen and the file system, ready to run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Prepared {
+    pub plan: Plan,
+    /// For each step: the files it works on (only `Files` steps have any), as full paths.
+    pub files: Vec<Vec<String>>,
+    /// Empty: just run. Otherwise show these together, once, and wait for a yes.
+    pub ask: Vec<Ask>,
+}
+
+const MAX_FILES: usize = 10;
+
+fn file_name(path: &str) -> &str {
+    path.rsplit(['\\', '/']).next().unwrap_or(path)
+}
+
+fn stem(path: &str) -> String {
+    let n = file_name(path);
+    n.rsplit_once('.').map_or(n, |(a, _)| a).to_lowercase()
+}
+
+/// Checks a plan before anything runs: the AI's own refusal, the rules for where it would act,
+/// and which files each file step means (`find` gives the best match first). Err is the reason
+/// to say out loud; nothing has been done.
+pub fn prepare(
+    plan: Plan,
+    ctx: &Context,
+    find: &dyn Fn(&str) -> Vec<String>,
+) -> Result<Prepared, String> {
+    if let Some(reason) = plan.refusal() {
+        return Err(reason.to_string());
+    }
+    let mut files = vec![Vec::new(); plan.steps.len()];
+    let mut ask = Vec::new();
+    for (i, step) in plan.steps.iter().enumerate() {
+        if let Some(why) = refusal_for(step, ctx) {
+            return Err(why);
+        }
+        let Step::Files { query, action, .. } = step else {
+            if step.risk() == Risk::Ask {
+                ask.push(Ask {
+                    step: i,
+                    title: step.describe(),
+                    detail: risk_detail(step),
+                });
+            }
+            continue;
+        };
+        let hits = find(query);
+        if hits.is_empty() {
+            return Err(format!(
+                "I couldn't find a file called \u{201c}{query}\u{201d}."
+            ));
+        }
+        let chosen: Vec<String> = match action {
+            FileAction::Open | FileAction::Reveal => vec![hits[0].clone()],
+            FileAction::Rename => {
+                let exact: Vec<&String> = hits
+                    .iter()
+                    .filter(|h| stem(h) == query.to_lowercase())
+                    .collect();
+                match (hits.len(), exact.len()) {
+                    (1, _) => vec![hits[0].clone()],
+                    (_, 1) => vec![exact[0].clone()],
+                    _ => {
+                        let names: Vec<&str> = hits.iter().take(4).map(|h| file_name(h)).collect();
+                        return Err(format!(
+                            "Several files match \u{201c}{query}\u{201d}: {}. Tell me which one.",
+                            names.join(", ")
+                        ));
+                    }
+                }
+            }
+            FileAction::Recycle => {
+                if hits.len() > MAX_FILES {
+                    return Err(format!(
+                        "{} files match \u{201c}{query}\u{201d}. Be more specific and I'll do it.",
+                        hits.len()
+                    ));
+                }
+                hits
+            }
+        };
+        if step.risk() == Risk::Ask {
+            let names: Vec<&str> = chosen.iter().map(|p| file_name(p)).collect();
+            let how_many = if names.len() == 1 {
+                "1 file".to_string()
+            } else {
+                format!("{} files", names.len())
+            };
+            ask.push(Ask {
+                step: i,
+                title: format!("Move {how_many} to the Recycle Bin?"),
+                detail: format!(
+                    "{}. They go to the Recycle Bin; you can bring them back from there.",
+                    names.join(", ")
+                ),
+            });
+        }
+        files[i] = chosen;
+    }
+    Ok(Prepared { plan, files, ask })
+}
+
+fn risk_detail(step: &Step) -> String {
+    match step {
+        Step::Window(WindowAction::Close) => {
+            "Anything not saved in that window may be lost.".into()
+        }
+        Step::Press(n) => format!(
+            "\u{201c}{n}\u{201d} may send, delete or confirm something that can't be taken back."
+        ),
+        Step::TypeText(t) => format!(
+            "Types {} characters wherever the cursor is.",
+            t.chars().count()
+        ),
+        Step::Keys(k) => format!("Presses {k} in the current window."),
+        _ => "This can't be undone.".into(),
+    }
+}
+
 /// The function declarations for the AI (Gemini's format), so the schema lives next to the checks.
 pub fn declarations() -> Value {
     let s = |d: &str| json!({"type": "string", "description": d});
@@ -635,7 +764,10 @@ mod tests {
         ];
         for c in bad {
             assert!(
-                matches!(Plan::from_calls(&[c.clone()]), Err(PlanError::Invalid(_))),
+                matches!(
+                    Plan::from_calls(std::slice::from_ref(&c)),
+                    Err(PlanError::Invalid(_))
+                ),
                 "{} {}",
                 c.name,
                 c.args
@@ -887,5 +1019,155 @@ mod tests {
             );
         }
         assert!(SYSTEM.contains("heard") && SYSTEM.contains("EVERY"));
+    }
+
+    fn ctx() -> Context {
+        Context {
+            window_title: "Downloads".into(),
+            program: "explorer.exe".into(),
+            ..Default::default()
+        }
+    }
+    fn files_of(names: &'static [&'static str]) -> impl Fn(&str) -> Vec<String> {
+        move |_| {
+            names
+                .iter()
+                .map(|n| format!(r"C:\Users\me\Downloads\{n}"))
+                .collect()
+        }
+    }
+
+    #[test]
+    fn a_delete_command_names_the_exact_files_in_one_approval() {
+        let plan = Plan::from_calls(&[
+            heard(),
+            call("files", json!({"query": "setup", "action": "recycle"})),
+            call("volume", json!({"set": 10})),
+        ])
+        .unwrap();
+        let p = prepare(
+            plan,
+            &ctx(),
+            &files_of(&["setup-old.exe", "archive-2023.zip"]),
+        )
+        .unwrap();
+        assert_eq!(p.ask.len(), 1);
+        assert_eq!(p.ask[0].title, "Move 2 files to the Recycle Bin?");
+        assert!(
+            p.ask[0].detail.contains("setup-old.exe, archive-2023.zip")
+                && p.ask[0].detail.contains("Recycle Bin")
+        );
+        assert_eq!(p.files[1].len(), 2);
+        assert!(p.files[2].is_empty(), "other steps have no files");
+    }
+
+    #[test]
+    fn too_many_matches_or_none_is_a_plain_refusal_and_nothing_runs() {
+        let plan = |a: &str| {
+            Plan::from_calls(&[call("files", json!({"query": "x", "action": a}))]).unwrap()
+        };
+        let many: Vec<String> = (0..11).map(|i| format!("f{i}.txt")).collect();
+        let r = prepare(plan("recycle"), &ctx(), &|_| many.clone());
+        assert!(r.unwrap_err().contains("11 files match"));
+        assert!(prepare(plan("open"), &ctx(), &|_| vec![])
+            .unwrap_err()
+            .contains("couldn't find a file called"));
+    }
+
+    #[test]
+    fn rename_needs_one_clear_file() {
+        let rename = |q: &str| {
+            Plan::from_calls(&[call(
+                "files",
+                json!({"query": q, "action": "rename", "new_name": "beach"}),
+            )])
+            .unwrap()
+        };
+        assert_eq!(
+            prepare(rename("photo"), &ctx(), &files_of(&["photo.jpg"]))
+                .unwrap()
+                .files[0],
+            vec![r"C:\Users\me\Downloads\photo.jpg".to_string()]
+        );
+        let two = files_of(&["photo.jpg", "photo-2.jpg"]);
+        assert_eq!(
+            prepare(rename("photo"), &ctx(), &two).unwrap().files[0],
+            vec![r"C:\Users\me\Downloads\photo.jpg".to_string()],
+            "one exact name wins"
+        );
+        let err = prepare(rename("pho"), &ctx(), &two).unwrap_err();
+        assert!(
+            err.contains("Several files match") && err.contains("photo.jpg, photo-2.jpg"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn opening_a_file_takes_the_best_match_and_needs_no_approval() {
+        let plan = Plan::from_calls(&[call("files", json!({"query": "report", "action": "open"}))])
+            .unwrap();
+        let p = prepare(
+            plan,
+            &ctx(),
+            &files_of(&["report-final.docx", "report-old.docx"]),
+        )
+        .unwrap();
+        assert!(p.ask.is_empty());
+        assert_eq!(
+            p.files[0],
+            vec![r"C:\Users\me\Downloads\report-final.docx".to_string()]
+        );
+    }
+
+    #[test]
+    fn the_ais_own_refusal_and_the_screen_rules_stop_the_whole_plan() {
+        let refused = Plan::from_calls(&[
+            heard(),
+            call("refuse", json!({"reason": "I don't pay bills."})),
+        ])
+        .unwrap();
+        assert_eq!(
+            prepare(refused, &ctx(), &|_| vec![]).unwrap_err(),
+            "I don't pay bills."
+        );
+        let on_bank = Context {
+            window_title: "My Bank - Chrome".into(),
+            ..ctx()
+        };
+        let plan = Plan::from_calls(&[
+            call("volume", json!({"set": 10})),
+            call("press", json!({"name": "Pay"})),
+        ])
+        .unwrap();
+        assert!(
+            prepare(plan, &on_bank, &|_| vec![])
+                .unwrap_err()
+                .contains("payment, bank"),
+            "even the harmless step does not run"
+        );
+    }
+
+    #[test]
+    fn risky_presses_and_closing_windows_ask_with_a_reason() {
+        let plan = Plan::from_calls(&[
+            call("press", json!({"name": "Send"})),
+            call("window", json!({"action": "close"})),
+        ])
+        .unwrap();
+        let p = prepare(plan, &ctx(), &|_| vec![]).unwrap();
+        assert_eq!(p.ask.iter().map(|a| a.step).collect::<Vec<_>>(), vec![0, 1]);
+        assert!(
+            p.ask[0].detail.contains("can't be taken back")
+                && p.ask[1].detail.contains("not saved")
+        );
+        let safe = Plan::from_calls(&[
+            call("volume", json!({"set": 5})),
+            call("open", json!({"target": "notepad"})),
+        ])
+        .unwrap();
+        assert!(
+            prepare(safe, &ctx(), &|_| vec![]).unwrap().ask.is_empty(),
+            "a plan with nothing risky just runs"
+        );
     }
 }

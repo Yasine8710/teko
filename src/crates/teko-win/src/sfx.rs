@@ -28,6 +28,18 @@ pub fn bytes(s: Sfx) -> &'static [u8] {
         Sfx::Shutter => include_bytes!("../assets/sfx/shutter.wav"),
         Sfx::Send => include_bytes!("../assets/sfx/send.wav"),
         Sfx::Receive => include_bytes!("../assets/sfx/receive.wav"),
+        Sfx::ListenStart => include_bytes!("../assets/sfx/listen_start.wav"),
+        Sfx::PlanReady => include_bytes!("../assets/sfx/plan_ready.wav"),
+        Sfx::Step1 => include_bytes!("../assets/sfx/step_1.wav"),
+        Sfx::Step2 => include_bytes!("../assets/sfx/step_2.wav"),
+        Sfx::Step3 => include_bytes!("../assets/sfx/step_3.wav"),
+        Sfx::Step4 => include_bytes!("../assets/sfx/step_4.wav"),
+        Sfx::Step5 => include_bytes!("../assets/sfx/step_5.wav"),
+        Sfx::Step6 => include_bytes!("../assets/sfx/step_6.wav"),
+        Sfx::Ask => include_bytes!("../assets/sfx/ask.wav"),
+        Sfx::AllDone => include_bytes!("../assets/sfx/all_done.wav"),
+        Sfx::Refuse => include_bytes!("../assets/sfx/refuse.wav"),
+        Sfx::Undo => include_bytes!("../assets/sfx/undo.wav"),
     }
 }
 

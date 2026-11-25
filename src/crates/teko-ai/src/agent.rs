@@ -74,14 +74,22 @@ pub(crate) async fn plan_with(
     }
     let key = wire::key(cfg)?;
     let base = wire::base(cfg);
-    let body = json!({
-        "systemInstruction": {"parts": [{"text": system}]},
-        "contents": [{"role": "user", "parts": parts(&input)}],
-        "tools": tools,
-        "toolConfig": {"functionCallingConfig": {"mode": "ANY"}},
-        "generationConfig": {"temperature": 0, "thinkingConfig": {"thinkingLevel": "minimal"}},
-    })
-    .to_string();
+    let make = |thinking: bool| {
+        let mut gen = json!({"temperature": 0});
+        if thinking {
+            gen["thinkingConfig"] = json!({"thinkingLevel": "minimal"});
+        }
+        json!({
+            "systemInstruction": {"parts": [{"text": system}]},
+            "contents": [{"role": "user", "parts": parts(&input)}],
+            "tools": tools,
+            "toolConfig": {"functionCallingConfig": {"mode": "ANY"}},
+            "generationConfig": gen,
+        })
+        .to_string()
+    };
+    let body = make(true);
+    let plain = make(false);
     let mut models = vec![cfg.model.clone()];
     models.extend(
         fallback_models(Provider::Gemini, &cfg.model)
@@ -90,21 +98,31 @@ pub(crate) async fn plan_with(
     );
     let mut last = AiError::Busy;
     for model in models {
-        let rb = client
-            .post(format!("{base}/v1beta/models/{model}:generateContent"))
-            .header("x-goog-api-key", key)
-            .header("content-type", "application/json")
-            .body(body.clone());
-        let resp = guard(cancel, idle, rb.send()).await?;
-        let resp = match ok_or_error(resp, cancel, idle).await {
-            Ok(r) => r,
-            // This model is busy or out of quota: the next one has its own.
-            Err(e @ (AiError::Busy | AiError::Quota)) => {
-                last = e;
-                continue;
+        let mut sent = &body;
+        let resp = loop {
+            let rb = client
+                .post(format!("{base}/v1beta/models/{model}:generateContent"))
+                .header("x-goog-api-key", key)
+                .header("content-type", "application/json")
+                .body(sent.clone());
+            let resp = guard(cancel, idle, rb.send()).await?;
+            match ok_or_error(resp, cancel, idle).await {
+                Ok(r) => break Some(r),
+                // This model is busy or out of quota: the next one has its own.
+                Err(e @ (AiError::Busy | AiError::Quota)) => {
+                    last = e;
+                    break None;
+                }
+                // Some models refuse the thinking level: ask again without it.
+                Err(AiError::Other(m))
+                    if m.contains("hinking level") && !std::ptr::eq(sent, &plain) =>
+                {
+                    sent = &plain;
+                }
+                Err(e) => return Err(e),
             }
-            Err(e) => return Err(e),
         };
+        let Some(resp) = resp else { continue };
         let text = guard(cancel, idle, resp.text()).await?;
         let v: Value = serde_json::from_str(&text)
             .map_err(|_| AiError::Other("the AI's answer was not readable".into()))?;

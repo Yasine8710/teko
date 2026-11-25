@@ -1315,6 +1315,26 @@ async fn typed_text_goes_as_text_and_a_reply_without_calls_is_empty_not_an_error
 }
 
 #[tokio::test]
+async fn a_model_that_refuses_the_thinking_level_is_asked_again_without_it() {
+    let ok = calls_reply(&[("volume", serde_json::json!({"set": 5}))]);
+    let (base, task) = mock_seq(vec![
+        (
+            "400 Bad Request",
+            vec![r#"{"error":{"message":"Thinking level MINIMAL is not supported for this model."}}"#],
+        ),
+        ("200 OK", vec![ok]),
+    ])
+    .await;
+    let calls = ask(&gemini_cfg(&base), agent::Input::Text("volume 5"))
+        .await
+        .unwrap();
+    assert_eq!(calls[0].name, "volume");
+    let reqs = task.await.unwrap();
+    assert!(reqs[0].contains("thinkingLevel"));
+    assert!(!reqs[1].contains("thinkingLevel"), "second try drops it");
+}
+
+#[tokio::test]
 async fn a_busy_or_limited_model_hands_over_to_the_next_one() {
     let ok = calls_reply(&[("volume", serde_json::json!({"set": 5}))]);
     let (base, task) = mock_seq(vec![

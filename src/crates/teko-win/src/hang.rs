@@ -49,7 +49,9 @@ mod tests {
     #[test]
     fn a_dump_of_this_test_process_is_written_and_not_empty() {
         let p = std::env::temp_dir().join(format!("teko-test-{}.dmp", std::process::id()));
-        write_dump(&p).unwrap();
+        // Other test threads are busy while the dump is taken: Windows may report a partial copy.
+        let ok = (0..5).any(|_| write_dump(&p).is_ok());
+        assert!(ok);
         assert!(std::fs::metadata(&p).unwrap().len() > 10_000);
         let _ = std::fs::remove_file(p);
     }

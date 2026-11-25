@@ -6,7 +6,7 @@ const { invoke } = window.__TAURI__.core;
 const $ = (id) => document.getElementById(id);
 
 const CHECKS = ["capture", "ocr", "mic", "speaker", "search", "provider", "internet"];
-const SHORTCUTS = ["shortcut", "chat_shortcut", "speak_shortcut", "translate_shortcut", "command_shortcut"];
+const SHORTCUTS = ["shortcut", "chat_shortcut", "speak_shortcut", "translate_shortcut", "command_shortcut", "find_shortcut"];
 const MODIFIER_CODES = /^(Control|Shift|Alt|Meta)(Left|Right)$/;
 
 let cur = null; // the settings in force
@@ -38,6 +38,7 @@ function fill() {
   $("voice_engine").value = cur.voice_engine ?? "provider";
   $("sfx_enabled").checked = cur.sfx_enabled ?? true;
   $("command_enabled").checked = cur.command_enabled ?? true;
+  $("find_enabled").checked = cur.find_enabled ?? true;
   $("sfx_volume").value = cur.sfx_volume ?? 60;
   $("sfx-volume-value").textContent = `${cur.sfx_volume ?? 60}%`;
 }
@@ -398,6 +399,7 @@ async function main() {
   $("provider_voice").addEventListener("change", (e) => save({ provider_voice: e.target.value }));
   $("sfx_enabled").addEventListener("change", (e) => save({ sfx_enabled: e.target.checked }));
   $("command_enabled").addEventListener("change", (e) => save({ command_enabled: e.target.checked }));
+  $("find_enabled").addEventListener("change", (e) => save({ find_enabled: e.target.checked }));
   $("sfx_volume").addEventListener("input", (e) => { $("sfx-volume-value").textContent = `${e.target.value}%`; });
   $("sfx_volume").addEventListener("change", (e) => save({ sfx_volume: Number(e.target.value) }));
   $("sfx-test").addEventListener("click", () => invoke("sfx_preview", { volume: Number($("sfx_volume").value) }).catch((e) => say(String(e), "oops")));

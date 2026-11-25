@@ -40,6 +40,7 @@ fn register(app: &AppHandle, slot: Slot, key: Shortcut) -> Result<(), String> {
                     Slot::Speak => crate::read_aloud::selection(&a, false),
                     Slot::Translate => crate::read_aloud::selection(&a, true),
                     Slot::Command => crate::agent::toggle(&a),
+                    Slot::Find => crate::finder::toggle(&a),
                     Slot::Main => {}
                 });
             }

@@ -20,14 +20,16 @@ pub enum Slot {
     Speak,
     Translate,
     Command,
+    Find,
 }
 
-pub const SLOTS: [Slot; 5] = [
+pub const SLOTS: [Slot; 6] = [
     Slot::Main,
     Slot::Chat,
     Slot::Speak,
     Slot::Translate,
     Slot::Command,
+    Slot::Find,
 ];
 
 /// Canonical spelling makes modifier order and aliases irrelevant to conflicts.
@@ -130,7 +132,7 @@ pub fn accelerator(value: &str, slot: Slot) -> Result<String, String> {
     Ok(canonical)
 }
 
-pub fn validate_all(values: [&str; 5]) -> Result<(), String> {
+pub fn validate_all(values: [&str; 6]) -> Result<(), String> {
     let mut seen = Vec::new();
     for (slot, value) in SLOTS.into_iter().zip(values) {
         let value = accelerator(value, slot)?;
@@ -325,9 +327,24 @@ mod accelerator_tests {
     }
     #[test]
     fn duplicate_shortcuts_use_canonical_spelling() {
-        assert!(validate_all([DEFAULT, "Alt+Q", "Ctrl+Alt+R", "Ctrl+Alt+T", "Ctrl+Alt+G"]).is_ok());
-        for i in 1..5 {
-            let mut values = [DEFAULT, "Alt+Q", "Ctrl+Alt+R", "Ctrl+Alt+T", "Ctrl+Alt+G"];
+        assert!(validate_all([
+            DEFAULT,
+            "Alt+Q",
+            "Ctrl+Alt+R",
+            "Ctrl+Alt+T",
+            "Ctrl+Alt+G",
+            "Ctrl+Alt+F"
+        ])
+        .is_ok());
+        for i in 1..6 {
+            let mut values = [
+                DEFAULT,
+                "Alt+Q",
+                "Ctrl+Alt+R",
+                "Ctrl+Alt+T",
+                "Ctrl+Alt+G",
+                "Ctrl+Alt+F",
+            ];
             values[i] = "alt+control+space";
             assert!(validate_all(values).is_err());
         }

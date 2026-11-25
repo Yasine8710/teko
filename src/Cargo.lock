@@ -4542,6 +4542,7 @@ version = "0.7.2"
 dependencies = [
  "png 0.18.1",
  "teko-core",
+ "tempfile",
  "windows 0.61.3",
 ]
 

@@ -47,6 +47,9 @@ pub struct Settings {
     /// Voice command: press, say what to do, Pebble does it.
     pub command_shortcut: String,
     pub command_enabled: bool,
+    /// Finder: describe a file, Pebble finds it.
+    pub find_shortcut: String,
+    pub find_enabled: bool,
     pub veil_shortcut: String,
     pub veil_code_hash: String,
     pub veil_mode: crate::veil::Mode,
@@ -109,6 +112,8 @@ impl Default for Settings {
             translate_shortcut: "Ctrl+Alt+T".into(),
             command_shortcut: "Ctrl+Alt+G".into(),
             command_enabled: true,
+            find_shortcut: "Ctrl+Alt+F".into(),
+            find_enabled: true,
             veil_shortcut: "Ctrl+Alt+L".into(),
             veil_code_hash: String::new(),
             veil_mode: crate::veil::Mode::Full,
@@ -138,13 +143,14 @@ impl Default for Settings {
 }
 
 impl Settings {
-    pub fn shortcuts(&self) -> [&str; 5] {
+    pub fn shortcuts(&self) -> [&str; 6] {
         [
             &self.shortcut,
             &self.chat_shortcut,
             &self.speak_shortcut,
             &self.translate_shortcut,
             &self.command_shortcut,
+            &self.find_shortcut,
         ]
     }
 }
@@ -296,7 +302,8 @@ mod tests {
                 "Alt+Q",
                 "Ctrl+Alt+R",
                 "Ctrl+Alt+T",
-                "Ctrl+Alt+G"
+                "Ctrl+Alt+G",
+                "Ctrl+Alt+F"
             ]
         );
         assert_eq!(s.menu_style, MenuStyle::Ring);

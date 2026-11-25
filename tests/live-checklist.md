@@ -146,3 +146,12 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Timer: "timer 10 seconds" chimes + notification after 10 s.
 - [ ] Non-Gemini provider: plain notice. Command switch off in Settings: notice.
 - [ ] Measure press-to-done for 3 simple commands (target: 1-3 s after you stop talking).
+
+## Finder (Ctrl+Alt+F, or Finder in the ring)
+- [ ] Press Ctrl+Alt+F: Pebble-pill grows at the top of the screen, input is focused, sound plays.
+- [ ] Type a word from a file name: results appear within a blink, "N ms" shown.
+- [ ] Type a sentence ("invoice from the phone company in March"): after a short pause the AI turns it into filters; results and "ms to understand" appear.
+- [ ] Enter opens the file, Ctrl+Enter shows it in its folder, Ctrl+C copies its path, Esc and clicking elsewhere close it.
+- [ ] Right after a fresh start the list says it is still looking, then fills in (about 1 s).
+- [ ] Ring menu (Ctrl+Alt+Space) shows Finder before Ask, with or without a selection; choosing it opens Finder.
+- [ ] A file in OneDrive and one in Desktop are both found; a file in AppData is not.

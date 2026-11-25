@@ -5,6 +5,7 @@ mod bubble;
 mod chat;
 mod commands;
 mod crash;
+mod finder;
 mod lock;
 #[cfg(test)]
 mod log_audit;
@@ -123,6 +124,10 @@ fn main() {
             bubble::bubble_menu_place,
             read_aloud::provider_voices,
             agent::agent_start,
+            finder::finder_open,
+            finder::finder_close,
+            finder::finder_search,
+            finder::finder_act,
             agent::agent_place,
             agent::agent_state,
             agent::agent_decide,

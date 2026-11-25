@@ -8,6 +8,7 @@ pub mod clipboard;
 pub mod control;
 pub mod foreground;
 pub mod hang;
+pub mod index;
 pub mod input;
 pub mod keys;
 pub mod ocr;

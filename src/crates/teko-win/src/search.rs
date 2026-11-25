@@ -54,7 +54,7 @@ pub fn find_files(query: &str, limit: usize, timeout: Duration) -> Vec<FileHit> 
     }
 }
 
-fn user_folders() -> Vec<PathBuf> {
+pub fn user_folders() -> Vec<PathBuf> {
     [
         FOLDERID_Desktop,
         FOLDERID_Documents,

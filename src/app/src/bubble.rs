@@ -56,7 +56,7 @@ fn menu_style_name(s: &Settings) -> &'static str {
 }
 
 /// Finder is in the ring only once the feature itself exists.
-pub(crate) const FINDER_READY: bool = false;
+pub(crate) const FINDER_READY: bool = true;
 
 impl Open {
     /// The Ask bubble with no selection: it says `notice`, or waits for the transcription `voice`.

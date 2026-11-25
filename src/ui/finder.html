@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Teko Finder</title>
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="finder.css">
+</head>
+<body>
+  <div class="finder" id="finder">
+    <div class="pill" id="pill">
+      <svg class="peb" id="peb" viewBox="0 0 100 100" aria-hidden="true">
+        <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffb6ec"/><stop offset=".5" stop-color="#9bb4ff"/><stop offset="1" stop-color="#7fe6d6"/></linearGradient></defs>
+        <path d="M18 62C14 36 36 16 58 20c22 4 30 26 24 44-6 18-26 24-42 18C28 78 20 72 18 62Z" fill="#9fd4ff"/>
+        <path d="M18 62C14 36 36 16 58 20c22 4 30 26 24 44-6 18-26 24-42 18C28 78 20 72 18 62Z" fill="url(#g)" opacity=".6"/>
+        <ellipse class="eye" cx="42" cy="50" rx="5" ry="7" fill="#10131a"/><ellipse class="eye" cx="64" cy="48" rx="5" ry="7" fill="#10131a"/>
+        <path d="M46 62q6 5 12 0" stroke="#10131a" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+      </svg>
+      <input id="q" type="text" autocomplete="off" spellcheck="false" data-i18n-placeholder="find.placeholder" aria-label="Describe the file">
+      <span class="speed" id="speed" role="status"></span>
+    </div>
+    <div class="res" id="res" role="listbox" aria-label="Results"></div>
+  </div>
+<script type="module" src="lib/finder.js"></script>
+</body>
+</html>

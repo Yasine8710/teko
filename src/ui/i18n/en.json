@@ -358,5 +358,7 @@
   "set.command_shortcut": "Voice command shortcut",
   "set.command_shortcut.help": "Press it, speak, and it works out when you have finished. Press it again to finish early.",
   "action.screen": "Screen area",
-  "action.command": "Voice command"
+  "action.command": "Voice command",
+  "ask.placeholder_pending": "Type or paste the text to {action}…",
+  "action.finder": "Finder"
 }

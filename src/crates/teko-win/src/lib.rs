@@ -7,6 +7,7 @@ pub mod capture;
 pub mod clipboard;
 pub mod control;
 pub mod foreground;
+pub mod hang;
 pub mod input;
 pub mod keys;
 pub mod ocr;

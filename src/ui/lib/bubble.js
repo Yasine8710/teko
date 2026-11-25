@@ -26,6 +26,7 @@ let voiceId = null; // the transcription this bubble waits for
 let autoClose = 0; // seconds of quiet after an answer before the bubble closes itself; 0 never
 let closeTimer = null;
 let typed = false; // once the user types, the action keys are letters again
+let pending = null; // an action chosen with nothing selected: it runs on the text typed next
 let menuPhase = false; // the choice menu is up and the card is not
 
 const menu = createMenu({
@@ -36,9 +37,6 @@ const menu = createMenu({
   onClose: () => close(),
 });
 
-/** What the ring offers when nothing is selected: the choices that do not work on text. */
-const NO_TEXT_ACTIONS = [{ id: "screen" }, { id: "command" }];
-
 function startMenu(s) {
   menuPhase = true;
   document.body.classList.add("menu-phase");
@@ -46,7 +44,7 @@ function startMenu(s) {
   $("menu").focus();
   menu.open({
     style: s.menu_style,
-    actions: s.mode === "text" ? s.actions : NO_TEXT_ACTIONS,
+    actions: s.finder ? [...s.actions, { id: "finder" }] : s.actions,
     labelOf: (a) => a.label ?? t(`action.${a.id}`),
     askLabel: t("action.ask"),
   });
@@ -58,9 +56,16 @@ function leaveMenu(id) {
   document.body.classList.remove("menu-phase");
   bubble.classList.remove("shown");
   fit().finally(() => requestAnimationFrame(() => bubble.classList.add("shown")));
-  if (id === "screen" || id === "command") {
-    // These leave the bubble: the area picker, or the voice command listening.
-    invoke(id === "screen" ? "screen_pick" : "agent_start").catch((e) => noticeText(String(e)));
+  if (id === "finder") {
+    invoke("finder_open").catch((e) => noticeText(String(e)));
+    return;
+  }
+  // No selection: an action that works on text waits for the text to be typed or pasted.
+  if (session.mode === "ask" && id !== "ask") {
+    const view = session.actions.find((a) => a.id === id);
+    pending = view?.label ?? t(`action.${id}`);
+    ask.placeholder = t("ask.placeholder_pending", { action: pending });
+    ask.focus();
     return;
   }
   ask.focus();
@@ -197,6 +202,7 @@ function markChip(id) {
 /** Resets the bubble for a new selection (or none: Ask mode). */
 function open(s) {
   session = s;
+  pending = null;
   current = null;
   typed = false;
   runId++;
@@ -402,7 +408,9 @@ document.addEventListener("keydown", (e) => {
   if (e.target === ask && e.key === "Enter") {
     e.preventDefault();
     const q = ask.value.trim();
-    if (q) run("ask", q, undefined, bubble.dataset.state === "done");
+    if (q) run("ask", pending ? `${pending} this text:
+
+${q}` : q, undefined, bubble.dataset.state === "done");
     return;
   }
   // Alt+S in the Ask box (a bare S would fire while you start typing a question).

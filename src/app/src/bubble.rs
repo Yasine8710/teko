@@ -33,6 +33,8 @@ pub struct Open {
     pub voice: Option<u64>,
     /// The actions to offer for this selection, best fit first; the first few are chips.
     pub actions: Vec<ActionView>,
+    /// The ring offers Finder.
+    pub finder: bool,
     /// Seconds of quiet after an answer before the bubble closes itself; 0 never.
     pub auto_close: u32,
     /// "selection" (text from another app), "screen" (text read from a picked area) or "ask".
@@ -53,6 +55,9 @@ fn menu_style_name(s: &Settings) -> &'static str {
     }
 }
 
+/// Finder is in the ring only once the feature itself exists.
+pub(crate) const FINDER_READY: bool = false;
+
 impl Open {
     /// The Ask bubble with no selection: it says `notice`, or waits for the transcription `voice`.
     pub(crate) fn ask(s: &Settings, notice: Option<&'static str>, voice: Option<u64>) -> Self {
@@ -62,7 +67,8 @@ impl Open {
             selection: String::new(),
             notice,
             voice,
-            actions: Vec::new(),
+            actions: action_views(s, ""),
+            finder: FINDER_READY,
             auto_close: s.auto_close_secs,
             source: "ask",
             shot: None,
@@ -81,11 +87,7 @@ impl Open {
         let has_text = !text.trim().is_empty();
         Open {
             mode: if has_text { "text" } else { "ask" },
-            actions: if has_text {
-                action_views(s, text)
-            } else {
-                Vec::new()
-            },
+            actions: action_views(s, text),
             selection: text.to_string(),
             source: "screen",
             shot: Some(shot),
@@ -434,11 +436,8 @@ pub fn open_from_capture(app: &AppHandle, res: Result<Captured, CaptureError>) {
     let open = Open {
         lang: s.ui_lang.clone(),
         mode: if text { "text" } else { "ask" },
-        actions: if text {
-            action_views(&s, &selection)
-        } else {
-            Vec::new()
-        },
+        actions: action_views(&s, &selection),
+        finder: FINDER_READY,
         selection,
         notice,
         voice: None,

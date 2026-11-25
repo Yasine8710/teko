@@ -16,6 +16,7 @@ mod settings_win;
 mod sfx;
 mod shortcut;
 mod voice;
+mod watchdog;
 
 use std::cell::RefCell;
 use std::io::Write;
@@ -160,6 +161,7 @@ fn main() {
             let s = settings::load(&settings::default_path());
 
             pebble::init(&s);
+            watchdog::start(app.handle().clone());
             let handle = app.handle().clone();
             HANDLE.with(|h| *h.borrow_mut() = Some(handle));
             on_display_change(|| {

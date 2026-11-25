@@ -222,7 +222,7 @@ def text_state(**kw):
 
 
 def ask_state(**kw):
-    return {"lang": "en", "mode": "ask", "selection": "", "notice": None, **kw}
+    return {"lang": "en", "mode": "ask", "selection": "", "notice": None, "actions": views(), "finder": False, **kw}
 
 
 def no_raw_keys(b):
@@ -346,16 +346,35 @@ def test_no_actions_in_ask_mode(browser, base):
     assert b.page.input_value("#ask") == "fresh" and b.calls("run_action") == []
 
 
-def test_the_ring_opens_with_no_selection_and_offers_what_needs_no_text(browser, base):
+def test_the_ring_opens_with_no_selection_with_the_same_actions_and_finder(browser, base):
+    b = Bubble(browser, base, ask_state(finder=True), menu=True)
+    b.page.wait_for_selector(".mi.on")
+    labels = b.page.locator(".mi .label").all_inner_texts()
+    with_text = Bubble(browser, base, text_state(finder=True), menu=True)
+    with_text.page.wait_for_selector(".mi.on")
+    assert labels == with_text.page.locator(".mi .label").all_inner_texts(), "same ring with or without a selection"
+    assert labels[-2:] == ["Finder", "Ask"]
+    assert not b.visible("#ask"), "no text box until a choice is made"
+    b.page.wait_for_timeout(700)
+    b.page.keyboard.press("ArrowLeft")
+    b.page.keyboard.press("ArrowLeft")
+    b.page.keyboard.press("Enter")
+    wait_for(b.page, "window.__calls.some((c) => c[0] === 'finder_open')")
+    assert b.calls("run_action") == []
+
+
+def test_an_action_chosen_with_nothing_selected_waits_for_the_text(browser, base):
     b = Bubble(browser, base, ask_state(), menu=True)
     b.page.wait_for_selector(".mi.on")
-    assert b.page.locator(".mi .label").all_inner_texts() == ["Screen area", "Voice command", "Ask"]
-    assert not b.visible("#ask"), "no text box until Ask is chosen"
     b.page.wait_for_timeout(700)
-    b.page.keyboard.press("ArrowRight")
+    b.page.keyboard.press("Enter")  # the first choice: Fix
+    b.page.wait_for_selector(".bubble.shown")
+    assert "Fix" in b.page.get_attribute("#ask", "placeholder") and b.calls("run_action") == []
+    b.page.fill("#ask", "this are wrong")
     b.page.keyboard.press("Enter")
-    wait_for(b.page, "window.__calls.some((c) => c[0] === 'agent_start')")
-    assert b.calls("run_action") == []
+    wait_for(b.page, "window.__calls.some((c) => c[0] === 'run_action')")
+    q = b.calls("run_action")[0]["action"]
+    assert q["kind"] == "ask" and q["question"].startswith("Fix this text:") and q["question"].endswith("this are wrong")
 
 
 def test_translate_caret_picks_another_language_for_one_run(browser, base):

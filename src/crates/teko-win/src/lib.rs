@@ -17,6 +17,7 @@ pub mod search;
 pub mod sfx;
 pub mod tts;
 pub mod uia;
+pub mod veil;
 
 pub use capture::{capture_selection, CaptureError, Captured, Method};
 pub use paste::{paste_text, PasteError};

@@ -134,3 +134,15 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] The picked text has no Replace button. "Ask about the picture" shows a small thumbnail first and sends the picture only when you press it; ask it about something that is not text (a chart, a photo).
 - [ ] An area with no text says so and still offers the picture. Windows OCR missing a language says how to add it.
 - [ ] Nothing about the picture is written to teko.log or the chat history.
+
+## Voice command (Ctrl+Alt+G)
+- [ ] Press, say "set volume to 30": listen chime, ring follows voice, card shows heard line, step ticks, done chime, volume 30. Undo restores it.
+- [ ] Say nothing 7 s: "I didn't hear anything".
+- [ ] "Delete setup files in Downloads": ONE card names the exact files; Enter moves them to Recycle Bin; Esc changes nothing.
+- [ ] "Open Spotify and mute": both run from one plan; unmute via Undo.
+- [ ] Esc mid-run stops the rest; what was done stays (Undo offered).
+- [ ] On a bank / password window: refused with a reason, nothing runs.
+- [ ] "Click Save" in Notepad: presses it via UI Automation, no screenshot; missing name lists what it sees.
+- [ ] Timer: "timer 10 seconds" chimes + notification after 10 s.
+- [ ] Non-Gemini provider: plain notice. Command switch off in Settings: notice.
+- [ ] Measure press-to-done for 3 simple commands (target: 1-3 s after you stop talking).

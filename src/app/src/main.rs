@@ -135,6 +135,7 @@ fn main() {
             brook::brook_reveal,
             brook::brook_resize,
             brook::brook_close,
+            brook::brook_take_open,
             finder::finder_open,
             finder::finder_close,
             finder::finder_search,

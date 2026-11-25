@@ -109,6 +109,7 @@
   <button role="tab" data-tab="ai"><svg viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/></svg><span data-i18n="tab.ai"></span></button>
   <button role="tab" data-tab="voice"><svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 013 3v5a3 3 0 01-6 0V6a3 3 0 013-3zM6 11a6 6 0 0012 0M12 17v4"/></svg><span data-i18n="tab.voice"></span></button>
   <button role="tab" data-tab="pebble"><svg viewBox="0 0 24 24"><path d="M7 17c-3-1-4-5-1-8s7-5 11-3 3 7 0 10-6 3-10 1z"/></svg><span data-i18n="tab.pebble"></span></button>
+  <button role="tab" data-tab="brook"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 19h14"/></svg><span data-i18n="tab.brook"></span></button>
   <button role="tab" data-tab="privacy"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 12l2 2 4-4"/></svg><span data-i18n="tab.privacy"></span></button>
 </nav>
 </aside>
@@ -165,24 +166,6 @@
           <dt><kbd>Ctrl+Enter</kbd></dt><dd data-i18n="key.send"></dd>
         </dl>
       </div>
-    </div>
-    </div></div>
-    <div class="grp"><h2 data-i18n="set.brook"></h2><div class="gcard">
-    <div class="row">
-      <div><label class="label" for="brook_folder" data-i18n="set.brook_folder"></label><div class="help" data-i18n="set.brook_folder.help"></div></div>
-      <div class="ctl"><input type="text" id="brook_folder" autocomplete="off" spellcheck="false"></div>
-    </div>
-    <div class="row">
-      <div><label class="label" for="brook_connections" data-i18n="set.brook_connections"></label><div class="help" data-i18n="set.brook_connections.help"></div></div>
-      <div class="ctl"><input id="brook_connections" type="range" min="1" max="16" step="1"><output id="brook-connections-value" for="brook_connections"></output></div>
-    </div>
-    <div class="row">
-      <div><label class="label" for="brook_limit_kbps" data-i18n="set.brook_limit"></label><div class="help" data-i18n="set.brook_limit.help"></div></div>
-      <div class="ctl"><input type="text" id="brook_limit_kbps" inputmode="numeric" autocomplete="off" style="min-width:90px;width:90px"></div>
-    </div>
-    <div class="row">
-      <div><label class="label" for="brook_watch_clipboard" data-i18n="set.brook_watch"></label><div class="help" data-i18n="set.brook_watch.help"></div></div>
-      <div class="ctl"><input type="checkbox" id="brook_watch_clipboard"></div>
     </div>
     </div></div>
     <div class="grp"><h2 data-i18n="set.everyday"></h2><div class="gcard">
@@ -376,6 +359,31 @@
     <div class="row">
       <div><label class="label" for="sfx_volume" data-i18n="set.sfx_volume"></label><div class="help" data-i18n="set.sfx_volume.help"></div></div>
       <div class="ctl"><input id="sfx_volume" type="range" min="0" max="100" step="5"><output id="sfx-volume-value" for="sfx_volume"></output><button class="btn" id="sfx-test" data-i18n="set.sfx_test"></button></div>
+    </div>
+    </div></div>
+  </section>
+
+  <section id="brook" role="tabpanel" hidden>
+    <div class="grp"><h2 data-i18n="set.brook_grp"></h2><div class="gcard">
+    <div class="row">
+      <div><div class="label" data-i18n="set.brook_shortcut"></div><div class="help" data-i18n="set.brook_shortcut.help"></div></div>
+      <div class="ctl"><button class="keycap" id="brook_shortcut"></button></div>
+    </div>
+    <div class="row">
+      <div><label class="label" for="brook_folder" data-i18n="set.brook_folder"></label><div class="help" data-i18n="set.brook_folder.help"></div></div>
+      <div class="ctl"><input type="text" id="brook_folder" autocomplete="off" spellcheck="false"></div>
+    </div>
+    <div class="row">
+      <div><label class="label" for="brook_connections" data-i18n="set.brook_connections"></label><div class="help" data-i18n="set.brook_connections.help"></div></div>
+      <div class="ctl"><input id="brook_connections" type="range" min="1" max="16" step="1"><output id="brook-connections-value" for="brook_connections"></output></div>
+    </div>
+    <div class="row">
+      <div><label class="label" for="brook_limit_kbps" data-i18n="set.brook_limit"></label><div class="help" data-i18n="set.brook_limit.help"></div></div>
+      <div class="ctl"><input type="text" id="brook_limit_kbps" inputmode="numeric" autocomplete="off" style="min-width:90px;width:90px"></div>
+    </div>
+    <div class="row">
+      <div><label class="label" for="brook_watch_clipboard" data-i18n="set.brook_watch"></label><div class="help" data-i18n="set.brook_watch.help"></div></div>
+      <div class="ctl"><input type="checkbox" id="brook_watch_clipboard"></div>
     </div>
     </div></div>
   </section>

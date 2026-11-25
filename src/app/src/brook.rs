@@ -55,6 +55,8 @@ static JOBS: Mutex<Vec<Job>> = Mutex::new(Vec::new());
 static NEXT: AtomicU32 = AtomicU32::new(1);
 static OPEN: AtomicBool = AtomicBool::new(false);
 static TICKER: AtomicBool = AtomicBool::new(false);
+/// The shortcut built the window and wants the card open once the page has loaded.
+static WANT_OPEN: AtomicBool = AtomicBool::new(false);
 
 fn jobs() -> std::sync::MutexGuard<'static, Vec<Job>> {
     JOBS.lock().unwrap_or_else(|e| e.into_inner())
@@ -443,6 +445,38 @@ pub fn brook_close(app: AppHandle) {
         OPEN.store(false, Relaxed);
         push(&app);
     }
+}
+
+/// The shortcut: the card opens with the link field focused, or closes when it is already open.
+pub fn toggle_entry(app: &AppHandle) {
+    let visible = app
+        .get_webview_window(LABEL)
+        .and_then(|w| w.is_visible().ok())
+        .unwrap_or(false);
+    if visible && OPEN.load(Relaxed) {
+        let _ = app.emit_to(LABEL, "brook://close", ());
+        return;
+    }
+    // An open page gets the event; a window still loading asks with `brook_take_open`.
+    WANT_OPEN.store(app.get_webview_window(LABEL).is_none(), Relaxed);
+    let app = app.clone();
+    // Building a window on the main thread deadlocks WebView2.
+    std::thread::spawn(move || match window(&app) {
+        Ok(w) => {
+            place(&app, &w, 100.0, 110.0);
+            let _ = w.show();
+            let _ = w.set_focus();
+            let _ = app.emit_to(LABEL, "brook://open", ());
+            push(&app);
+        }
+        Err(e) => log(&format!("brook window failed: {e}")),
+    });
+}
+
+/// A page that has just loaded asks whether the shortcut opened it.
+#[tauri::command]
+pub fn brook_take_open() -> bool {
+    WANT_OPEN.swap(false, Relaxed)
 }
 
 /// Offers a download when a link to a file is copied (off by default, Settings > General).

@@ -125,6 +125,30 @@ def test_failed_download_shows_the_reason_and_can_resume(browser, base):
     assert b.calls("brook_resume") == [{"id": 9}]
 
 
+def test_shortcut_opens_the_card_with_the_link_field_ready_and_closes_empty_badge(browser, base):
+    b = Brook(browser, base)
+    b.page.evaluate("__emit('brook://open', null)")
+    b.page.wait_for_selector("#card", state="visible")
+    wait_for(b.page, "document.activeElement && document.activeElement.id === 'url'")
+    b.page.evaluate("__emit('brook://close', null)")
+    b.page.wait_for_selector("#card", state="hidden")
+    wait_for(b.page, "__calls.some(c => c[0] === 'brook_close')")
+
+
+def test_a_page_built_by_the_shortcut_opens_itself(browser, base):
+    b = Brook(browser, base)
+    assert b.page.is_hidden("#card")
+    b2 = Brook.__new__(Brook)
+    OPEN.append(b2)
+    b2.page = browser.new_page(viewport={"width": 300, "height": 520})
+    b2.errors = []
+    b2.page.on("pageerror", lambda e: b2.errors.append(str(e)))
+    res = {"get_settings": {"ui_lang": "en"}, "brook_state": [], "brook_resize": None, "brook_take_open": True}
+    b2.page.add_init_script(STUB % json.dumps(res))
+    b2.page.goto(f"{base}/brook.html")
+    b2.page.wait_for_selector("#card", state="visible")
+
+
 def test_escape_closes_the_card(browser, base):
     b = Brook(browser, base, [job(1, "a.zip")])
     b.open()

@@ -60,6 +60,8 @@ pub struct Settings {
     pub brook_limit_kbps: u64,
     /// Brook: offer a download when a link to a file is copied.
     pub brook_watch_clipboard: bool,
+    /// Brook: opens the card to type or paste a link.
+    pub brook_shortcut: String,
     /// AI provider: gemini, anthropic, openai or ollama. Its key lives in Credential Manager.
     pub provider: String,
     /// Empty: the provider's default model.
@@ -127,6 +129,7 @@ impl Default for Settings {
             brook_connections: 8,
             brook_limit_kbps: 0,
             brook_watch_clipboard: false,
+            brook_shortcut: "Ctrl+Alt+J".into(),
             provider: "gemini".into(),
             model: String::new(),
             ui_lang: "en".into(),
@@ -153,7 +156,7 @@ impl Default for Settings {
 }
 
 impl Settings {
-    pub fn shortcuts(&self) -> [&str; 6] {
+    pub fn shortcuts(&self) -> [&str; 7] {
         [
             &self.shortcut,
             &self.chat_shortcut,
@@ -161,6 +164,7 @@ impl Settings {
             &self.translate_shortcut,
             &self.command_shortcut,
             &self.find_shortcut,
+            &self.brook_shortcut,
         ]
     }
 }
@@ -313,7 +317,8 @@ mod tests {
                 "Ctrl+Alt+R",
                 "Ctrl+Alt+T",
                 "Ctrl+Alt+G",
-                "Ctrl+Alt+F"
+                "Ctrl+Alt+F",
+                "Ctrl+Alt+J"
             ]
         );
         assert_eq!(s.menu_style, MenuStyle::Ring);

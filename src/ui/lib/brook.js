@@ -209,7 +209,9 @@ function closeCard() {
   setTimeout(() => {
     card.hidden = true;
     $("err").textContent = "";
-    fit();
+    // Opened by the shortcut with nothing to show: the badge has no reason to stay.
+    if (jobs.length === 0) invoke("brook_close").catch(() => {});
+    else fit();
   }, 170);
 }
 
@@ -243,6 +245,9 @@ function accept(list) {
   await init(s.ui_lang || "en");
   apply();
   await listen("brook://state", (e) => accept(e.payload));
+  await listen("brook://open", () => openCard());
+  await listen("brook://close", () => closeCard());
   accept(await invoke("brook_state").catch(() => []));
   side();
+  if (await invoke("brook_take_open").catch(() => false)) openCard();
 })();

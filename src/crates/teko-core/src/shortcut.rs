@@ -21,15 +21,17 @@ pub enum Slot {
     Translate,
     Command,
     Find,
+    Download,
 }
 
-pub const SLOTS: [Slot; 6] = [
+pub const SLOTS: [Slot; 7] = [
     Slot::Main,
     Slot::Chat,
     Slot::Speak,
     Slot::Translate,
     Slot::Command,
     Slot::Find,
+    Slot::Download,
 ];
 
 /// Canonical spelling makes modifier order and aliases irrelevant to conflicts.
@@ -132,7 +134,7 @@ pub fn accelerator(value: &str, slot: Slot) -> Result<String, String> {
     Ok(canonical)
 }
 
-pub fn validate_all(values: [&str; 6]) -> Result<(), String> {
+pub fn validate_all(values: [&str; 7]) -> Result<(), String> {
     let mut seen = Vec::new();
     for (slot, value) in SLOTS.into_iter().zip(values) {
         let value = accelerator(value, slot)?;
@@ -333,10 +335,11 @@ mod accelerator_tests {
             "Ctrl+Alt+R",
             "Ctrl+Alt+T",
             "Ctrl+Alt+G",
-            "Ctrl+Alt+F"
+            "Ctrl+Alt+F",
+            "Ctrl+Alt+J"
         ])
         .is_ok());
-        for i in 1..6 {
+        for i in 1..7 {
             let mut values = [
                 DEFAULT,
                 "Alt+Q",
@@ -344,6 +347,7 @@ mod accelerator_tests {
                 "Ctrl+Alt+T",
                 "Ctrl+Alt+G",
                 "Ctrl+Alt+F",
+                "Ctrl+Alt+J",
             ];
             values[i] = "alt+control+space";
             assert!(validate_all(values).is_err());

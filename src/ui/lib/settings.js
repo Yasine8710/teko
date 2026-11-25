@@ -6,7 +6,7 @@ const { invoke } = window.__TAURI__.core;
 const $ = (id) => document.getElementById(id);
 
 const CHECKS = ["capture", "ocr", "mic", "speaker", "search", "provider", "internet"];
-const SHORTCUTS = ["shortcut", "chat_shortcut", "speak_shortcut", "translate_shortcut", "command_shortcut", "find_shortcut"];
+const SHORTCUTS = ["shortcut", "chat_shortcut", "speak_shortcut", "translate_shortcut", "command_shortcut", "find_shortcut", "brook_shortcut"];
 const MODIFIER_CODES = /^(Control|Shift|Alt|Meta)(Left|Right)$/;
 
 let cur = null; // the settings in force
@@ -80,7 +80,7 @@ async function relabel() {
   await loadVoices();
 }
 
-const TABS = ["general", "ai", "voice", "pebble", "privacy"];
+const TABS = ["general", "ai", "voice", "pebble", "brook", "privacy"];
 let tab = "general";
 
 function setHead(name) {

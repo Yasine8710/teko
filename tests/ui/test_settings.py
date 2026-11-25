@@ -15,7 +15,7 @@ from test_bubble import LANG_FAKE, OPEN, OUT, STUB, serve, take_violations, wait
 DEFAULTS = {
     "dock": "bottom_right", "show_pebble": True, "shortcut": "Ctrl+Alt+Space",
     "tts_voice": "", "tts_speed": 1.0, "read_answers": False,
-    "chat_shortcut": "Alt+Q", "speak_shortcut": "Ctrl+Alt+R", "translate_shortcut": "Ctrl+Alt+T", "command_shortcut": "Ctrl+Alt+G", "command_enabled": True, "find_shortcut": "Ctrl+Alt+F", "find_enabled": True,
+    "chat_shortcut": "Alt+Q", "speak_shortcut": "Ctrl+Alt+R", "translate_shortcut": "Ctrl+Alt+T", "command_shortcut": "Ctrl+Alt+G", "command_enabled": True, "find_shortcut": "Ctrl+Alt+F", "find_enabled": True, "brook_shortcut": "Ctrl+Alt+J", "brook_folder": "", "brook_connections": 8, "brook_limit_kbps": 0, "brook_watch_clipboard": False,
     "voice_engine": "provider", "provider_voice": "", "sfx_enabled": True, "sfx_volume": 60,
     "pebble_mascot": "pebble", "pebble_life": {"personality": "playful", "custom": [], "energy": 6},
     "provider": "gemini", "model": "", "ui_lang": "en", "mic": "", "crash_reports": False, "rewrite_tone": "default", "translate_target": "", "auto_close_secs": 0,
@@ -105,14 +105,14 @@ def no_raw_keys(s):
     assert not raw, f"untranslated keys: {raw}"
 
 
-def test_five_tabs_and_general(browser, base):
+def test_six_tabs_and_general(browser, base):
     s = Settings(browser, base)
-    assert s.page.locator("[data-tab]").all_inner_texts() == ["General", "AI", "Voice", "Pebble", "Privacy"]
+    assert s.page.locator("[data-tab]").all_inner_texts() == ["General", "AI", "Voice", "Pebble", "Brook", "Privacy"]
     assert s.text("#shortcut") == "Ctrl+Alt+Space"
     assert s.page.input_value("#lang") == "en"
     no_raw_keys(s)
     s.shot("20-settings-general.png")
-    for name in ["ai", "voice", "pebble", "privacy"]:
+    for name in ["ai", "voice", "pebble", "brook", "privacy"]:
         s.tab(name)
         assert s.visible(f"#{name}") and not s.visible("#general")
         no_raw_keys(s)
@@ -132,6 +132,27 @@ def test_screenshot_saving_files_is_off_until_switched_on(browser, base):
     assert not s.page.is_checked("#screenshot_save")
     s.page.check("#screenshot_save")
     assert s.calls("save_settings")[-1]["new"]["screenshot_save"] is True
+
+
+def test_brook_has_its_own_tab_with_every_download_setting(browser, base):
+    s = Settings(browser, base)
+    s.tab("brook")
+    assert s.visible("#brook") and not s.visible("#general")
+    assert not s.page.locator("#general #brook_folder").count(), "not left in General"
+    assert s.text("#brook_shortcut") == "Ctrl+Alt+J"
+    assert s.page.input_value("#brook_connections") == "8"
+    s.page.fill("#brook_folder", r"D:\Downloads")
+    s.page.keyboard.press("Tab")
+    assert s.calls("save_settings")[-1]["new"]["brook_folder"] == r"D:\Downloads"
+    s.page.fill("#brook_limit_kbps", "500")
+    s.page.keyboard.press("Tab")
+    assert s.calls("save_settings")[-1]["new"]["brook_limit_kbps"] == 500
+    s.page.check("#brook_watch_clipboard")
+    assert s.calls("save_settings")[-1]["new"]["brook_watch_clipboard"] is True
+    s.page.fill("#brook_limit_kbps", "-5")
+    s.page.keyboard.press("Tab")
+    assert s.calls("save_settings")[-1]["new"]["brook_limit_kbps"] == 0
+    s.shot("21-settings-brook.png")
 
 
 def test_menu_style_saves_and_the_orbit_keys_are_listed(browser, base):

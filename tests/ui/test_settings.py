@@ -605,6 +605,39 @@ def test_voice_save_failure_restores_controls(browser, base):
     assert "could not save" in s.text("#msg")
 
 
+def test_the_header_names_the_panel_and_the_sidebar_pill_follows(browser, base):
+    s = Settings(browser, base)
+    assert s.text("#ptitle") == "General" and s.text("#pdesc") == "Shortcuts and everyday behaviour."
+    top = lambda: s.page.evaluate("getComputedStyle(document.querySelector('nav .pill')).transform")
+    first = top()
+    s.tab("voice")
+    assert s.text("#ptitle") == "Voice" and s.text("#pdesc") == "Listening and reading aloud."
+    s.page.wait_for_timeout(700)
+    assert top() != first, "the highlight slid to the new tab"
+    s.shot("97-settings-voice.png")
+
+
+def test_search_looks_through_every_section_and_esc_clears_it(browser, base):
+    s = Settings(browser, base)
+    s.page.fill("#q", "voice")
+    assert s.text("#ptitle") == "Search" and "voice" in s.text("#pdesc")
+    shown = s.page.evaluate("[...document.querySelectorAll('section')].filter((x) => !x.hidden).map((x) => x.id)")
+    assert "general" in shown and "voice" in shown and "privacy" not in shown, shown
+    assert s.visible("#command_shortcut"), "a match deep inside General shows"
+    assert not s.visible("#autostart"), "a row that does not match steps aside"
+    s.shot("98-settings-search.png")
+    s.page.press("#q", "Escape")
+    assert s.page.input_value("#q") == "" and s.text("#ptitle") == "General" and s.visible("#autostart")
+
+
+def test_a_search_with_no_match_says_so(browser, base):
+    s = Settings(browser, base)
+    s.page.fill("#q", "zzzzqq")
+    assert "Nothing matches" in s.text("#nores-text") and not s.visible("#autostart")
+    s.page.keyboard.press("Control+k")
+    assert s.page.evaluate("document.activeElement.id") == "q"
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     srv = serve()

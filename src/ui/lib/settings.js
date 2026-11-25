@@ -71,12 +71,76 @@ async function relabel() {
   buildLife();
   fillAutoClose();
   $("advanced").label = t("set.advanced");
+  if (!$("q").value) setHead(tab);
   await loadVoices();
 }
 
+const TABS = ["general", "ai", "voice", "pebble", "privacy"];
+let tab = "general";
+
+function setHead(name) {
+  $("ptitle").textContent = t(`tab.${name}`);
+  $("pdesc").textContent = t(`tab.${name}.desc`);
+}
+
+/** The rows of a panel rise in one after another. */
+function rise(section) {
+  let i = 0;
+  for (const r of section.querySelectorAll(".row")) r.style.setProperty("--i", Math.min(i++, 8));
+  section.classList.remove("rise");
+  void section.offsetWidth;
+  section.classList.add("rise");
+}
+
+function clearFilter() {
+  for (const e of document.querySelectorAll(".nomatch")) e.classList.remove("nomatch");
+  $("nores").hidden = true;
+}
+
 function showTab(name) {
+  tab = name;
+  $("q").value = "";
+  clearFilter();
   for (const b of document.querySelectorAll("[data-tab]")) b.setAttribute("aria-selected", String(b.dataset.tab === name));
   for (const s of document.querySelectorAll("section")) s.hidden = s.id !== name;
+  const pill = document.querySelector("nav .pill");
+  pill.style.opacity = "1";
+  pill.style.transform = `translateY(${TABS.indexOf(name) * 44}px)`;
+  setHead(name);
+  rise($(name));
+  $("pbody").scrollTop = 0;
+  say("");
+}
+
+/** Searches every section at once: rows that do not match, and groups left empty, step aside. */
+function search(raw) {
+  const q = raw.trim().toLowerCase();
+  if (!q) return showTab(tab);
+  clearFilter();
+  let any = false;
+  for (const s of document.querySelectorAll("section")) {
+    let sectionHit = false;
+    for (const g of s.querySelectorAll(".grp")) {
+      let groupHit = false;
+      for (const r of g.querySelectorAll(".row")) {
+        const hit = !r.hidden && r.textContent.toLowerCase().includes(q);
+        r.classList.toggle("nomatch", !hit);
+        groupHit ||= hit;
+      }
+      g.classList.toggle("nomatch", !groupHit);
+      sectionHit ||= groupHit;
+    }
+    s.hidden = !sectionHit;
+    if (sectionHit) rise(s);
+    any ||= sectionHit;
+  }
+  for (const b of document.querySelectorAll("[data-tab]")) b.setAttribute("aria-selected", "false");
+  document.querySelector("nav .pill").style.opacity = "0";
+  $("ptitle").textContent = t("set.search.title");
+  $("pdesc").textContent = t("set.search.for", { q: raw.trim() });
+  $("nores").hidden = any;
+  if (!any) $("nores-text").textContent = t("set.search.none", { q: raw.trim() });
+  $("pbody").scrollTop = 0;
   say("");
 }
 
@@ -409,6 +473,20 @@ async function main() {
   fill();
   for (const b of document.querySelectorAll("[data-tab]")) b.addEventListener("click", () => showTab(b.dataset.tab));
   showTab("general");
+  $("q").addEventListener("input", (e) => search(e.target.value));
+  $("q").addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && $("q").value) {
+      e.preventDefault();
+      $("q").value = "";
+      search("");
+    }
+  });
+  window.addEventListener("keydown", (e) => {
+    if (e.ctrlKey && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      $("q").focus();
+    }
+  });
   for (const field of SHORTCUTS) $(field).addEventListener("click", () => listenForShortcut(field));
   $("lang").addEventListener("change", (e) => save({ ui_lang: e.target.value }));
   $("tone").addEventListener("change", (e) => save({ rewrite_tone: e.target.value }));

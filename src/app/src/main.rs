@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod agent;
+mod brook;
 mod bubble;
 mod chat;
 mod commands;
@@ -125,6 +126,15 @@ fn main() {
             bubble::bubble_menu_place,
             read_aloud::provider_voices,
             agent::agent_start,
+            brook::brook_state,
+            brook::brook_add,
+            brook::brook_accept,
+            brook::brook_pause,
+            brook::brook_resume,
+            brook::brook_cancel,
+            brook::brook_reveal,
+            brook::brook_resize,
+            brook::brook_close,
             finder::finder_open,
             finder::finder_close,
             finder::finder_search,
@@ -269,6 +279,7 @@ fn main() {
                 onboarding::open(app.handle());
             }
             crash::offer_if_pending(app.handle());
+            brook::watch_clipboard(app.handle());
             Ok(())
         })
         .run(tauri::generate_context!())

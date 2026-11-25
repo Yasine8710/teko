@@ -15,5 +15,6 @@ serde.workspace = true
 serde_json.workspace = true
 teko-ai = { path = "../crates/teko-ai" }
 teko-core = { path = "../crates/teko-core" }
+teko-fetch = { path = "../crates/teko-fetch" }
 teko-pebble = { path = "../crates/teko-pebble" }
 teko-win = { path = "../crates/teko-win" }

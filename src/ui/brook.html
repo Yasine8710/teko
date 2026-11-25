@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Teko Brook</title>
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="brook.css">
+</head>
+<body>
+  <div class="root" id="root">
+    <section class="card" id="card" aria-label="Downloads" hidden>
+      <div class="rows" id="rows"></div>
+      <form class="add" id="add" autocomplete="off">
+        <input id="url" type="text" spellcheck="false" data-i18n-placeholder="brook.paste" aria-label="Link">
+        <button class="go" type="submit" data-i18n="brook.go"></button>
+      </form>
+      <div class="err" id="err" role="status"></div>
+    </section>
+    <button class="badge" id="badge" type="button" aria-expanded="false" data-i18n-title="brook.title">
+      <svg class="ring" viewBox="0 0 84 84" aria-hidden="true">
+        <circle class="track" cx="42" cy="42" r="38"/>
+        <circle class="arc" id="arc" cx="42" cy="42" r="38"/>
+      </svg>
+      <img class="peb" id="peb" src="pebble/idle.svg" alt="">
+      <span class="tag" id="tag">Brook</span>
+    </button>
+  </div>
+<script type="module" src="lib/brook.js"></script>
+</body>
+</html>

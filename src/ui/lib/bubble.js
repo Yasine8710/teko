@@ -37,6 +37,9 @@ const menu = createMenu({
   onClose: () => close(),
 });
 
+/** A selection that is one http(s) link. */
+const fileLink = (text) => /^https?:\/\/\S+$/.test((text ?? "").trim());
+
 function startMenu(s) {
   menuPhase = true;
   document.body.classList.add("menu-phase");
@@ -44,7 +47,7 @@ function startMenu(s) {
   $("menu").focus();
   menu.open({
     style: s.menu_style,
-    actions: [...s.actions, ...(s.finder ? [{ id: "finder" }] : []), { id: "screenshot" }, { id: "screentext" }],
+    actions: [...s.actions, ...(s.finder ? [{ id: "finder" }] : []), ...(fileLink(s.selection) ? [{ id: "download" }] : []), { id: "screenshot" }, { id: "screentext" }],
     labelOf: (a) => a.label ?? t(`action.${a.id}`),
     askLabel: t("action.ask"),
   });
@@ -58,6 +61,10 @@ function leaveMenu(id) {
   fit().finally(() => requestAnimationFrame(() => bubble.classList.add("shown")));
   if (id === "finder") {
     invoke("finder_open").catch((e) => noticeText(String(e)));
+    return;
+  }
+  if (id === "download") {
+    invoke("brook_add", { url: session.selection.trim() }).then(close).catch((e) => noticeText(String(e)));
     return;
   }
   if (id === "screenshot" || id === "screentext") {

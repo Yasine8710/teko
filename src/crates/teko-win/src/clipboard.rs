@@ -1,7 +1,7 @@
 //! Clipboard save/restore and plain-text access. Every open retries: other apps hold the clipboard briefly.
 use std::{thread, time::Duration};
-use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL};
 use windows::core::w;
+use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL};
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData,
     GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard,
@@ -205,7 +205,11 @@ mod tests {
         }
         let d = dib(3, 2, &px);
         assert_eq!(d.len(), 40 + 12 * 2); // 9 pixel bytes padded to 12 per row
-        assert_eq!(&d[40..43], &[255, 0, 0], "first stored row is the bottom one");
+        assert_eq!(
+            &d[40..43],
+            &[255, 0, 0],
+            "first stored row is the bottom one"
+        );
         assert_eq!(&d[40 + 9..40 + 12], &[0, 0, 0], "row padding");
         assert_eq!(&d[40 + 12..40 + 15], &[0, 0, 255]);
     }

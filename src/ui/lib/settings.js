@@ -41,6 +41,11 @@ function fill() {
   $("command_enabled").checked = cur.command_enabled ?? true;
   $("find_enabled").checked = cur.find_enabled ?? true;
   $("screenshot_save").checked = cur.screenshot_save ?? false;
+  $("brook_folder").value = cur.brook_folder ?? "";
+  $("brook_connections").value = cur.brook_connections ?? 8;
+  $("brook-connections-value").textContent = String(cur.brook_connections ?? 8);
+  $("brook_limit_kbps").value = String(cur.brook_limit_kbps ?? 0);
+  $("brook_watch_clipboard").checked = cur.brook_watch_clipboard ?? false;
   $("sfx_volume").value = cur.sfx_volume ?? 60;
   $("sfx-volume-value").textContent = `${cur.sfx_volume ?? 60}%`;
 }
@@ -503,6 +508,11 @@ async function main() {
   $("command_enabled").addEventListener("change", (e) => save({ command_enabled: e.target.checked }));
   $("find_enabled").addEventListener("change", (e) => save({ find_enabled: e.target.checked }));
   $("screenshot_save").addEventListener("change", (e) => save({ screenshot_save: e.target.checked }));
+  $("brook_folder").addEventListener("change", (e) => save({ brook_folder: e.target.value.trim() }));
+  $("brook_connections").addEventListener("input", (e) => { $("brook-connections-value").textContent = e.target.value; });
+  $("brook_connections").addEventListener("change", (e) => save({ brook_connections: Number(e.target.value) }));
+  $("brook_limit_kbps").addEventListener("change", (e) => save({ brook_limit_kbps: Math.max(0, Math.floor(Number(e.target.value) || 0)) }));
+  $("brook_watch_clipboard").addEventListener("change", (e) => save({ brook_watch_clipboard: e.target.checked }));
   $("sfx_volume").addEventListener("input", (e) => { $("sfx-volume-value").textContent = `${e.target.value}%`; });
   $("sfx_volume").addEventListener("change", (e) => save({ sfx_volume: Number(e.target.value) }));
   $("sfx-test").addEventListener("click", () => invoke("sfx_preview", { volume: Number($("sfx_volume").value) }).catch((e) => say(String(e), "oops")));

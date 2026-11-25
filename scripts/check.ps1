@@ -11,5 +11,6 @@ try {
   python (Join-Path $PSScriptRoot '..\tests\ui\test_chat.py'); if ($LASTEXITCODE) { throw 'ui chat' }
   python (Join-Path $PSScriptRoot '..\tests\ui\test_crash.py'); if ($LASTEXITCODE) { throw 'ui crash' }
   python (Join-Path $PSScriptRoot '..\tests\ui\test_region.py'); if ($LASTEXITCODE) { throw 'ui region' }
+  python (Join-Path $PSScriptRoot '..\tests\ui\test_brook.py'); if ($LASTEXITCODE) { throw 'ui brook' }
   Write-Host 'CHECK OK'
 } finally { Pop-Location }

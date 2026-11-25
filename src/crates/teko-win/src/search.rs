@@ -139,6 +139,11 @@ pub fn pictures_folder() -> Option<PathBuf> {
     known_folder(&FOLDERID_Pictures)
 }
 
+/// The Downloads folder.
+pub fn downloads_folder() -> Option<PathBuf> {
+    known_folder(&FOLDERID_Downloads)
+}
+
 fn known_folder(id: &GUID) -> Option<PathBuf> {
     unsafe {
         let p = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok()?;

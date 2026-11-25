@@ -52,6 +52,14 @@ pub struct Settings {
     pub find_enabled: bool,
     /// The Screenshot action also saves a file in Pictures\Teko (it always copies to the clipboard).
     pub screenshot_save: bool,
+    /// Brook: where downloads go; empty is the Downloads folder.
+    pub brook_folder: String,
+    /// Brook: parallel connections per download, 1 to 16.
+    pub brook_connections: u32,
+    /// Brook: speed limit in KB/s for each download; 0 is none.
+    pub brook_limit_kbps: u64,
+    /// Brook: offer a download when a link to a file is copied.
+    pub brook_watch_clipboard: bool,
     /// AI provider: gemini, anthropic, openai or ollama. Its key lives in Credential Manager.
     pub provider: String,
     /// Empty: the provider's default model.
@@ -115,6 +123,10 @@ impl Default for Settings {
             find_shortcut: "Ctrl+Alt+F".into(),
             find_enabled: true,
             screenshot_save: false,
+            brook_folder: String::new(),
+            brook_connections: 8,
+            brook_limit_kbps: 0,
+            brook_watch_clipboard: false,
             provider: "gemini".into(),
             model: String::new(),
             ui_lang: "en".into(),

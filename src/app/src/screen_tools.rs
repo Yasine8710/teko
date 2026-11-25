@@ -232,7 +232,11 @@ fn keep_screenshot(app: &AppHandle, img: &screen::Bgra) {
         return open_notice(app, "shot_failed");
     }
     let saved = saving && save_png(&png).is_ok();
-    say(app, if saved { "shot_saved" } else { "shot_copied" }, Mood::Happy);
+    say(
+        app,
+        if saved { "shot_saved" } else { "shot_copied" },
+        Mood::Happy,
+    );
 }
 
 fn save_png(png: &[u8]) -> std::io::Result<()> {

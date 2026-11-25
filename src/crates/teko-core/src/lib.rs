@@ -15,4 +15,3 @@ pub mod sfx;
 pub mod shortcut;
 pub mod speech;
 pub mod stretch;
-pub mod veil;

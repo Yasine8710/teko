@@ -50,10 +50,6 @@ pub struct Settings {
     /// Finder: describe a file, Pebble finds it.
     pub find_shortcut: String,
     pub find_enabled: bool,
-    pub veil_shortcut: String,
-    pub veil_code_hash: String,
-    pub veil_mode: crate::veil::Mode,
-    pub veil_lock_windows: bool,
     /// AI provider: gemini, anthropic, openai or ollama. Its key lives in Credential Manager.
     pub provider: String,
     /// Empty: the provider's default model.
@@ -114,10 +110,6 @@ impl Default for Settings {
             command_enabled: true,
             find_shortcut: "Ctrl+Alt+F".into(),
             find_enabled: true,
-            veil_shortcut: "Ctrl+Alt+L".into(),
-            veil_code_hash: String::new(),
-            veil_mode: crate::veil::Mode::Full,
-            veil_lock_windows: false,
             provider: "gemini".into(),
             model: String::new(),
             ui_lang: "en".into(),

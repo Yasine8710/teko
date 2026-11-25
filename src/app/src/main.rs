@@ -101,6 +101,7 @@ fn main() {
             commands::provider_models,
             commands::get_settings,
             screen_tools::screen_pick,
+            screen_tools::screen_shot,
             screen_tools::region_done,
             screen_tools::region_cancel,
             commands::get_autostart,

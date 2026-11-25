@@ -44,7 +44,7 @@ function startMenu(s) {
   $("menu").focus();
   menu.open({
     style: s.menu_style,
-    actions: s.finder ? [...s.actions, { id: "finder" }] : s.actions,
+    actions: [...s.actions, ...(s.finder ? [{ id: "finder" }] : []), { id: "screenshot" }, { id: "screentext" }],
     labelOf: (a) => a.label ?? t(`action.${a.id}`),
     askLabel: t("action.ask"),
   });
@@ -58,6 +58,10 @@ function leaveMenu(id) {
   fit().finally(() => requestAnimationFrame(() => bubble.classList.add("shown")));
   if (id === "finder") {
     invoke("finder_open").catch((e) => noticeText(String(e)));
+    return;
+  }
+  if (id === "screenshot" || id === "screentext") {
+    invoke(id === "screenshot" ? "screen_shot" : "screen_pick").catch((e) => noticeText(String(e)));
     return;
   }
   // No selection: an action that works on text waits for the text to be typed or pasted.
@@ -101,6 +105,7 @@ function addKeyButton() {
 
 function showNotice(code) {
   if (code === "no_key") notice("err.no_key", "oops", addKeyButton());
+  else if (code === "shot_copied" || code === "shot_saved") notice(`err.${code}`, "ok");
   else if (code) notice(`err.${code}`);
   else notice(null);
 }

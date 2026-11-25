@@ -121,6 +121,14 @@ def test_every_option_has_help_text(browser, base):
             assert row.locator(".help").inner_text().strip(), f"no help in {name}"
 
 
+def test_screenshot_saving_files_is_off_until_switched_on(browser, base):
+    s = Settings(browser, base)
+    s.tab("general")
+    assert not s.page.is_checked("#screenshot_save")
+    s.page.check("#screenshot_save")
+    assert s.calls("save_settings")[-1]["new"]["screenshot_save"] is True
+
+
 def test_menu_style_saves_and_the_orbit_keys_are_listed(browser, base):
     s = Settings(browser, base)
     s.tab("pebble")

@@ -28,6 +28,8 @@ const THUMB_EDGE: u32 = 240;
 
 /// The monitors of the pick in progress, by window label, with their scale factor.
 static PICKING: Mutex<Option<HashMap<String, (Monitor, f64)>>> = Mutex::new(None);
+/// What the pick in progress is for: its text (OCR) or a picture for the clipboard.
+static SHOT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn picking() -> std::sync::MutexGuard<'static, Option<HashMap<String, (Monitor, f64)>>> {
     PICKING.lock().unwrap_or_else(|e| e.into_inner())
@@ -69,12 +71,23 @@ fn picker(app: &AppHandle, i: usize, mon: &Monitor, scale: f64) -> tauri::Result
     Ok(w)
 }
 
-/// Starts the area picker: the bubble steps aside and a picker covers every monitor.
+/// Starts the area picker for its text: the bubble steps aside and a picker covers every monitor.
 #[tauri::command]
 pub fn screen_pick(app: AppHandle) -> Result<(), String> {
+    pick(app, false)
+}
+
+/// The same picker, for a screenshot that goes to the clipboard.
+#[tauri::command]
+pub fn screen_shot(app: AppHandle) -> Result<(), String> {
+    pick(app, true)
+}
+
+fn pick(app: AppHandle, shot: bool) -> Result<(), String> {
     if picking().is_some() {
         return Ok(());
     }
+    SHOT.store(shot, std::sync::atomic::Ordering::Relaxed);
     let monitors = app.available_monitors().map_err(|e| {
         log(&format!("monitors failed: {e}"));
         "Teko could not see your screens.".to_string()
@@ -132,6 +145,7 @@ pub fn region_done(app: AppHandle, window: WebviewWindow, x: f64, y: f64, w: f64
         return false;
     };
     close_pickers(&app);
+    let shot_mode = SHOT.load(std::sync::atomic::Ordering::Relaxed);
     std::thread::spawn(move || {
         std::thread::sleep(SETTLE);
         let shot = screen::capture_rect(area.x, area.y, area.w, area.h);
@@ -139,7 +153,11 @@ pub fn region_done(app: AppHandle, window: WebviewWindow, x: f64, y: f64, w: f64
             Ok(img) => {
                 crate::sfx::play(&app, teko_core::sfx::Sfx::Shutter);
                 pebble::react(&app, teko_core::life::TekoEvent::Captured);
-                open_result(&app, &img)
+                if shot_mode {
+                    keep_screenshot(&app, &img)
+                } else {
+                    open_result(&app, &img)
+                }
             }
             Err(e) => {
                 log(&format!("area capture failed: {e}"));
@@ -199,13 +217,46 @@ fn open_result(app: &AppHandle, img: &screen::Bgra) {
     }
 }
 
+/// A screenshot: always on the clipboard, and a file in Pictures\Teko when Settings says so.
+fn keep_screenshot(app: &AppHandle, img: &screen::Bgra) {
+    let saving = app
+        .state::<State>()
+        .0
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .screenshot_save;
+    let Ok(png) = screen::encode_png(img) else {
+        return open_notice(app, "screen_failed");
+    };
+    if teko_win::clipboard::set_image(img.width, img.height, &img.data, &png).is_err() {
+        return open_notice(app, "shot_failed");
+    }
+    let saved = saving && save_png(&png).is_ok();
+    say(app, if saved { "shot_saved" } else { "shot_copied" }, Mood::Happy);
+}
+
+fn save_png(png: &[u8]) -> std::io::Result<()> {
+    let dir = teko_win::search::pictures_folder()
+        .ok_or_else(|| std::io::Error::other("no Pictures folder"))?
+        .join("Teko");
+    std::fs::create_dir_all(&dir)?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    std::fs::write(dir.join(format!("Screenshot {stamp}.png")), png)
+}
+
 fn open_notice(app: &AppHandle, code: &'static str) {
+    say(app, code, Mood::Oops);
+}
+
+fn say(app: &AppHandle, code: &'static str, mood: Mood) {
     let s = app
         .state::<State>()
         .0
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .clone();
-    let anchor = bubble::anchor_or_cursor(pebble::summon(Mood::Oops));
+    let anchor = bubble::anchor_or_cursor(pebble::summon(mood));
     bubble::show(app, bubble::Open::ask(&s, Some(code), None), 0, anchor);
 }

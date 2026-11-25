@@ -353,14 +353,33 @@ def test_the_ring_opens_with_no_selection_with_the_same_actions_and_finder(brows
     with_text = Bubble(browser, base, text_state(finder=True), menu=True)
     with_text.page.wait_for_selector(".mi.on")
     assert labels == with_text.page.locator(".mi .label").all_inner_texts(), "same ring with or without a selection"
-    assert labels[-2:] == ["Finder", "Ask"]
+    assert labels[-4:] == ["Finder", "Screenshot", "Screen text", "Ask"]
     assert not b.visible("#ask"), "no text box until a choice is made"
     b.page.wait_for_timeout(700)
-    b.page.keyboard.press("ArrowLeft")
-    b.page.keyboard.press("ArrowLeft")
+    for _ in range(4):
+        b.page.keyboard.press("ArrowLeft")
     b.page.keyboard.press("Enter")
     wait_for(b.page, "window.__calls.some((c) => c[0] === 'finder_open')")
     assert b.calls("run_action") == []
+
+
+def test_screenshot_and_screen_text_start_their_pickers_from_the_ring(browser, base):
+    for steps, command in [(3, "screen_shot"), (2, "screen_pick")]:
+        b = Bubble(browser, base, text_state(finder=True), menu=True)
+        b.page.wait_for_selector(".mi.on")
+        b.page.wait_for_timeout(700)
+        for _ in range(steps):
+            b.page.keyboard.press("ArrowLeft")
+        b.page.keyboard.press("Enter")
+        wait_for(b.page, f"window.__calls.some((c) => c[0] === '{command}')")
+        assert b.calls("run_action") == []
+
+
+def test_a_copied_screenshot_says_so_without_the_ring(browser, base):
+    b = Bubble(browser, base, ask_state(notice="shot_copied"))
+    b.page.wait_for_selector(".notice.on.ok")
+    assert b.page.inner_text("#notice-text") == "Screenshot copied. Paste it anywhere."
+    assert not b.visible(".mi")
 
 
 def test_an_action_chosen_with_nothing_selected_waits_for_the_text(browser, base):

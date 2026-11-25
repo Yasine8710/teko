@@ -50,6 +50,8 @@ pub struct Settings {
     /// Finder: describe a file, Pebble finds it.
     pub find_shortcut: String,
     pub find_enabled: bool,
+    /// The Screenshot action also saves a file in Pictures\Teko (it always copies to the clipboard).
+    pub screenshot_save: bool,
     /// AI provider: gemini, anthropic, openai or ollama. Its key lives in Credential Manager.
     pub provider: String,
     /// Empty: the provider's default model.
@@ -110,6 +112,7 @@ impl Default for Settings {
             command_enabled: true,
             find_shortcut: "Ctrl+Alt+F".into(),
             find_enabled: true,
+            screenshot_save: false,
             provider: "gemini".into(),
             model: String::new(),
             ui_lang: "en".into(),

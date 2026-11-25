@@ -1,14 +1,16 @@
 //! Clipboard save/restore and plain-text access. Every open retries: other apps hold the clipboard briefly.
 use std::{thread, time::Duration};
 use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL};
+use windows::core::w;
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData,
-    GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard, SetClipboardData,
+    GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard,
+    RegisterClipboardFormatW, SetClipboardData,
 };
 use windows::Win32::System::Memory::{
     GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE,
 };
-use windows::Win32::System::Ole::CF_UNICODETEXT;
+use windows::Win32::System::Ole::{CF_DIB, CF_UNICODETEXT};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClipError {
@@ -129,6 +131,42 @@ pub fn set_text(text: &str) -> Result<(), ClipError> {
     put(CF_UNICODETEXT.0 as u32, &bytes)
 }
 
+/// A 24-bit bottom-up DIB (the clipboard's classic picture format) from top-down BGRA pixels.
+fn dib(width: u32, height: u32, bgra: &[u8]) -> Vec<u8> {
+    let (w, h) = (width as usize, height as usize);
+    let stride = (w * 3 + 3) & !3;
+    let mut out = Vec::with_capacity(40 + stride * h);
+    out.extend_from_slice(&40u32.to_le_bytes());
+    out.extend_from_slice(&(width as i32).to_le_bytes());
+    out.extend_from_slice(&(height as i32).to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&24u16.to_le_bytes());
+    out.extend_from_slice(&[0; 24]); // BI_RGB, size, resolution, colours
+    for row in (0..h).rev() {
+        for px in bgra[row * w * 4..(row + 1) * w * 4].as_chunks::<4>().0 {
+            out.extend_from_slice(&px[..3]);
+        }
+        out.resize(out.len() + stride - w * 3, 0);
+    }
+    out
+}
+
+/// Replaces the clipboard with a picture: a DIB for every app, plus "PNG" for the ones that prefer it.
+pub fn set_image(width: u32, height: u32, bgra: &[u8], png: &[u8]) -> Result<(), ClipError> {
+    if bgra.len() != width as usize * height as usize * 4 || width == 0 || height == 0 {
+        return Err(ClipError::Write);
+    }
+    let dib = dib(width, height, bgra);
+    let _open = open()?;
+    unsafe { EmptyClipboard() }.map_err(|_| ClipError::Write)?;
+    put(CF_DIB.0 as u32, &dib)?;
+    let png_format = unsafe { RegisterClipboardFormatW(w!("PNG")) };
+    if png_format != 0 {
+        let _ = put(png_format, png);
+    }
+    Ok(())
+}
+
 /// Clipboard text, or None when there is no text format.
 pub fn get_text() -> Result<Option<String>, ClipError> {
     let _open = open()?;
@@ -154,6 +192,23 @@ fn utf16_until_nul(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dib_is_bottom_up_bgr_with_padded_rows() {
+        // 3 x 2: the top row is red, the bottom row is blue (BGRA).
+        let mut px = Vec::new();
+        for _ in 0..3 {
+            px.extend_from_slice(&[0, 0, 255, 255]);
+        }
+        for _ in 0..3 {
+            px.extend_from_slice(&[255, 0, 0, 255]);
+        }
+        let d = dib(3, 2, &px);
+        assert_eq!(d.len(), 40 + 12 * 2); // 9 pixel bytes padded to 12 per row
+        assert_eq!(&d[40..43], &[255, 0, 0], "first stored row is the bottom one");
+        assert_eq!(&d[40 + 9..40 + 12], &[0, 0, 0], "row padding");
+        assert_eq!(&d[40 + 12..40 + 15], &[0, 0, 255]);
+    }
 
     #[test]
     fn gdi_handle_formats_are_not_copied() {

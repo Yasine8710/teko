@@ -134,6 +134,11 @@ fn indexed(
     Ok(hits)
 }
 
+/// The Pictures folder (it may live in OneDrive).
+pub fn pictures_folder() -> Option<PathBuf> {
+    known_folder(&FOLDERID_Pictures)
+}
+
 fn known_folder(id: &GUID) -> Option<PathBuf> {
     unsafe {
         let p = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok()?;

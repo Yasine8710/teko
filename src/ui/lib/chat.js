@@ -58,6 +58,17 @@ function chipsFor(list) {
   return box;
 }
 
+let moodTimer = null;
+/** Pebble in the header and the line under the title follow what the chat is doing. */
+function mood(m, status, resetAfter = 0) {
+  clearTimeout(moodTimer);
+  $("avatar").dataset.mood = m;
+  $("avimg").src = `pebble/${m}.svg`;
+  $("sub").textContent = t(status);
+  $("sub").classList.toggle("live", m === "thinking");
+  if (resetAfter) moodTimer = setTimeout(() => mood("idle", "chat.sub.idle"), resetAfter);
+}
+
 function addMessage(role, text, atts = []) {
   const el = document.createElement("div");
   el.className = `msg ${role}`;
@@ -83,6 +94,18 @@ function welcome() {
   w.innerHTML = "<h1></h1><p></p>";
   w.querySelector("h1").textContent = t("chat.welcome.title");
   w.querySelector("p").textContent = t("chat.welcome.body");
+  const starts = document.createElement("div");
+  starts.className = "starts";
+  for (const key of ["chat.start.1", "chat.start.2", "chat.start.3"]) {
+    const b = document.createElement("button");
+    b.textContent = t(key);
+    b.addEventListener("click", () => {
+      $("input").value = t(key);
+      send();
+    });
+    starts.append(b);
+  }
+  w.append(starts);
   $("msgs").replaceChildren(w);
 }
 
@@ -308,6 +331,7 @@ async function send() {
   el.classList.add("streaming");
   running = { run, el, text: "" };
   setRunning(true);
+  mood("thinking", "chat.sub.thinking");
   try {
     const tid = await invoke("chat_send", {
       req: { run, thread: threadId, text, attachments: sent, model: threadId === null ? threadModel : null },
@@ -327,6 +351,7 @@ async function send() {
     setRunning(false);
     const key = CODE_TEXT[String(code)];
     addNote(key ? t(key) : String(code), "oops");
+    mood("oops", "chat.sub.oops", 2600);
     if (String(code) === "no_key") {
       const b = document.createElement("button");
       b.className = "btn";
@@ -410,10 +435,27 @@ function autosize() {
   ta.style.height = `${Math.min(ta.scrollHeight, 160)}px`;
 }
 
+/** The card rises in; closing lets it sink first, then the window hides. */
+function showChat() {
+  requestAnimationFrame(() => requestAnimationFrame(() => $("card").classList.add("open")));
+  $("input").focus();
+}
+
+function closeChat() {
+  $("card").classList.remove("open");
+  setTimeout(() => invoke("chat_close").catch(() => {}), 230);
+}
+
 async function main() {
   const s = await invoke("get_settings");
   await init(s.ui_lang);
   apply();
+  mood("idle", "chat.sub.idle");
+  $("x").addEventListener("click", closeChat);
+  $("fold").addEventListener("click", () => $("card").classList.toggle("collapsed"));
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !e.defaultPrevented && e.target !== $("title-edit")) closeChat();
+  });
   $("new").addEventListener("click", newChat);
   $("search").addEventListener("input", refreshList);
   $("send").addEventListener("click", send);
@@ -474,6 +516,8 @@ async function main() {
     if (!payload.text) running.el.remove();
     if (payload.stopped) addNote(t("chat.stopped"));
     finishRun();
+    if (payload.stopped || !payload.text) mood("idle", "chat.sub.idle");
+    else mood("happy", "chat.sub.done", 2400);
     refreshList();
   });
   listen("chat://error", ({ payload }) => {
@@ -481,14 +525,17 @@ async function main() {
     running.el.remove();
     addNote(payload.message, "oops");
     finishRun();
+    mood("oops", "chat.sub.oops", 2600);
   });
   listen("chat://open", ({ payload }) => openThread(payload.id));
   listen("chat://wiped", () => newChat());
+  listen("chat://show", showChat);
 
   const first = await invoke("chat_initial");
   if (first !== null && first !== undefined) await openThread(first);
   else await newChat();
   document.body.dataset.ready = "1";
+  showChat();
 }
 
 main().catch((e) => addNote(String(e), "oops"));

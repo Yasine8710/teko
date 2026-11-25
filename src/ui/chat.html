@@ -5,12 +5,24 @@
 <title>Teko chat</title>
 <link rel="stylesheet" href="theme.css">
 <style>
-  html, body { height: 100%; overflow: hidden; }
-  body { display: grid; grid-template-columns: 290px 1fr; }
+  html, body { height: 100%; overflow: hidden; background: transparent; }
+  /* The window is transparent and borderless: the frame leaves room for the card's shadow. */
+  .frame { height: 100%; padding: 26px; }
+  .card {
+    position: relative; height: 100%; display: grid; grid-template-columns: 250px 1fr; overflow: hidden;
+    border: 1.5px solid transparent; border-radius: 30px;
+    background: linear-gradient(var(--bg), var(--bg)) padding-box, var(--pearl) border-box;
+    box-shadow: 0 18px 50px rgba(30, 40, 90, 0.35), 0 2px 8px rgba(30, 40, 90, 0.18);
+    opacity: 0; transform: translateY(26px) scale(0.975); pointer-events: none;
+    transition: transform 0.22s ease-in, opacity 0.18s ease-in;
+  }
+  .card.open { opacity: 1; transform: none; pointer-events: auto; transition: transform 0.42s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.3s ease-out; }
+  .card.collapsed { grid-template-columns: 0 1fr; }
 
-  aside { display: flex; flex-direction: column; min-height: 0; background: rgba(255, 255, 255, 0.55); border-inline-end: 1px solid var(--line); }
-  .side-top { padding: 16px 14px 10px; display: grid; gap: 10px; }
-  #new { height: 38px; justify-content: center; }
+  aside { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; background: rgba(255, 255, 255, 0.55); border-inline-end: 1px solid var(--line); }
+  .side-top { padding: 16px 14px 8px; display: grid; gap: 10px; }
+  #new { height: 40px; justify-content: center; border-radius: 999px; }
+  #search { border-radius: 999px; }
   #list { flex: 1; overflow-y: auto; padding: 4px 8px; display: grid; gap: 2px; align-content: start; }
   .item { display: block; width: 100%; text-align: start; background: none; border: 0; color: var(--text); font: 13.5px var(--font); padding: 10px 12px; border-radius: 14px; cursor: pointer; transition: background 0.15s; }
   .item:hover { background: rgba(27, 35, 54, 0.05); }
@@ -22,40 +34,72 @@
   .side-bottom { padding: 10px 14px 16px; border-top: 1px solid var(--line); }
 
   main { display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; }
-  header { display: flex; align-items: center; gap: 10px; padding: 14px 24px; border-bottom: 1px solid var(--line); background: rgba(255, 255, 255, 0.4); }
-  #title { font-weight: 700; font-size: 16px; letter-spacing: -0.01em; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  header { display: flex; align-items: center; gap: 10px; padding: 12px 14px 8px 16px; }
+  .avatar { width: 40px; height: 40px; flex: none; }
+  .avatar img { width: 100%; height: 100%; pointer-events: none; }
+  .avatar[data-mood="thinking"] img { animation: think 1s ease-in-out infinite; }
+  .avatar[data-mood="happy"] img { animation: hop 0.6s var(--spring); }
+  .avatar[data-mood="oops"] img { animation: shake 0.5s; }
+  @keyframes think { 50% { transform: translateY(-4px) rotate(-9deg); } }
+  @keyframes hop { 40% { transform: translateY(-9px) scale(1.08); } }
+  @keyframes shake { 20%, 60% { transform: translateX(-4px); } 40%, 80% { transform: translateX(4px); } }
+  .ttl { flex: 1; min-width: 0; }
+  #title { font-weight: 700; font-size: 15.5px; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #sub { font-size: 12px; color: var(--muted); transition: color 0.2s; }
+  #sub.live { color: var(--accent); }
   #title-edit { flex: 1; }
   .model { display: flex; gap: 6px; align-items: center; }
-  .model select, .model input { max-width: 210px; }
+  .model select, .model input { max-width: 140px; border-radius: 999px; text-overflow: ellipsis; }
+  header .btn { padding-inline: 10px; }
+  .ttl { min-width: 150px; }
+  .ico { width: 34px; height: 34px; flex: none; border-radius: 50%; border: 0; background: transparent; cursor: pointer; display: grid; place-items: center; color: var(--muted); padding: 0; }
+  .ico:hover { background: rgba(27, 35, 54, 0.07); color: var(--text); }
+  .ico.close:hover { background: #ffe1e8; color: var(--oops); }
+  .ico svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 
-  #msgs { flex: 1; overflow-y: auto; padding: 24px 28px; display: flex; flex-direction: column; gap: 14px; }
-  .welcome { margin: auto; text-align: center; color: var(--muted); max-width: 360px; }
-  .welcome::before { content: ""; display: block; width: 88px; height: 88px; margin: 0 auto 14px; background: url("pebble/happy.svg") center / contain no-repeat; filter: drop-shadow(0 8px 14px rgba(70, 84, 140, 0.25)); }
-  .welcome h1 { color: var(--text); font-size: 22px; letter-spacing: -0.02em; margin-bottom: 6px; }
-  .msg { max-width: min(700px, 90%); padding: 11px 16px; border-radius: 20px; white-space: pre-wrap; word-break: break-word; user-select: text; line-height: 1.6; }
-  .msg.user { align-self: flex-end; background: var(--accent); color: var(--on-accent); border-end-end-radius: 6px; box-shadow: 0 6px 18px rgba(79, 109, 245, 0.25); }
-  .msg.assistant { align-self: flex-start; padding-inline-start: 0; }
+  #msgs { flex: 1; overflow-y: auto; padding: 8px 28px 12px; display: flex; flex-direction: column; gap: 14px; }
+  .welcome { margin: auto; text-align: center; color: var(--muted); max-width: 440px; }
+  .welcome::before { content: ""; display: block; width: 92px; height: 92px; margin: 0 auto 10px; background: url("pebble/happy.svg") center / contain no-repeat; filter: drop-shadow(0 8px 14px rgba(70, 84, 140, 0.25)); }
+  .welcome h1 { color: var(--text); font-size: 24px; letter-spacing: -0.02em; margin-bottom: 6px; }
+  .starts { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 16px; }
+  .starts button { border: 1px solid var(--line); background: var(--surface); color: var(--text); font: inherit; padding: 8px 14px; border-radius: 999px; cursor: pointer; transition: transform 0.25s var(--spring), border-color 0.2s; }
+  .starts button:hover { transform: translateY(-2px); border-color: var(--accent); }
+  .msg { max-width: min(660px, 90%); padding: 11px 16px; border-radius: 20px; white-space: pre-wrap; word-break: break-word; user-select: text; line-height: 1.6; animation: pop 0.45s var(--spring); }
+  @keyframes pop { from { opacity: 0; transform: translateY(12px) scale(0.97); } }
+  .msg.user { align-self: flex-end; background: var(--accent); color: var(--on-accent); border-end-end-radius: 6px; box-shadow: 0 8px 20px rgba(79, 109, 245, 0.28); }
+  .msg.assistant { align-self: flex-start; background: var(--surface); border-start-start-radius: 6px; box-shadow: 0 0 0 1px var(--line), 0 6px 16px rgba(70, 84, 140, 0.08); }
   .msg.assistant.streaming::after { content: ""; display: inline-block; width: 7px; height: 15px; margin-inline-start: 3px; vertical-align: -2px; border-radius: 3px; background: var(--accent); opacity: 0.7; animation: caret 1s steps(1) infinite; }
   @keyframes caret { 50% { opacity: 0; } }
-  .msg pre { margin: 8px 0; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; overflow-x: auto; font: 12.5px/1.55 var(--mono); white-space: pre; color: var(--text); }
+  .msg pre { margin: 8px 0; padding: 12px 14px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 14px; overflow-x: auto; font: 12.5px/1.55 var(--mono); white-space: pre; color: var(--text); }
   .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
   .chip { height: 24px; padding: 0 10px; font-size: 11.5px; color: var(--muted); cursor: default; }
   .msg.user .chip { background: rgba(255, 255, 255, 0.2); color: var(--on-accent); border-color: transparent; }
   .chip button { background: none; border: 0; color: inherit; cursor: pointer; margin-inline-start: 4px; font: inherit; }
-  .note { align-self: center; font-size: 12.5px; color: var(--muted); }
+  .note { align-self: center; font-size: 12.5px; color: var(--muted); animation: pop 0.4s var(--spring); }
   .note.oops { color: var(--oops); }
 
-  .composer { padding: 12px 24px 18px; }
+  .composer { padding: 6px 22px 18px; }
   .composer .chips { margin: 0 0 8px; }
-  .row { display: flex; gap: 8px; align-items: flex-end; padding: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 22px; box-shadow: 0 8px 24px rgba(70, 84, 140, 0.1); }
-  textarea { flex: 1; resize: none; height: 40px; max-height: 160px; line-height: 1.45; border: 0; background: none; padding: 9px 10px; border-radius: 14px; }
+  .row {
+    display: flex; gap: 8px; align-items: flex-end; padding: 7px 8px 7px 14px; border: 1.5px solid transparent; border-radius: 26px; box-shadow: var(--shadow-card);
+    background: linear-gradient(var(--surface), var(--surface)) padding-box, linear-gradient(var(--line), var(--line)) border-box;
+    transition: background 0.2s;
+  }
+  .row:focus-within { background: linear-gradient(var(--surface), var(--surface)) padding-box, var(--pearl) border-box; }
+  textarea { flex: 1; resize: none; height: 40px; max-height: 160px; line-height: 1.45; border: 0; background: none; padding: 9px 4px; border-radius: 14px; }
   textarea:focus, textarea:focus-visible { box-shadow: none; outline: none; }
-  .row { transition: border-color 0.15s, box-shadow 0.15s; }
-  .row:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft), 0 8px 24px rgba(70, 84, 140, 0.1); }
+  .row .btn { border-radius: 999px; }
   .drop { position: absolute; inset: 10px; border: 2px dashed var(--accent); border-radius: 22px; background: rgba(238, 241, 251, 0.88); display: grid; place-items: center; color: var(--accent); font-weight: 700; pointer-events: none; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .card, .card.open { transform: none; transition: opacity 0.15s; }
+    .msg, .note, .avatar img { animation: none !important; }
+  }
 </style>
 </head>
-<body class="wash">
+<body>
+<div class="frame">
+<div class="card" id="card">
 <aside>
   <div class="side-top">
     <button class="btn primary" id="new" data-i18n="chat.new"></button>
@@ -65,8 +109,13 @@
   <div class="side-bottom"><button class="btn quiet danger" id="wipe" data-i18n="chat.wipe"></button></div>
 </aside>
 <main id="main">
-  <header>
-    <div id="title"></div>
+  <header data-tauri-drag-region>
+    <button class="ico" id="fold" data-i18n-title="chat.fold"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h16"/></svg></button>
+    <div class="avatar" id="avatar" data-mood="idle"><img id="avimg" alt="" src="pebble/idle.svg"></div>
+    <div class="ttl" data-tauri-drag-region>
+      <div id="title" data-tauri-drag-region></div>
+      <div id="sub" data-tauri-drag-region></div>
+    </div>
     <input type="text" id="title-edit" hidden maxlength="120" autocomplete="off">
     <div class="model" id="model-box">
       <select id="model" data-i18n-title="chat.model"></select>
@@ -74,6 +123,7 @@
     </div>
     <button class="btn quiet" id="rename" data-i18n="chat.rename" hidden></button>
     <button class="btn quiet danger" id="delete" data-i18n="chat.delete" hidden></button>
+    <button class="ico close" id="x" data-i18n-title="chat.close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
   </header>
   <div id="msgs" aria-live="polite"></div>
   <div class="composer">
@@ -87,6 +137,8 @@
   </div>
   <div class="drop" id="drop" hidden data-i18n="chat.drop"></div>
 </main>
+</div>
+</div>
 <script type="module" src="lib/chat.js"></script>
 </body>
 </html>

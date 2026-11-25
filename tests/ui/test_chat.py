@@ -368,6 +368,41 @@ def test_wiped_event_resets_the_view(browser, base):
     assert c.text("#list") == "Your chats will appear here."
 
 
+def test_the_card_rises_in_and_esc_sinks_it_before_the_window_hides(browser, base):
+    c = Chat(browser, base)
+    c.page.wait_for_selector(".card.open")
+    c.page.keyboard.press("Escape")
+    c.page.wait_for_selector(".card:not(.open)")
+    wait_for(c.page, "window.__calls.some((x) => x[0] === 'chat_close')")
+    c.emit("chat://show", None)
+    c.page.wait_for_selector(".card.open")
+
+
+def test_the_close_button_does_the_same(browser, base):
+    c = Chat(browser, base)
+    c.page.wait_for_selector(".card.open")
+    c.page.click("#x")
+    wait_for(c.page, "window.__calls.some((x) => x[0] === 'chat_close')")
+
+
+def test_a_starter_chip_asks_that_question(browser, base):
+    c = Chat(browser, base)
+    c.page.click(".starts button >> nth=0")
+    assert c.calls("chat_send")[-1]["req"]["text"] == "Summarize my clipboard"
+
+
+def test_pebble_in_the_header_thinks_then_is_happy(browser, base):
+    c = Chat(browser, base)
+    assert c.page.get_attribute("#avatar", "data-mood") == "idle" and c.text("#sub") == "Pebble is here"
+    c.type_send("hello there")
+    assert c.page.get_attribute("#avatar", "data-mood") == "thinking" and c.text("#sub") == "Thinking…"
+    run = c.calls("chat_send")[-1]["req"]["run"]
+    c.answer(run, 100, "Hi!")
+    c.page.wait_for_selector("#avatar[data-mood=happy]")
+    assert c.text("#sub") == "Done"
+    c.shot("43-chat-pebble-happy.png")
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     srv = serve()

@@ -293,6 +293,7 @@ pub fn open_window(app: &AppHandle) {
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
+        let _ = app.emit_to(LABEL, "chat://show", ());
         return;
     }
     // Same app data dir as every other window: one WebView2 environment (Orbit lesson 6).
@@ -303,13 +304,25 @@ pub fn open_window(app: &AppHandle) {
         WebviewUrl::App("chat.html".into()),
     ))
     .title("Teko chat")
-    .inner_size(940.0, 660.0)
-    .min_inner_size(640.0, 480.0)
+    // Borderless and transparent: the page draws the card, its shadow and its own close button.
+    .decorations(false)
+    .transparent(true)
+    .shadow(false)
+    .inner_size(1000.0, 720.0)
+    .min_inner_size(700.0, 540.0)
     .disable_drag_drop_handler()
     .center()
     .build();
     if let Err(e) = built {
         log(&format!("chat window failed: {e}"));
+    }
+}
+
+/// The page's own close button: the window hides and keeps its chat for the next open.
+#[tauri::command]
+pub fn chat_close(app: AppHandle) {
+    if let Some(w) = app.get_webview_window(LABEL) {
+        let _ = w.hide();
     }
 }
 

@@ -154,7 +154,8 @@ fn main() {
             chat::chat_set_model,
             chat::chat_stop,
             chat::chat_send,
-            chat::chat_screenshot
+            chat::chat_screenshot,
+            chat::chat_close
         ])
         .setup(|app| {
             teko_win::sfx::warm();

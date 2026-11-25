@@ -4520,6 +4520,7 @@ dependencies = [
 name = "teko-core"
 version = "0.7.0"
 dependencies = [
+ "ring",
  "rusqlite",
  "serde",
  "serde_json",

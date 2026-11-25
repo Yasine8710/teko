@@ -47,6 +47,10 @@ pub struct Settings {
     /// Voice command: press, say what to do, Pebble does it.
     pub command_shortcut: String,
     pub command_enabled: bool,
+    pub veil_shortcut: String,
+    pub veil_code_hash: String,
+    pub veil_mode: crate::veil::Mode,
+    pub veil_lock_windows: bool,
     /// AI provider: gemini, anthropic, openai or ollama. Its key lives in Credential Manager.
     pub provider: String,
     /// Empty: the provider's default model.
@@ -105,6 +109,10 @@ impl Default for Settings {
             translate_shortcut: "Ctrl+Alt+T".into(),
             command_shortcut: "Ctrl+Alt+G".into(),
             command_enabled: true,
+            veil_shortcut: "Ctrl+Alt+L".into(),
+            veil_code_hash: String::new(),
+            veil_mode: crate::veil::Mode::Full,
+            veil_lock_windows: false,
             provider: "gemini".into(),
             model: String::new(),
             ui_lang: "en".into(),

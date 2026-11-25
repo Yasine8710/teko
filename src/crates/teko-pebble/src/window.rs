@@ -7,6 +7,7 @@
 
 use crate::mood::{face_svg, look_toward, mood_svg, Mood};
 use crate::spring;
+use crate::Mascot;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -166,6 +167,7 @@ impl LifeState {
 #[derive(Default)]
 struct Inner {
     size: u32,
+    mascot: Mascot,
     mood: Mood,
     look: (i8, i8),
     blink: bool,
@@ -206,9 +208,10 @@ impl Inner {
         if let Some(f) = self.face_cache.get(&key) {
             return Ok(f.clone());
         }
-        let img: Rc<[u8]> = crate::render::render_bgra(face_svg(face, eyes).as_bytes(), self.size)
-            .map_err(|e| Error::new(E_FAIL, e))?
-            .into();
+        let img: Rc<[u8]> =
+            crate::render::render_bgra(face_svg(self.mascot, face, eyes).as_bytes(), self.size)
+                .map_err(|e| Error::new(E_FAIL, e))?
+                .into();
         if self.face_cache.len() >= 160 {
             self.face_cache.clear();
         }
@@ -257,7 +260,7 @@ impl Inner {
                 return Ok(f.clone());
             }
         }
-        let svg = mood_svg(self.mood, self.look, self.blink);
+        let svg = mood_svg(self.mascot, self.mood, self.look, self.blink);
         let img: Rc<[u8]> = crate::render::render_bgra(svg.as_bytes(), self.size)
             .map_err(|e| Error::new(E_FAIL, e))?
             .into();
@@ -968,6 +971,20 @@ impl PebbleWindow {
         self.inner.borrow().size
     }
 
+    /// Swaps the picture Pebble wears. Same moods, faces and motion; only the art changes.
+    pub fn set_mascot(&self, mascot: Mascot) -> Result<()> {
+        {
+            let mut i = self.inner.borrow_mut();
+            if i.mascot == mascot {
+                return Ok(());
+            }
+            i.mascot = mascot;
+            i.cache.clear();
+            i.face_cache.clear();
+        }
+        redraw(self.hwnd, &self.inner)
+    }
+
     pub fn set_mood(&self, mood: Mood) -> Result<()> {
         self.inner.borrow_mut().mood = mood;
         redraw(self.hwnd, &self.inner)
@@ -984,8 +1001,11 @@ impl PebbleWindow {
             let mut i = self.inner.borrow_mut();
             let at = i.target.unwrap_or(i.pos);
             let s = i.size as f32;
-            // Eye centre in the master is (62, 46) of 100.
-            let eye = ((at.0 + s * 0.62) as i32, (at.1 + s * 0.46) as i32);
+            let (ex, ey) = i.mascot.eye_pct();
+            let eye = (
+                (at.0 + s * ex / 100.0) as i32,
+                (at.1 + s * ey / 100.0) as i32,
+            );
             i.look = target.map_or((0, 0), |t| look_toward(eye, t));
         }
         redraw(self.hwnd, &self.inner)
@@ -1780,8 +1800,11 @@ mod tests {
         let w = PebbleWindow::new().unwrap();
         for size in [96u32, 144, 192] {
             w.set_size(size).unwrap();
-            let base =
-                crate::render::render_bgra(face_svg(Face::Open, (0, 0)).as_bytes(), size).unwrap();
+            let base = crate::render::render_bgra(
+                face_svg(Mascot::Pebble, Face::Open, (0, 0)).as_bytes(),
+                size,
+            )
+            .unwrap();
             let n = 400;
             let t = Instant::now();
             for i in 0..n {
@@ -1803,7 +1826,7 @@ mod tests {
             for i in 0..40 {
                 std::hint::black_box(
                     crate::render::render_bgra(
-                        face_svg(Face::Happy, ((i % 3) as i8, 0)).as_bytes(),
+                        face_svg(Mascot::Pebble, Face::Happy, ((i % 3) as i8, 0)).as_bytes(),
                         size,
                     )
                     .unwrap(),
@@ -1860,8 +1883,11 @@ mod tests {
         // takes time without using the processor.
         let size = 96u32;
         w.set_size(size).unwrap();
-        let base =
-            crate::render::render_bgra(face_svg(Face::Open, (0, 0)).as_bytes(), size).unwrap();
+        let base = crate::render::render_bgra(
+            face_svg(Mascot::Pebble, Face::Open, (0, 0)).as_bytes(),
+            size,
+        )
+        .unwrap();
         let rounds = 2000u32;
         let cpu = |f: &mut dyn FnMut(u32)| {
             let (c0, t0) = (cpu_100ns(), Instant::now());

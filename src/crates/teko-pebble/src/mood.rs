@@ -1,6 +1,7 @@
 //! Moods: the master SVG with its `eyes` group swapped, plus small extras (waves, dots, z's).
 //! The files in data/brand/moods/ are generated from this and checked by a test.
 
+use crate::mascot::{self, Mascot};
 use crate::PEBBLE_SVG;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -100,8 +101,11 @@ fn extra(mood: Mood) -> Option<&'static str> {
     }
 }
 
-/// The master SVG with `mood` eyes, shifted by `look` (clamped to LOOK_MAX), optionally blinking.
-pub fn mood_svg(mood: Mood, look: (i8, i8), blink: bool) -> String {
+/// `mascot` with `mood` eyes, shifted by `look` (clamped to LOOK_MAX), optionally blinking.
+pub fn mood_svg(mascot: Mascot, mood: Mood, look: (i8, i8), blink: bool) -> String {
+    if mascot != Mascot::Pebble {
+        return mascot::mood_svg(mascot, mood, look, blink);
+    }
     let master = std::str::from_utf8(PEBBLE_SVG).unwrap_or_default();
     let (Some(start), Some(end)) = (
         master.find(r#"  <g id="eyes""#),
@@ -149,11 +153,14 @@ fn face_eyes(face: teko_core::life::Face) -> String {
     }
 }
 
-/// Pebble at rest with one of life's faces. Only the round-eyed faces follow `look`.
-pub fn face_svg(face: teko_core::life::Face, look: (i8, i8)) -> String {
+/// `mascot` at rest with one of life's faces. Only the round-eyed faces follow `look`.
+pub fn face_svg(mascot: Mascot, face: teko_core::life::Face, look: (i8, i8)) -> String {
     use teko_core::life::Face;
+    if mascot != Mascot::Pebble {
+        return mascot::face_svg(mascot, face, look);
+    }
     if face == Face::Open {
-        return mood_svg(Mood::Idle, look, false);
+        return mood_svg(mascot, Mood::Idle, look, false);
     }
     let master = std::str::from_utf8(PEBBLE_SVG).unwrap_or_default();
     let (Some(start), Some(end)) = (
@@ -205,7 +212,10 @@ mod tests {
 
     #[test]
     fn idle_without_look_is_the_master() {
-        assert_eq!(mood_svg(Mood::Idle, (0, 0), false).as_bytes(), PEBBLE_SVG);
+        assert_eq!(
+            mood_svg(Mascot::Pebble, Mood::Idle, (0, 0), false).as_bytes(),
+            PEBBLE_SVG
+        );
     }
 
     /// Set TEKO_BLESS=1 to regenerate data/brand/moods after changing the master or a mood.
@@ -213,7 +223,7 @@ mod tests {
     fn mood_files_match_the_master() {
         let bless = std::env::var_os("TEKO_BLESS").is_some();
         for m in Mood::ALL {
-            let want = mood_svg(m, (0, 0), false);
+            let want = mood_svg(Mascot::Pebble, m, (0, 0), false);
             let p = moods_dir().join(format!("{}.svg", m.name()));
             if bless {
                 std::fs::create_dir_all(moods_dir()).unwrap();
@@ -228,7 +238,9 @@ mod tests {
     fn every_mood_renders_and_differs() {
         let imgs: Vec<_> = Mood::ALL
             .iter()
-            .map(|m| render_bgra(mood_svg(*m, (0, 0), false).as_bytes(), 64).unwrap())
+            .map(|m| {
+                render_bgra(mood_svg(Mascot::Pebble, *m, (0, 0), false).as_bytes(), 64).unwrap()
+            })
             .collect();
         for i in 0..imgs.len() {
             for j in i + 1..imgs.len() {
@@ -239,10 +251,10 @@ mod tests {
 
     #[test]
     fn look_and_blink_change_only_the_eyes_group() {
-        let base = mood_svg(Mood::Idle, (0, 0), false);
-        let looked = mood_svg(Mood::Idle, (9, -9), false);
+        let base = mood_svg(Mascot::Pebble, Mood::Idle, (0, 0), false);
+        let looked = mood_svg(Mascot::Pebble, Mood::Idle, (9, -9), false);
         assert!(looked.contains(r#"transform="translate(3 -3)""#), "clamped");
-        assert_ne!(mood_svg(Mood::Idle, (0, 0), true), base);
+        assert_ne!(mood_svg(Mascot::Pebble, Mood::Idle, (0, 0), true), base);
         assert!(looked.contains(r#"<g id="body">"#));
     }
 
@@ -277,7 +289,7 @@ mod tests {
         ];
         let mut seen = std::collections::HashSet::new();
         for f in faces {
-            let svg = face_svg(f, (0, 0));
+            let svg = face_svg(Mascot::Pebble, f, (0, 0));
             let img = crate::render::render_bgra(svg.as_bytes(), 96)
                 .unwrap_or_else(|e| panic!("{f:?}: {e}"));
             assert!(seen.insert(img), "{f:?} looks like another face");
@@ -287,9 +299,21 @@ mod tests {
     #[test]
     fn only_round_eyed_faces_follow_the_look() {
         use teko_core::life::Face;
-        assert_ne!(face_svg(Face::Big, (2, 1)), face_svg(Face::Big, (0, 0)));
-        assert_ne!(face_svg(Face::Open, (2, 1)), face_svg(Face::Open, (0, 0)));
-        assert_eq!(face_svg(Face::Happy, (2, 1)), face_svg(Face::Happy, (0, 0)));
-        assert_eq!(face_svg(Face::Open, (0, 0)).as_bytes(), PEBBLE_SVG);
+        assert_ne!(
+            face_svg(Mascot::Pebble, Face::Big, (2, 1)),
+            face_svg(Mascot::Pebble, Face::Big, (0, 0))
+        );
+        assert_ne!(
+            face_svg(Mascot::Pebble, Face::Open, (2, 1)),
+            face_svg(Mascot::Pebble, Face::Open, (0, 0))
+        );
+        assert_eq!(
+            face_svg(Mascot::Pebble, Face::Happy, (2, 1)),
+            face_svg(Mascot::Pebble, Face::Happy, (0, 0))
+        );
+        assert_eq!(
+            face_svg(Mascot::Pebble, Face::Open, (0, 0)).as_bytes(),
+            PEBBLE_SVG
+        );
     }
 }

@@ -35,6 +35,7 @@ function fill() {
   $("dock").value = cur.dock;
   $("menu_style").value = cur.menu_style ?? "ring";
   fillLife();
+  fillMascots();
   $("voice_engine").value = cur.voice_engine ?? "provider";
   $("sfx_enabled").checked = cur.sfx_enabled ?? true;
   $("command_enabled").checked = cur.command_enabled ?? true;
@@ -310,6 +311,27 @@ const LIFE_MOVES = [
   ["teko", ["answer", "error", "thinking", "listening", "reading", "copied", "captured"]],
 ];
 let lifePresets = [];
+let mascots = [];
+
+/** The mascot choices (their pictures come from Teko, so the page keeps no art of its own). */
+function fillMascots() {
+  const box = $("mascots");
+  const now = cur.pebble_mascot ?? "pebble";
+  if (!box.children.length) {
+    box.replaceChildren(...mascots.map((m) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "mascot";
+      b.dataset.mascot = m.id;
+      b.setAttribute("role", "radio");
+      b.innerHTML = `<span class="art" aria-hidden="true">${m.svg}</span><strong data-i18n="mascot.${m.id}"></strong><small data-i18n="mascot.${m.id}.sub"></small>`;
+      b.addEventListener("click", () => save({ pebble_mascot: m.id }));
+      return b;
+    }));
+    apply(box);
+  }
+  for (const b of box.children) b.setAttribute("aria-checked", String(b.dataset.mascot === now));
+}
 
 function lifeEffective() {
   const l = cur.pebble_life ?? { personality: "playful", custom: [], energy: 6 };
@@ -382,6 +404,7 @@ async function loadVoices() {
 async function main() {
   cur = await invoke("get_settings");
   lifePresets = await invoke("life_presets").catch(() => []);
+  mascots = await invoke("mascot_previews").catch(() => []);
   await relabel();
   fill();
   for (const b of document.querySelectorAll("[data-tab]")) b.addEventListener("click", () => showTab(b.dataset.tab));

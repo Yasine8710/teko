@@ -17,7 +17,7 @@ DEFAULTS = {
     "tts_voice": "", "tts_speed": 1.0, "read_answers": False,
     "chat_shortcut": "Alt+Q", "speak_shortcut": "Ctrl+Alt+R", "translate_shortcut": "Ctrl+Alt+T", "command_shortcut": "Ctrl+Alt+G", "command_enabled": True, "find_shortcut": "Ctrl+Alt+F", "find_enabled": True,
     "voice_engine": "provider", "provider_voice": "", "sfx_enabled": True, "sfx_volume": 60,
-    "pebble_life": {"personality": "playful", "custom": [], "energy": 6},
+    "pebble_mascot": "pebble", "pebble_life": {"personality": "playful", "custom": [], "energy": 6},
     "provider": "gemini", "model": "", "ui_lang": "en", "mic": "", "crash_reports": False, "rewrite_tone": "default", "translate_target": "", "auto_close_secs": 0,
 }
 MODELS = {"default": "gemini-3.8-flash", "models": ["gemini-3.8-flash", "gemini-3.8-pro"], "error": None}
@@ -25,6 +25,11 @@ PROVIDER_VOICES = {"provider": "Gemini", "available": True, "voices": ["Zephyr",
 def _preset(name, on, energy):
     return {"personality": name, "behaviors": on, "energy": energy}
 
+
+MASCOTS = [
+    {"id": i, "svg": f'<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="40" fill="{c}"/></svg>'}
+    for i, c in [("pebble", "#b9c6ff"), ("sprout", "#7ddc94"), ("nova", "#ff9142"), ("mochi", "#f3efe2")]
+]
 
 LIFE_PRESETS = [
     _preset("calm", ["blink"], 0),
@@ -70,7 +75,7 @@ class Settings:
         self.page = browser.new_page(viewport={"width": 840, "height": 620}, device_scale_factor=2)
         self.errors = []
         self.page.on("pageerror", lambda e: self.errors.append(str(e)))
-        res = {"get_settings": {**DEFAULTS, **(settings or {})}, "has_key": False, "provider_models": MODELS, "list_mics": MICS, "get_autostart": False, "list_voices": VOICES, "provider_voices": PROVIDER_VOICES, "life_presets": LIFE_PRESETS}
+        res = {"get_settings": {**DEFAULTS, **(settings or {})}, "has_key": False, "provider_models": MODELS, "list_mics": MICS, "get_autostart": False, "list_voices": VOICES, "provider_voices": PROVIDER_VOICES, "life_presets": LIFE_PRESETS, "mascot_previews": MASCOTS}
         res.update(responses)
         self.page.add_init_script(STUB % json.dumps(res))
         self.page.add_init_script(LANG_FAKE)
@@ -247,6 +252,23 @@ def test_show_me_buttons_play_every_move_by_name(browser, base):
     assert [c["name"] for c in s.calls("pebble_play")] == ["hop", "hearts", "butterfly", "answer"]
     assert not re.search(r"\b(gesture|life)\.[a-z_]+\b", s.text("#life-moves")), "no raw keys"
     s.shot("83-settings-pebble-life.png")
+
+
+def test_mascot_tiles_show_every_mascot_and_save_the_pick(browser, base):
+    s = Settings(browser, base)
+    s.tab("pebble")
+    ids = s.page.eval_on_selector_all("[data-mascot]", "els => els.map(e => e.dataset.mascot)")
+    assert ids == ["pebble", "sprout", "nova", "mochi"]
+    assert s.page.get_attribute('[data-mascot="pebble"]', "aria-checked") == "true"
+    assert s.page.get_attribute('[data-mascot="mochi"]', "aria-checked") == "false"
+    assert s.page.locator('[data-mascot="nova"] svg').count() == 1
+    assert s.text('[data-mascot="sprout"]').startswith("Sprout"), "named in words, not keys"
+    assert "mascot." not in s.text("#mascots")
+    s.page.click('[data-mascot="sprout"]')
+    s.page.wait_for_function("() => document.querySelector('[data-mascot=sprout]').getAttribute('aria-checked') === 'true'")
+    assert s.calls("save_settings")[-1]["new"]["pebble_mascot"] == "sprout"
+    assert s.page.get_attribute('[data-mascot="pebble"]', "aria-checked") == "false"
+    s.shot("mascot-tiles.png")
 
 
 def test_dock_and_show_save_at_once(browser, base):

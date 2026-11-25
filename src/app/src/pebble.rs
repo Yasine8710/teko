@@ -7,7 +7,7 @@ use teko_core::dock::{beside, dock_origin, Rect};
 use teko_core::life::{Gesture, TekoEvent};
 use teko_core::settings::Settings;
 use teko_pebble::window::{cursor_pos, dpi_scale, primary_work_area, work_area_at, PebbleWindow};
-use teko_pebble::Mood;
+use teko_pebble::{Mascot, Mood};
 
 const PEBBLE_DIP: f32 = 72.0;
 const MARGIN_DIP: f32 = 20.0;
@@ -48,6 +48,9 @@ pub fn apply(s: &Settings) {
         let (x, y) = dock_origin(primary_work_area(), s.dock, size as i32, margin);
         // Life always has the person's choice; it only runs while Pebble is on screen.
         p.set_life(s.pebble_life.clone());
+        if let Err(e) = p.set_mascot(Mascot::from_id(&s.pebble_mascot)) {
+            log(&format!("pebble mascot failed: {e}"));
+        }
         match p.set_dock(x, y).and_then(|_| p.set_size(size)) {
             Ok(()) if s.show_pebble => p.show(),
             Ok(()) => p.hide(),
@@ -116,6 +119,24 @@ pub fn life_presets() -> Vec<Preset> {
                 behaviors,
                 energy,
             }
+        })
+        .collect()
+}
+
+/// The mascots Settings offers, each as its idle picture (so the page never keeps its own art).
+#[derive(serde::Serialize)]
+pub struct MascotPreview {
+    id: &'static str,
+    svg: String,
+}
+
+#[tauri::command]
+pub fn mascot_previews() -> Vec<MascotPreview> {
+    Mascot::ALL
+        .into_iter()
+        .map(|m| MascotPreview {
+            id: m.id(),
+            svg: teko_pebble::mood::mood_svg(m, Mood::Idle, (0, 0), false),
         })
         .collect()
 }

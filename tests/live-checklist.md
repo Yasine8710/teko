@@ -155,3 +155,11 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Right after a fresh start the list says it is still looking, then fills in (about 1 s).
 - [ ] Ring menu (Ctrl+Alt+Space) shows Finder before Ask, with or without a selection; choosing it opens Finder.
 - [ ] A file in OneDrive and one in Desktop are both found; a file in AppData is not.
+
+## Mascots (Settings > Pebble > Mascot)
+- [ ] Pick Sprout, Nova, Mochi in turn: Pebble's window changes at once, no restart, position and size stay.
+- [ ] Each one on a bright and a dark wallpaper: no see-through body (Mochi is solid dark with a chalk outline).
+- [ ] Call it with the hotkey: it flies to the cursor, squashes on landing, eyes look at the cursor (Nova looks one pixel step at a time).
+- [ ] Ask, wait for an answer, break a request (Oops), idle until it sleeps: every mood has its own face and extra.
+- [ ] Settings > Pebble > Show me: every move plays for all four (hearts, stars, dizzy, wink).
+- [ ] Restart Teko: the pick is kept. Quit and edit settings.json to "pebble_mascot":"zzz": Pebble shows, no crash.

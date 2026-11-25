@@ -87,6 +87,8 @@ pub struct Settings {
     pub menu_style: MenuStyle,
     /// How alive Pebble looks in its corner: a personality, or the person's own switches.
     pub pebble_life: crate::life::LifeConfig,
+    /// Which mascot floats beside the text: pebble, sprout, nova or mochi (anything else is pebble).
+    pub pebble_mascot: String,
     /// 0 for a file written before Orbit's shortcuts were adopted; `load` migrates it once.
     #[serde(default = "no_keys_version")]
     pub keys_version: u32,
@@ -132,6 +134,7 @@ impl Default for Settings {
             onboarded: false,
             menu_style: MenuStyle::Ring,
             pebble_life: crate::life::LifeConfig::default(),
+            pebble_mascot: "pebble".into(),
             keys_version: KEYS_VERSION,
         }
     }
@@ -465,6 +468,24 @@ mod tests {
         fs::write(&p, r#"{"pebble_life":{"personality":"sleepy"}}"#).unwrap();
         let l = load(&p).pebble_life;
         assert_eq!((l.personality, l.energy()), (Personality::Sleepy, 4));
+    }
+
+    #[test]
+    fn pebble_mascot_defaults_to_pebble_and_round_trips() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("settings.json");
+        fs::write(&p, r#"{"dock":"top_left"}"#).unwrap();
+        assert_eq!(
+            load(&p).pebble_mascot,
+            "pebble",
+            "an older file gets Pebble"
+        );
+        let s = Settings {
+            pebble_mascot: "mochi".into(),
+            ..Default::default()
+        };
+        save(&p, &s).unwrap();
+        assert_eq!(load(&p).pebble_mascot, "mochi");
     }
 
     #[test]

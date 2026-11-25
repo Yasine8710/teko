@@ -32,6 +32,16 @@
     background: var(--surface); border: 1px solid var(--line); border-radius: 16px;
   }
   .row > div:first-child { min-width: 0; }
+  .mascot-row { display: block; }
+  .mascots { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 10px; margin-top: 12px; }
+  .mascot { font: inherit; color: var(--text); background: var(--surface-2); border: 2px solid var(--line); border-radius: 16px; padding: 10px 8px 12px; cursor: pointer; display: grid; gap: 4px; justify-items: center; text-align: center; transition: border-color 0.15s, box-shadow 0.15s; }
+  .mascot:hover { border-color: var(--line-strong); }
+  .mascot[aria-checked="true"] { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
+  .mascot:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .mascot .art { width: 72px; height: 72px; display: block; }
+  .mascot .art svg { width: 100%; height: 100%; display: block; }
+  .mascot strong { font-size: 14px; }
+  .mascot small { font-size: 11.5px; color: var(--muted); line-height: 1.25; }
   .life-adv { display: block; }
   .life-adv summary { cursor: pointer; font-weight: 600; }
   .life-energy { display: flex; gap: 10px; align-items: center; margin-top: 12px; color: var(--muted); font-size: 12.5px; }
@@ -249,6 +259,10 @@
   </section>
 
   <section id="pebble" role="tabpanel" hidden>
+    <div class="row mascot-row">
+      <div><div class="label" id="mascot-label" data-i18n="set.mascot"></div><div class="help" data-i18n="set.mascot.help"></div></div>
+      <div class="mascots" id="mascots" role="radiogroup" aria-labelledby="mascot-label"></div>
+    </div>
     <div class="row">
       <div><div class="label" data-i18n="set.show"></div><div class="help" data-i18n="set.show.help"></div></div>
       <div class="ctl"><input type="checkbox" id="show"></div>

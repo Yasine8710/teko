@@ -136,6 +136,7 @@ fn main() {
             agent::agent_undo,
             pebble::pebble_play,
             pebble::life_presets,
+            pebble::mascot_previews,
             sfx::sfx,
             sfx::sfx_preview,
             bubble::bubble_close,

@@ -121,6 +121,7 @@ fn main() {
             bubble::bubble_menu_room,
             bubble::bubble_menu_place,
             read_aloud::provider_voices,
+            agent::agent_start,
             agent::agent_place,
             agent::agent_state,
             agent::agent_decide,

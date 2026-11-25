@@ -356,5 +356,7 @@
   "set.command": "Voice command",
   "set.command.help": "Press, say what you want, and Pebble does it: volume, apps, windows, files, buttons in the open window. It asks once before anything that can't be undone. Esc stops it.",
   "set.command_shortcut": "Voice command shortcut",
-  "set.command_shortcut.help": "Press it, speak, and it works out when you have finished. Press it again to finish early."
+  "set.command_shortcut.help": "Press it, speak, and it works out when you have finished. Press it again to finish early.",
+  "action.screen": "Screen area",
+  "action.command": "Voice command"
 }

@@ -36,6 +36,9 @@ const menu = createMenu({
   onClose: () => close(),
 });
 
+/** What the ring offers when nothing is selected: the choices that do not work on text. */
+const NO_TEXT_ACTIONS = [{ id: "screen" }, { id: "command" }];
+
 function startMenu(s) {
   menuPhase = true;
   document.body.classList.add("menu-phase");
@@ -43,7 +46,7 @@ function startMenu(s) {
   $("menu").focus();
   menu.open({
     style: s.menu_style,
-    actions: s.actions,
+    actions: s.mode === "text" ? s.actions : NO_TEXT_ACTIONS,
     labelOf: (a) => a.label ?? t(`action.${a.id}`),
     askLabel: t("action.ask"),
   });
@@ -55,6 +58,11 @@ function leaveMenu(id) {
   document.body.classList.remove("menu-phase");
   bubble.classList.remove("shown");
   fit().finally(() => requestAnimationFrame(() => bubble.classList.add("shown")));
+  if (id === "screen" || id === "command") {
+    // These leave the bubble: the area picker, or the voice command listening.
+    invoke(id === "screen" ? "screen_pick" : "agent_start").catch((e) => noticeText(String(e)));
+    return;
+  }
   ask.focus();
   if (id !== "ask") run(id);
 }
@@ -224,7 +232,8 @@ function open(s) {
   bubble.classList.remove("shown");
   menuPhase = false;
   document.body.classList.remove("menu-phase");
-  if (text && !s.voice) return startMenu(s);
+  // The ring opens with or without a selection; with none it offers what needs no text.
+  if (!s.voice && (text || (!s.shot && !s.notice))) return startMenu(s);
   requestAnimationFrame(() => bubble.classList.add("shown"));
   ask.focus();
 }

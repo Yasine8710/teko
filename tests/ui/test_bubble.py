@@ -167,7 +167,7 @@ class Bubble:
         self.page.goto(f"{base}/bubble.html")
         # A constructable stylesheet: the page's policy (with Tauri's nonce) blocks an injected <style>.
         self.page.evaluate("css => { const s = new CSSStyleSheet(); s.replaceSync(css); document.adoptedStyleSheets = [...document.adoptedStyleSheets, s]; }", BACKDROP)
-        if state.get("mode") == "text" and not state.get("voice"):
+        if not state.get("voice") and (state.get("mode") == "text" or (not state.get("shot") and not state.get("notice"))):
             # A selection opens the choice menu first. Tests about the card go through the Ask
             # choice, which leads to the card with nothing run yet.
             if not menu:
@@ -344,6 +344,18 @@ def test_no_actions_in_ask_mode(browser, base):
     assert b.page.locator("#chips .chip").count() == 0 and not b.visible("#more")
     b.page.keyboard.type("fresh")
     assert b.page.input_value("#ask") == "fresh" and b.calls("run_action") == []
+
+
+def test_the_ring_opens_with_no_selection_and_offers_what_needs_no_text(browser, base):
+    b = Bubble(browser, base, ask_state(), menu=True)
+    b.page.wait_for_selector(".mi.on")
+    assert b.page.locator(".mi .label").all_inner_texts() == ["Screen area", "Voice command", "Ask"]
+    assert not b.visible("#ask"), "no text box until Ask is chosen"
+    b.page.wait_for_timeout(700)
+    b.page.keyboard.press("ArrowRight")
+    b.page.keyboard.press("Enter")
+    wait_for(b.page, "window.__calls.some((c) => c[0] === 'agent_start')")
+    assert b.calls("run_action") == []
 
 
 def test_translate_caret_picks_another_language_for_one_run(browser, base):

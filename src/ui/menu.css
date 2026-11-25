@@ -42,3 +42,6 @@ body.menu-phase .bubble { visibility: hidden; position: absolute; }
 }
 .menu-say.on { opacity: 1; }
 .menu-say kbd { color: #fff; background: rgba(255, 255, 255, 0.22); margin-inline-start: 8px; }
+
+/* The digit keys still pick a choice, but the numbers are not drawn. */
+.mi .k, .mi .badge, .mi.round .badge { display: none !important; }

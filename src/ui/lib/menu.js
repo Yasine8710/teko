@@ -13,6 +13,9 @@ const ICON = {
   examples: "M7 7h4v4H8c0 2 1 3 3 3M15 7h4v4h-3c0 2 1 3 3 3",
   synonyms: "M4 7h4l8 10h4M4 17h4l3-4M16 7h4M18 5l2 2-2 2M18 15l2 2-2 2",
   ask: "M4 5h16v11H9l-5 4z",
+  screen: "M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M9 12h6",
+  command: "M12 3a3 3 0 013 3v5a3 3 0 01-6 0V6a3 3 0 013-3zM6 11a6 6 0 0012 0M12 17v4",
+  finder: "M10 4a6 6 0 100 12 6 6 0 000-12zM15 15l5 5",
   custom: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z",
 };
 const STEP = (38 * Math.PI) / 180; // dial: angle between neighbours
@@ -110,7 +113,7 @@ export function createMenu({ root, invoke, reduced, onPick, onClose }) {
       badge.textContent = key;
       g.append(icon(a.id), label, k, badge);
       el.append(g);
-      el.setAttribute("aria-label", key ? `${label.textContent}, ${key}` : label.textContent);
+      el.setAttribute("aria-label", label.textContent);
       el.addEventListener("click", (e) => {
         e.stopPropagation();
         if (live) choose(i);

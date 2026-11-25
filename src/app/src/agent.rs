@@ -165,6 +165,13 @@ pub fn agent_place(app: AppHandle) -> Option<Anchor> {
     })
 }
 
+/// The ring's "Voice command" choice: the bubble steps aside and Pebble starts listening.
+#[tauri::command]
+pub fn agent_start(app: AppHandle) {
+    bubble::close_with(&app, false);
+    toggle(&app);
+}
+
 /// What the page missed: every event of the current command so far.
 #[tauri::command]
 pub fn agent_state() -> Vec<(String, Value)> {

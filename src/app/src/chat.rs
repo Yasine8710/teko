@@ -566,8 +566,17 @@ pub fn chat_send(
             }
         })
         .collect();
+    let mut system = SYSTEM.to_string();
+    let used = crate::memory::apply(&s, &text, &mut system);
+    if !used.is_empty() {
+        let _ = app.emit_to(
+            LABEL,
+            "chat://memories",
+            serde_json::json!({ "run": run, "items": used }),
+        );
+    }
     let req = ChatRequest {
-        system: Some(SYSTEM.into()),
+        system: Some(system),
         messages,
     };
 

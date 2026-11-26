@@ -758,6 +758,26 @@ def test_held_escape_does_not_close_after_stopping(browser, base):
     assert not b.calls("bubble_close")
 
 
+def test_used_memories_line_shows_after_the_answer_and_opens(browser, base):
+    b = Bubble(browser, base, text_state())
+    b.page.keyboard.press("f")
+    rid = b.last_run_id()
+    assert not b.visible("#used")
+    b.emit("ai://memories", {"id": rid, "items": ["I sign emails Best", "My manager is Sara"]})
+    b.emit("ai://done", {"id": rid, "text": "Done.", "diff": None})
+    b.page.wait_for_selector("#used", state="visible")
+    assert b.text("#used-sum") == "Used 2 memories"
+    assert not b.visible("#used-list")
+    b.page.click("#used-sum")
+    assert "My manager is Sara" in b.text("#used-list")
+    b.page.click("#used-manage")
+    assert len(b.calls("open_settings")) == 1
+    b2 = Bubble(browser, base, text_state())
+    b2.page.keyboard.press("f")
+    b2.emit("ai://done", {"id": b2.last_run_id(), "text": "Done.", "diff": None})
+    assert not b2.visible("#used"), "no memories used, no line"
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     srv = serve()

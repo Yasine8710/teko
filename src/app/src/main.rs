@@ -11,6 +11,7 @@ mod finder;
 mod lock;
 #[cfg(test)]
 mod log_audit;
+mod memory;
 mod onboarding;
 mod pebble;
 mod read_aloud;
@@ -168,6 +169,12 @@ fn main() {
             chat::chat_stop,
             chat::chat_send,
             chat::chat_screenshot,
+            memory::memory_list,
+            memory::memory_add,
+            memory::memory_update,
+            memory::memory_enable,
+            memory::memory_delete,
+            memory::memory_wipe,
             chat::chat_close
         ])
         .setup(|app| {

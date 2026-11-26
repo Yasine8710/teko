@@ -41,6 +41,7 @@ function fill() {
   $("command_enabled").checked = cur.command_enabled ?? true;
   $("find_enabled").checked = cur.find_enabled ?? true;
   $("dictate_enabled").checked = cur.dictate_enabled ?? true;
+  $("memory_enabled").checked = cur.memory_enabled ?? true;
   $("screenshot_save").checked = cur.screenshot_save ?? false;
   $("brook_folder").value = cur.brook_folder ?? "";
   $("brook_connections").value = cur.brook_connections ?? 8;
@@ -81,7 +82,7 @@ async function relabel() {
   await loadVoices();
 }
 
-const TABS = ["general", "ai", "voice", "pebble", "brook", "privacy"];
+const TABS = ["general", "ai", "voice", "pebble", "brook", "memory", "privacy"];
 let tab = "general";
 
 function setHead(name) {
@@ -317,6 +318,123 @@ async function loadMics() {
   $("mic-help").textContent = list.length ? t("set.mic.help") : t("set.mic.none");
 }
 
+/** Memory: the lines Pebble remembers. Add, edit, pause, delete, forget all. */
+function memoryUsed(it) {
+  if (!it.enabled) return t("memory.paused");
+  if (!it.uses) return t("memory.unused");
+  return it.uses === 1 ? t("memory.used_once") : t("memory.used", { n: it.uses });
+}
+
+function memoryRow(it) {
+  const row = document.createElement("div");
+  row.className = "row";
+  row.style.opacity = it.enabled ? "" : "0.6";
+  const text = document.createElement("div");
+  text.style.flex = "1";
+  text.style.minWidth = "0";
+  const label = document.createElement("div");
+  label.className = "label";
+  label.textContent = it.text;
+  const help = document.createElement("div");
+  help.className = "help";
+  help.textContent = memoryUsed(it);
+  text.append(label, help);
+  const ctl = document.createElement("div");
+  ctl.className = "ctl";
+  const on = document.createElement("input");
+  on.type = "checkbox";
+  on.className = "memory-on";
+  on.checked = it.enabled;
+  on.title = t("memory.on");
+  on.addEventListener("change", () => memoryCall("memory_enable", { id: it.id, on: on.checked }));
+  const edit = document.createElement("button");
+  edit.className = "btn memory-edit";
+  edit.textContent = t("memory.edit");
+  const del = document.createElement("button");
+  del.className = "btn memory-delete";
+  del.textContent = t("memory.delete");
+  del.addEventListener("click", () => memoryCall("memory_delete", { id: it.id }));
+  edit.addEventListener("click", () => {
+    if (edit.dataset.editing) return;
+    edit.dataset.editing = "1";
+    const box = document.createElement("input");
+    box.type = "text";
+    box.maxLength = 240;
+    box.value = it.text;
+    box.className = "memory-text";
+    label.replaceWith(box);
+    box.focus();
+    edit.textContent = t("memory.save");
+    const save = () => memoryCall("memory_update", { id: it.id, text: box.value });
+    edit.removeEventListener("click", save);
+    edit.addEventListener("click", save);
+    box.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") save();
+      if (e.key === "Escape") renderMemory(memoryItems);
+    });
+  });
+  ctl.append(on, edit, del);
+  row.append(text, ctl);
+  return row;
+}
+
+let memoryItems = [];
+function renderMemory(items) {
+  memoryItems = items ?? [];
+  $("memory-count").textContent = memoryItems.length === 1 ? t("memory.count_one") : t("memory.count", { n: memoryItems.length });
+  const box = $("memory-list");
+  box.replaceChildren();
+  if (!memoryItems.length) {
+    const row = document.createElement("div");
+    row.className = "row";
+    const help = document.createElement("div");
+    help.className = "help";
+    help.textContent = t("memory.empty");
+    row.append(help);
+    box.append(row);
+  }
+  for (const it of memoryItems) box.append(memoryRow(it));
+}
+
+async function memoryCall(cmd, args) {
+  try {
+    renderMemory(await invoke(cmd, args));
+  } catch (e) {
+    say(String(e), "oops");
+  }
+}
+
+let memoryArmed = null;
+async function wipeMemory() {
+  const b = $("memory-wipe");
+  if (!memoryArmed) {
+    b.textContent = t("set.memory_wipe.confirm");
+    memoryArmed = setTimeout(disarmMemory, 4000);
+    return;
+  }
+  disarmMemory();
+  try {
+    await invoke("memory_wipe");
+    renderMemory([]);
+    say(t("msg.memory_wiped"), "ok");
+  } catch (e) {
+    say(String(e), "oops");
+  }
+}
+
+function disarmMemory() {
+  clearTimeout(memoryArmed);
+  memoryArmed = null;
+  $("memory-wipe").textContent = t("set.memory_wipe.button");
+}
+
+async function addMemory() {
+  const v = $("memory-new").value.trim();
+  if (!v) return;
+  $("memory-new").value = "";
+  await memoryCall("memory_add", { text: v });
+}
+
 /** Two clicks: the first arms the button, the second erases every chat for good. */
 let historyArmed = null;
 async function deleteHistory() {
@@ -509,6 +627,11 @@ async function main() {
   $("command_enabled").addEventListener("change", (e) => save({ command_enabled: e.target.checked }));
   $("find_enabled").addEventListener("change", (e) => save({ find_enabled: e.target.checked }));
   $("dictate_enabled").addEventListener("change", (e) => save({ dictate_enabled: e.target.checked }));
+  $("memory_enabled").addEventListener("change", (e) => save({ memory_enabled: e.target.checked }));
+  $("memory-add").addEventListener("click", addMemory);
+  $("memory-new").addEventListener("keydown", (e) => e.key === "Enter" && addMemory());
+  $("memory-wipe").addEventListener("click", wipeMemory);
+  memoryCall("memory_list");
   $("screenshot_save").addEventListener("change", (e) => save({ screenshot_save: e.target.checked }));
   $("brook_folder").addEventListener("change", (e) => save({ brook_folder: e.target.value.trim() }));
   $("brook_connections").addEventListener("input", (e) => { $("brook-connections-value").textContent = e.target.value; });

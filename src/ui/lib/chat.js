@@ -510,6 +510,12 @@ async function main() {
     renderText(running.el, running.text);
     $("msgs").scrollTop = $("msgs").scrollHeight;
   });
+  listen("chat://memories", ({ payload }) => {
+    if (!running || payload.run !== running.run) return;
+    const n = payload.items.length;
+    const note = addNote(`${n === 1 ? t("used.one") : t("used.many", { n })}: ${payload.items.join(" · ")}`);
+    running.el.before(note);
+  });
   listen("chat://done", ({ payload }) => {
     if (!running || payload.run !== running.run) return;
     renderText(running.el, payload.text);

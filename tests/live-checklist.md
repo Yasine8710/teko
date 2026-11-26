@@ -203,3 +203,11 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 ## Screen-aware ask by voice (#42)
 - [ ] Hold the shortcut and say "what is on my screen" (also "explain this error", or in French "qu'est-ce qu'il y a sur mon écran"): the area picker opens. Drag over an error dialog: the bubble shows the thumbnail and its text, and nothing is sent until you press "Ask about the picture" or pick an action.
 - [ ] Say "how do I turn off my screen": a normal answer, no picker.
+
+## Memory (#43)
+- [ ] Settings > Memory: add "I sign emails Best, Yassine". Select a sentence anywhere, press Rewrite or ask "write an email to Sara": the answer is signed that way and a "Used 1 memory" line under it opens to show which line.
+- [ ] Ask something unrelated ("what is the capital of France"): no "Used" line appears.
+- [ ] Pause a memory (switch off) and ask again: it is not used. Edit it, delete it: the list updates.
+- [ ] Chat window: a related message shows a "Used 1 memory: ..." note above the answer.
+- [ ] Forget all (click twice): the list is empty. Settings > Memory > Use memory off: no memory is ever added to a prompt.
+- [ ] Quality: does the word match find the right lines? A line must share a word of 4+ letters with the request ("emails" finds "email"); tell me which real requests it missed.

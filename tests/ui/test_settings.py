@@ -15,7 +15,7 @@ from test_bubble import LANG_FAKE, OPEN, OUT, STUB, serve, take_violations, wait
 DEFAULTS = {
     "dock": "bottom_right", "show_pebble": True, "shortcut": "Ctrl+Alt+Space",
     "tts_voice": "", "tts_speed": 1.0, "read_answers": False,
-    "chat_shortcut": "Alt+Q", "speak_shortcut": "Ctrl+Alt+R", "translate_shortcut": "Ctrl+Alt+T", "command_shortcut": "Ctrl+Alt+G", "command_enabled": True, "find_shortcut": "Ctrl+Alt+F", "find_enabled": True, "dictate_shortcut": "Ctrl+Alt+M", "dictate_enabled": True, "brook_shortcut": "Ctrl+Alt+J", "brook_folder": "", "brook_connections": 8, "brook_limit_kbps": 0, "brook_watch_clipboard": False,
+    "chat_shortcut": "Alt+Q", "speak_shortcut": "Ctrl+Alt+R", "translate_shortcut": "Ctrl+Alt+T", "command_shortcut": "Ctrl+Alt+G", "command_enabled": True, "find_shortcut": "Ctrl+Alt+F", "find_enabled": True, "dictate_shortcut": "Ctrl+Alt+M", "dictate_enabled": True, "memory_enabled": True, "brook_shortcut": "Ctrl+Alt+J", "brook_folder": "", "brook_connections": 8, "brook_limit_kbps": 0, "brook_watch_clipboard": False,
     "voice_engine": "provider", "provider_voice": "", "sfx_enabled": True, "sfx_volume": 60,
     "pebble_mascot": "pebble", "pebble_life": {"personality": "playful", "custom": [], "energy": 6},
     "provider": "gemini", "model": "", "ui_lang": "en", "mic": "", "crash_reports": False, "rewrite_tone": "default", "translate_target": "", "auto_close_secs": 0,
@@ -105,14 +105,14 @@ def no_raw_keys(s):
     assert not raw, f"untranslated keys: {raw}"
 
 
-def test_six_tabs_and_general(browser, base):
+def test_seven_tabs_and_general(browser, base):
     s = Settings(browser, base)
-    assert s.page.locator("[data-tab]").all_inner_texts() == ["General", "AI", "Voice", "Pebble", "Brook", "Privacy"]
+    assert s.page.locator("[data-tab]").all_inner_texts() == ["General", "AI", "Voice", "Pebble", "Brook", "Memory", "Privacy"]
     assert s.text("#shortcut") == "Ctrl+Alt+Space"
     assert s.page.input_value("#lang") == "en"
     no_raw_keys(s)
     s.shot("20-settings-general.png")
-    for name in ["ai", "voice", "pebble", "brook", "privacy"]:
+    for name in ["ai", "voice", "pebble", "brook", "memory", "privacy"]:
         s.tab(name)
         assert s.visible(f"#{name}") and not s.visible("#general")
         no_raw_keys(s)
@@ -120,7 +120,7 @@ def test_six_tabs_and_general(browser, base):
 
 def test_every_option_has_help_text(browser, base):
     s = Settings(browser, base)
-    for name in ["general", "ai", "pebble", "privacy"]:
+    for name in ["general", "ai", "pebble", "memory", "privacy"]:
         s.tab(name)
         for row in s.page.locator(f"#{name} .row").all():
             assert row.locator(".help").inner_text().strip(), f"no help in {name}"
@@ -657,6 +657,52 @@ def test_a_search_with_no_match_says_so(browser, base):
     assert "Nothing matches" in s.text("#nores-text") and not s.visible("#autostart")
     s.page.keyboard.press("Control+k")
     assert s.page.evaluate("document.activeElement.id") == "q"
+
+
+MEM = [
+    {"id": 3, "text": "My manager is Sara Dupont", "enabled": False, "uses": 0},
+    {"id": 2, "text": "Use British spelling", "enabled": True, "uses": 11},
+    {"id": 1, "text": "I sign emails Best, Yassine", "enabled": True, "uses": 1},
+]
+
+
+def test_memory_tab_lists_adds_edits_pauses_deletes_and_forgets(browser, base):
+    s = Settings(browser, base, memory_list=MEM, memory_add=MEM[:1], memory_update=MEM[1:], memory_enable=MEM, memory_delete=MEM[1:])
+    s.tab("memory")
+    assert s.text("#memory-count").lower() == "3 memories"
+    rows = s.page.locator("#memory-list .row")
+    assert rows.count() == 3
+    assert "Paused" in rows.nth(0).inner_text() and "Used 11 times" in rows.nth(1).inner_text() and "Used once" in rows.nth(2).inner_text()
+    assert s.page.is_checked("#memory_enabled")
+    s.page.uncheck("#memory_enabled")
+    assert s.calls("save_settings")[-1]["new"]["memory_enabled"] is False
+    s.page.fill("#memory-new", "  I write warmly ")
+    s.page.click("#memory-add")
+    assert s.calls("memory_add")[-1] == {"text": "I write warmly"}
+    assert s.page.input_value("#memory-new") == ""
+    s.page.fill("#memory-new", "   ")
+    s.page.click("#memory-add")
+    assert len(s.calls("memory_add")) == 1, "an empty line is not sent"
+    s.page.locator("#memory-list .memory-on").nth(0).click()
+    assert s.calls("memory_enable")[-1] == {"id": 3, "on": True}
+    s.page.locator("#memory-list .memory-edit").nth(1).click()
+    s.page.fill(".memory-text", "Use American spelling")
+    s.page.keyboard.press("Enter")
+    assert s.calls("memory_update")[-1] == {"id": 2, "text": "Use American spelling"}
+    s.page.locator("#memory-list .memory-delete").nth(0).click()
+    assert s.calls("memory_delete")[-1] == {"id": 2}
+    s.page.click("#memory-wipe")
+    assert s.calls("memory_wipe") == [], "the first click only arms"
+    s.page.click("#memory-wipe")
+    assert len(s.calls("memory_wipe")) == 1
+    assert s.text("#memory-count").lower() == "0 memories" and "Nothing remembered" in s.text("#memory-list")
+    s.shot("29-settings-memory.png")
+
+
+def test_memory_tab_is_empty_without_memories(browser, base):
+    s = Settings(browser, base)
+    s.tab("memory")
+    assert "Nothing remembered" in s.text("#memory-list")
 
 
 def main():

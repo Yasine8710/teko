@@ -491,6 +491,12 @@ fn set_mood(app: &AppHandle, m: Mood) {
 }
 
 #[derive(Clone, Serialize)]
+pub(crate) struct Memories<'a> {
+    pub id: u64,
+    pub items: &'a [String],
+}
+
+#[derive(Clone, Serialize)]
 pub(crate) struct Delta<'a> {
     pub id: u64,
     pub text: &'a str,
@@ -614,7 +620,12 @@ pub fn run_action(app: AppHandle, id: u64, action: Action) -> Result<(), String>
         _ => Vec::new(),
     };
     let follow_up = !earlier.is_empty();
-    let mut req = follow_up_request(&earlier, &prompt.system, &prompt.user);
+    let mut system = prompt.system.clone();
+    let used = crate::memory::apply(&s, &prompt.user, &mut system);
+    if !used.is_empty() {
+        let _ = app.emit_to(LABEL, "ai://memories", Memories { id, items: &used });
+    }
+    let mut req = follow_up_request(&earlier, &system, &prompt.user);
     if matches!(action, Action::AskPicture { .. }) {
         let png = session()
             .as_ref()

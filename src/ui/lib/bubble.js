@@ -263,6 +263,7 @@ async function run(actionId, question, targetLang, followUp = false) {
   current = { id, action: actionId, kind: view?.kind ?? "answer", text: "" };
   markChip(actionId);
   answer.textContent = "";
+  $("used").hidden = true;
   $("status").textContent = t("status.thinking");
   notice(null);
   setState("streaming", "thinking");
@@ -293,8 +294,31 @@ function renderDiff(segs) {
   }
 }
 
+let usedMemories = null;
+$("used-manage").addEventListener("click", () => invoke("open_settings"));
+listen("ai://memories", ({ payload }) => {
+  usedMemories = payload;
+});
+
+function showUsed(id) {
+  const box = $("used");
+  const items = usedMemories && usedMemories.id === id ? usedMemories.items : [];
+  box.hidden = !items.length;
+  box.open = false;
+  if (!items.length) return;
+  $("used-sum").textContent = items.length === 1 ? t("used.one") : t("used.many", { n: items.length });
+  $("used-list").replaceChildren(
+    ...items.map((x) => {
+      const li = document.createElement("li");
+      li.textContent = x;
+      return li;
+    }),
+  );
+}
+
 function onDone({ id, text, diff, note }) {
   if (!current || id !== current.id) return;
+  showUsed(id);
   current.text = text;
   if (diff) renderDiff(diff);
   else answer.textContent = text;

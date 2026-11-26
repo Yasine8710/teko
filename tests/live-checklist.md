@@ -3,17 +3,17 @@
 Run by the owner on their PC. Tick only after seeing it work. v1.0.0 ships only when every row is ticked.
 
 ## M0
-- [ ] Install Teko_0.1.0_x64-setup.exe: no errors (a SmartScreen "More info > Run anyway" warning is expected).
-- [ ] Pebble appears bottom-right, above the taskbar, crisp (not blurry) at 125% scale.
-- [ ] Tray icon visible and recognisable at tray size.
-- [ ] Tray > Pebble position: each of the 4 corners moves Pebble correctly.
-- [ ] Tray > Show Pebble off hides it; on shows it again.
-- [ ] Clicking Pebble does not take focus from the app you are typing in.
-- [ ] Pebble stays above a fullscreen video (YouTube fullscreen in Edge) and above a maximised window.
-- [ ] Quit, start again: corner and visibility are remembered.
-- [ ] Launching Teko a second time does not create a second Pebble or tray icon.
-- [ ] Task Manager after 1 min idle: Teko under 60 MB and about 0% CPU.
-- [ ] Change display scale or resolution (or toggle taskbar auto-hide): Pebble re-docks to the right spot and size by itself.
+- [x] Install Teko_0.1.0_x64-setup.exe: no errors (a SmartScreen "More info > Run anyway" warning is expected).
+- [x] Pebble appears bottom-right, above the taskbar, crisp (not blurry) at 125% scale.
+- [x] Tray icon visible and recognisable at tray size.
+- [x] Tray > Pebble position: each of the 4 corners moves Pebble correctly.
+- [x] Tray > Show Pebble off hides it; on shows it again.
+- [x] Clicking Pebble does not take focus from the app you are typing in.
+- [x] Pebble stays above a fullscreen video (YouTube fullscreen in Edge) and above a maximised window.
+- [x] Quit, start again: corner and visibility are remembered.
+- [x] Launching Teko a second time does not create a second Pebble or tray icon.
+- [x] Task Manager after 1 min idle: Teko under 60 MB and about 0% CPU.
+- [x] Change display scale or resolution (or toggle taskbar auto-hide): Pebble re-docks to the right spot and size by itself.
 
 ## Settings, providers, onboarding (#15 #12 #10)
 - [ ] First start of a new build (settings file without "onboarded"): the welcome window opens once. After Finish it never returns, even after changing something in Settings.
@@ -79,15 +79,15 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] The sounds never click, never play twice for one action, and stay quiet when the switch is off.
 
 ## Pebble's life (personalities, moves, effects)
-- [ ] Settings > Pebble: Pebble's personality is Playful by default. In the corner Pebble floats gently, blinks every few seconds (sometimes twice), looks around and tilts its head, and does a small move every ten seconds or so.
-- [ ] Move the pointer near Pebble: its eyes follow and it tilts toward you. Click it: it reacts (giggle, hop, wink or wiggle). Click it five times fast: it gets dizzy. Leave the pointer away for 15 seconds then come back: it waves.
-- [ ] Settings > Pebble > Show me: press each move, face, hobby and "When Teko does something" button. All 37 play; hearts, notes, sparkles, a bubble, a butterfly, sweat, zz and the rest appear above Pebble and disappear. Nothing is left on screen afterwards, and clicks pass through the effects to the app underneath.
-- [ ] Switch personality: Calm (blinks only, as before), Lively, Curious (follows the pointer anywhere), Sleepy, Showtime. Open "Switch each behaviour on or off" and untick one: the personality becomes "Your own" and that behaviour stops.
-- [ ] Teko reactions: an answer arrives (hearts and a hop), an error (sad shiver), thinking (eyes circle), hold-to-talk (big eyes, leans), reading aloud (notes, sways), Copy (nod), screen area (wink).
-- [ ] Time of day (uses the PC clock): late evening and night give heavy eyelids and more yawns; the first morning start gives a stretch.
-- [ ] Pebble pauses: start a full-screen video or game, lock the PC (Win+L), turn on battery saver, or leave the PC alone for 10 minutes: Pebble stops moving and costs nothing. It resumes by itself.
-- [ ] Windows Settings > Accessibility > Visual effects > Animation effects off: Pebble behaves as Calm.
-- [ ] CPU: open Task Manager > Details, find teko.exe, leave the PC alone for a minute in each personality: Calm stays 0, Playful about 0.4% or less (one core = 100%). Tell me the numbers you see. Pebble should also not make fans spin up.
+- [x] Settings > Pebble: Pebble's personality is Playful by default. In the corner Pebble floats gently, blinks every few seconds (sometimes twice), looks around and tilts its head, and does a small move every ten seconds or so.
+- [x] Move the pointer near Pebble: its eyes follow and it tilts toward you. Click it: it reacts (giggle, hop, wink or wiggle). Click it five times fast: it gets dizzy. Leave the pointer away for 15 seconds then come back: it waves.
+- [x] Settings > Pebble > Show me: press each move, face, hobby and "When Teko does something" button. All 37 play; hearts, notes, sparkles, a bubble, a butterfly, sweat, zz and the rest appear above Pebble and disappear. Nothing is left on screen afterwards, and clicks pass through the effects to the app underneath.
+- [x] Switch personality: Calm (blinks only, as before), Lively, Curious (follows the pointer anywhere), Sleepy, Showtime. Open "Switch each behaviour on or off" and untick one: the personality becomes "Your own" and that behaviour stops.
+- [x] Teko reactions: an answer arrives (hearts and a hop), an error (sad shiver), thinking (eyes circle), hold-to-talk (big eyes, leans), reading aloud (notes, sways), Copy (nod), screen area (wink).
+- [x] Time of day (uses the PC clock): late evening and night give heavy eyelids and more yawns; the first morning start gives a stretch.
+- [x] Pebble pauses: start a full-screen video or game, lock the PC (Win+L), turn on battery saver, or leave the PC alone for 10 minutes: Pebble stops moving and costs nothing. It resumes by itself.
+- [x] Windows Settings > Accessibility > Visual effects > Animation effects off: Pebble behaves as Calm.
+- [x] CPU: open Task Manager > Details, find teko.exe, leave the PC alone for a minute in each personality: Calm stays 0, Playful about 0.4% or less (one core = 100%). Tell me the numbers you see. Pebble should also not make fans spin up.
 
 ## Rewrite tone and Translate target (#32)
 - [ ] Settings > General > Rewrite tone: Formal, Casual and Shorter visibly change a Rewrite result (Natural is the old behaviour).
@@ -136,15 +136,15 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Nothing about the picture is written to teko.log or the chat history.
 
 ## Voice command (Ctrl+Alt+G)
-- [ ] Press, say "set volume to 30": listen chime, ring follows voice, card shows heard line, step ticks, done chime, volume 30. Undo restores it.
-- [ ] Say nothing 7 s: "I didn't hear anything".
-- [ ] "Delete setup files in Downloads": ONE card names the exact files; Enter moves them to Recycle Bin; Esc changes nothing.
-- [ ] "Open Spotify and mute": both run from one plan; unmute via Undo.
-- [ ] Esc mid-run stops the rest; what was done stays (Undo offered).
-- [ ] On a bank / password window: refused with a reason, nothing runs.
-- [ ] "Click Save" in Notepad: presses it via UI Automation, no screenshot; missing name lists what it sees.
-- [ ] Timer: "timer 10 seconds" chimes + notification after 10 s.
-- [ ] Non-Gemini provider: plain notice. Command switch off in Settings: notice.
+- [x] Press, say "set volume to 30": listen chime, ring follows voice, card shows heard line, step ticks, done chime, volume 30. Undo restores it.
+- [x] Say nothing 7 s: "I didn't hear anything".
+- [x] "Delete setup files in Downloads": ONE card names the exact files; Enter moves them to Recycle Bin; Esc changes nothing.
+- [x] "Open Spotify and mute": both run from one plan; unmute via Undo.
+- [x] Esc mid-run stops the rest; what was done stays (Undo offered).
+- [x] On a bank / password window: refused with a reason, nothing runs.
+- [x] "Click Save" in Notepad: presses it via UI Automation, no screenshot; missing name lists what it sees.
+- [x] Timer: "timer 10 seconds" chimes + notification after 10 s.
+- [x] Non-Gemini provider: plain notice. Command switch off in Settings: notice.
 - [ ] Measure press-to-done for 3 simple commands (target: 1-3 s after you stop talking).
 
 ## Finder (Ctrl+Alt+F, or Finder in the ring)

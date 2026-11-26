@@ -423,6 +423,7 @@
   "set.brook_grp": "Downloads",
   "set.brook_shortcut": "Tastenkürzel für Downloads",
   "set.brook_shortcut.help": "Öffnet Brook, damit du einen Link zum Herunterladen eintippen oder einfügen kannst.",
+  "set.look_grp": "Erscheinungsbild",
   "set.theme": "Design",
   "set.theme.help": "Hell, dunkel oder wie Windows. Wirkt sofort in jedem Teko-Fenster.",
   "theme.light": "Hell",

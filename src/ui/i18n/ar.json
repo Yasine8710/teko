@@ -423,6 +423,7 @@
   "set.brook_grp": "التنزيلات",
   "set.brook_shortcut": "اختصار التنزيل",
   "set.brook_shortcut.help": "يفتح Brook لتكتب رابطًا أو تلصقه للتنزيل.",
+  "set.look_grp": "المظهر",
   "set.theme": "المظهر",
   "set.theme.help": "فاتح أو داكن أو مثل Windows. يتغير فورًا في كل نوافذ Teko.",
   "theme.light": "فاتح",

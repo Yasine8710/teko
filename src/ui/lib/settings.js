@@ -21,7 +21,11 @@ function say(text, kind = "") {
 function fill() {
   for (const field of SHORTCUTS) $(field).textContent = cur[field];
   $("lang").value = cur.ui_lang;
-  $("theme").value = cur.theme ?? "system";
+  for (const b of document.querySelectorAll("#theme [data-theme]")) {
+    const on = b.dataset.theme === (cur.theme ?? "system");
+    b.classList.toggle("primary", on);
+    b.setAttribute("aria-pressed", String(on));
+  }
   $("tone").value = cur.rewrite_tone;
   $("autoclose").value = String(cur.auto_close_secs);
   $("target").textContent = cur.translate_target || t("lang.auto");
@@ -909,7 +913,7 @@ async function main() {
   $("command_enabled").addEventListener("change", (e) => save({ command_enabled: e.target.checked }));
   $("find_enabled").addEventListener("change", (e) => save({ find_enabled: e.target.checked }));
   $("dictate_enabled").addEventListener("change", (e) => save({ dictate_enabled: e.target.checked }));
-  $("theme").addEventListener("change", (e) => save({ theme: e.target.value }));
+  for (const b of document.querySelectorAll("#theme [data-theme]")) b.addEventListener("click", () => save({ theme: b.dataset.theme }));
   $("memory_enabled").addEventListener("change", (e) => save({ memory_enabled: e.target.checked }));
   $("memory-add").addEventListener("click", addMemory);
   $("memory-new").addEventListener("keydown", (e) => e.key === "Enter" && addMemory());

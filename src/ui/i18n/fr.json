@@ -423,6 +423,7 @@
   "set.brook_grp": "Téléchargements",
   "set.brook_shortcut": "Raccourci de téléchargement",
   "set.brook_shortcut.help": "Ouvre Brook pour taper ou coller un lien à télécharger.",
+  "set.look_grp": "Apparence",
   "set.theme": "Thème",
   "set.theme.help": "Clair, sombre ou comme Windows. Change aussitôt, dans toutes les fenêtres de Teko.",
   "theme.light": "Clair",

@@ -812,13 +812,14 @@ def test_about_tab_shows_version_and_replays_the_tutorial(browser, base):
 
 def test_theme_choice_saves_and_applies_to_the_page(browser, base):
     s = Settings(browser, base, settings={"theme": "dark"})
-    assert s.page.input_value("#theme") == "dark"
+    assert s.visible("#theme"), "the theme choice is at the top of General, not below the fold"
+    assert s.page.get_attribute("#theme [data-theme=dark]", "aria-pressed") == "true"
     for _ in range(20):
         if s.page.evaluate("document.documentElement.dataset.theme") == "dark":
             break
         s.page.wait_for_timeout(100)
     assert s.page.evaluate("document.documentElement.dataset.theme") == "dark"
-    s.page.select_option("#theme", "light")
+    s.page.click("#theme [data-theme=light]")
     assert s.calls("save_settings")[-1]["new"]["theme"] == "light"
     s.page.evaluate("window.__emit('theme://changed', 'light')")
     s.page.wait_for_timeout(100)

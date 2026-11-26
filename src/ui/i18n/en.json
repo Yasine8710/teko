@@ -423,6 +423,7 @@
   "set.brook_grp": "Downloads",
   "set.brook_shortcut": "Download shortcut",
   "set.brook_shortcut.help": "Opens Brook so you can type or paste a link to download.",
+  "set.look_grp": "Look",
   "set.theme": "Theme",
   "set.theme.help": "Light, dark, or follow Windows. Changes at once, in every Teko window.",
   "theme.light": "Light",

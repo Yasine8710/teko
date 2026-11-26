@@ -163,3 +163,12 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Ask, wait for an answer, break a request (Oops), idle until it sleeps: every mood has its own face and extra.
 - [ ] Settings > Pebble > Show me: every move plays for all four (hearts, stars, dizzy, wink).
 - [ ] Restart Teko: the pick is kept. Quit and edit settings.json to "pebble_mascot":"zzz": Pebble shows, no crash.
+
+## Brook downloads (#53, Ctrl+Alt+J, Settings > Brook)
+- [x] Real 34 MB file in the installed app (2026-11-25): 8 parts, pause, resume, SHA-256 equal, badge shows Done.
+- [ ] Press Ctrl+Alt+J: the card opens with the link field focused. Paste a link, Enter: the download starts. Press the shortcut again: the card closes and, with nothing downloading, the badge hides.
+- [ ] Select a link in any app and open the ring: "Download" is there; picking it starts the download and closes the bubble.
+- [ ] Settings > Brook > offer copied links ON, copy a link to a .zip: the badge nudges and asks "Download this file?"; Download starts it, No thanks removes it.
+- [ ] Badge sits in the bottom corner away from Pebble (move Pebble to the other side, start a download: it follows).
+- [ ] Pause, then quit Teko mid-download, start it again, paste the same link: it resumes and the final file opens.
+- [ ] Download folder and speed limit in Settings > Brook are used by the next download.

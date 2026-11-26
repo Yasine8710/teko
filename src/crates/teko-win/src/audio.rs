@@ -32,6 +32,8 @@ pub enum AudioError {
     NoMicrophone,
     /// Windows privacy settings block microphone access for desktop apps.
     Blocked,
+    /// The microphone is switched off (muted) in Windows: it would record pure silence.
+    Muted,
     Other(String),
 }
 
@@ -40,6 +42,7 @@ impl std::fmt::Display for AudioError {
         f.write_str(match self {
             Self::NoMicrophone => "No microphone found. Plug one in and try again.",
             Self::Blocked => "Teko can't use the microphone. Turn on microphone access in Windows Settings > Privacy.",
+            Self::Muted => "Your microphone is muted in Windows. Unmute it in Settings > System > Sound > Input, or with the microphone key on your keyboard.",
             Self::Other(e) => e,
         })
     }
@@ -182,6 +185,36 @@ pub fn list_input_devices() -> Result<Vec<InputDevice>, AudioError> {
     .unwrap_or_else(|_| Err(AudioError::Other("device list crashed".into())))
 }
 
+/// Whether Windows has the microphone muted (`device` is an id from `list_input_devices`, or None
+/// for the default one). None when it cannot tell: recording is then tried anyway.
+pub fn input_muted(device: Option<&str>) -> Option<bool> {
+    let id = device.map(str::to_owned);
+    in_mta(move || unsafe {
+        let en = enumerator()?;
+        let d = match &id {
+            Some(id) => en.GetDevice(&HSTRING::from(id.as_str()))?,
+            None => en.GetDefaultAudioEndpoint(eCapture, eConsole)?,
+        };
+        let ep: windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume =
+            d.Activate(CLSCTX_ALL, None)?;
+        Ok::<bool, windows::core::Error>(ep.GetMute()?.as_bool())
+    })
+    .ok()?
+    .ok()
+}
+
+/// The loudest sample of a WAV from `Recorder::stop` as 0..1. About 0 means the microphone sent
+/// nothing at all (muted by a switch Windows does not report, or a broken device).
+pub fn wav_peak(wav: &[u8]) -> f32 {
+    let pcm = wav.get(44..).unwrap_or_default();
+    pcm.as_chunks::<2>()
+        .0
+        .iter()
+        .map(|b| i16::from_le_bytes(*b).unsigned_abs())
+        .max()
+        .map_or(0.0, |m| f32::from(m) / 32768.0)
+}
+
 /// A running capture. `stop()` returns the WAV; dropping it discards the audio.
 pub struct Recorder {
     stop: Arc<AtomicBool>,
@@ -196,6 +229,9 @@ impl Recorder {
         device: Option<String>,
         on_level: impl FnMut(f32) + Send + 'static,
     ) -> Result<Self, AudioError> {
+        if input_muted(device.as_deref()) == Some(true) {
+            return Err(AudioError::Muted);
+        }
         let stop = Arc::new(AtomicBool::new(false));
         let (tx, rx) = mpsc::channel();
         let flag = stop.clone();
@@ -362,6 +398,24 @@ mod tests {
     fn empty_wav_is_just_a_header() {
         let w = wav(&[], SAMPLE_RATE);
         assert_eq!((w.len(), u32_at(&w, 4), u32_at(&w, 40)), (44, 36, 0));
+    }
+
+    #[test]
+    fn wav_peak_is_the_loudest_sample() {
+        let wav = |v: &[i16]| {
+            let mut b = vec![0u8; 44];
+            for x in v {
+                b.extend_from_slice(&x.to_le_bytes());
+            }
+            b
+        };
+        assert_eq!(wav_peak(&[]), 0.0);
+        assert_eq!(wav_peak(&wav(&[0, 0, 0])), 0.0);
+        assert!((wav_peak(&wav(&[0, -16384, 100])) - 0.5).abs() < 1e-4);
+        assert!(
+            wav_peak(&wav(&[3, -2])) < 0.0005,
+            "a muted microphone's dither counts as silent"
+        );
     }
 
     #[test]

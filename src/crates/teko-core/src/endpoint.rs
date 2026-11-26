@@ -64,7 +64,7 @@ impl Endpoint {
 
     /// The level (0 to 1) that counts as speech right now.
     pub fn threshold(&self) -> f32 {
-        (self.floor * 3.0).max(0.02)
+        (self.floor * 3.0).max(0.01)
     }
 
     pub fn push(&mut self, level: f32) -> Event {

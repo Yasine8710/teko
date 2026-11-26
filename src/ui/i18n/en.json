@@ -189,6 +189,7 @@
   "status.transcribing": "Listening to what you said…",
   "err.no_mic": "No microphone found. Plug one in and try again.",
   "err.mic_blocked": "Windows blocks the microphone. Turn it on in Settings > Privacy > Microphone.",
+  "err.mic_muted": "Your microphone is muted in Windows. Unmute it in Settings > System > Sound > Input.",
   "err.mic_failed": "The microphone did not work. Try another one in Settings > Voice.",
   "err.voice_provider": "Voice needs Gemini. Pick Gemini in Settings > AI.",
   "err.too_short": "That was too short. Hold the shortcut while you speak.",

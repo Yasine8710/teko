@@ -123,7 +123,7 @@ pub fn close(app: &AppHandle) {
 #[tauri::command]
 pub fn finder_open(app: AppHandle) {
     bubble::close_with(&app, false);
-    show(&app);
+    crate::lock::off_callback(move || show(&app));
 }
 
 #[tauri::command]

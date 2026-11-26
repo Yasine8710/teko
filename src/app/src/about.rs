@@ -11,11 +11,13 @@ pub fn about_version() -> &'static str {
 
 #[tauri::command]
 pub fn replay_tutorial(app: AppHandle) {
-    crate::onboarding::open(&app);
+    crate::lock::off_callback(move || crate::onboarding::open(&app));
 }
 
 #[tauri::command]
 pub fn open_chat_thread(app: AppHandle, id: i64) {
-    crate::chat::open_thread(&app, id);
-    crate::chat::open_window(&app);
+    crate::lock::off_callback(move || {
+        crate::chat::open_thread(&app, id);
+        crate::chat::open_window(&app);
+    });
 }

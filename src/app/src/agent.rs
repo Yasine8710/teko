@@ -169,7 +169,7 @@ pub fn agent_place(app: AppHandle) -> Option<Anchor> {
 #[tauri::command]
 pub fn agent_start(app: AppHandle) {
     bubble::close_with(&app, false);
-    toggle(&app);
+    crate::lock::off_callback(move || toggle(&app));
 }
 
 /// What the page missed: every event of the current command so far.
@@ -276,12 +276,11 @@ fn start(app: &AppHandle) {
         }
         Err(e) => {
             log(&format!("microphone failed: {e}"));
-            notice(
-                app,
-                id,
-                "I couldn't open the microphone. Check it in Settings > Voice.",
-                Sfx::Oops,
-            );
+            let said = match e {
+                teko_win::audio::AudioError::Muted => e.to_string(),
+                _ => "I couldn't open the microphone. Check it in Settings > Voice.".to_string(),
+            };
+            notice(app, id, &said, Sfx::Oops);
         }
     }
 }
@@ -345,13 +344,16 @@ fn finish_listening(app: &AppHandle, id: u64, silent: bool) {
     let wav = rec.map(|r| r.stop());
     let wav = match wav {
         Some(Ok(w)) if !silent && w.len() >= MIN_WAV_BYTES => w,
-        _ => {
-            return notice(
-                app,
-                id,
-                "I didn't hear anything. Press the shortcut and try again.",
-                Sfx::Oops,
-            )
+        other => {
+            // Say why when the microphone sent nothing at all, instead of blaming the person.
+            let dead = matches!(&other, Some(Ok(w)) if teko_win::audio::wav_peak(w) < 0.0005);
+            log(&format!("heard nothing (silent microphone: {dead})"));
+            let said = if dead {
+                "Your microphone sends no sound at all. Check that it is not muted (Settings > System > Sound > Input) and that the right one is chosen in Settings > Voice."
+            } else {
+                "I didn't hear anything. Press the shortcut and try again."
+            };
+            return notice(app, id, said, Sfx::Oops);
         }
     };
     state(app, id, "thinking", "");

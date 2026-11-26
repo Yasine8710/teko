@@ -373,7 +373,7 @@ pub fn copy_text(app: AppHandle, text: String) -> Result<(), String> {
 #[tauri::command]
 pub fn open_settings(app: AppHandle) {
     close(&app);
-    crate::settings_win::open(&app);
+    crate::lock::off_callback(move || crate::settings_win::open(&app));
 }
 
 fn settings(app: &AppHandle) -> teko_core::settings::Settings {
@@ -580,7 +580,7 @@ pub fn continue_in_chat(app: AppHandle) -> Result<(), String> {
         .state::<crate::chat::ChatState>()
         .create_thread_with(&s, &exchanges)?;
     close(&app);
-    crate::chat::open_thread(&app, id);
+    crate::lock::off_callback(move || crate::chat::open_thread(&app, id));
     Ok(())
 }
 

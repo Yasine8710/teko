@@ -75,6 +75,7 @@ pub(crate) fn mic_notice(e: &AudioError) -> &'static str {
     match e {
         AudioError::NoMicrophone => "no_mic",
         AudioError::Blocked => "mic_blocked",
+        AudioError::Muted => "mic_muted",
         AudioError::Other(_) => "mic_failed",
     }
 }
@@ -310,6 +311,7 @@ mod tests {
     fn microphone_errors_map_to_notices() {
         assert_eq!(mic_notice(&AudioError::NoMicrophone), "no_mic");
         assert_eq!(mic_notice(&AudioError::Blocked), "mic_blocked");
+        assert_eq!(mic_notice(&AudioError::Muted), "mic_muted");
         assert_eq!(mic_notice(&AudioError::Other("x".into())), "mic_failed");
     }
 }

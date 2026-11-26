@@ -189,6 +189,7 @@
   "status.transcribing": "J'écoute ce que vous avez dit…",
   "err.no_mic": "Aucun micro trouvé. Branchez-en un et réessayez.",
   "err.mic_blocked": "Windows bloque le micro. Activez-le dans Paramètres > Confidentialité > Microphone.",
+  "err.mic_muted": "Votre microphone est coupé dans Windows. Réactivez-le dans Paramètres > Système > Son > Entrée.",
   "err.mic_failed": "Le micro n'a pas fonctionné. Essayez-en un autre dans Réglages > Voix.",
   "err.voice_provider": "La voix a besoin de Gemini. Choisissez Gemini dans Réglages > IA.",
   "err.too_short": "C'était trop court. Maintenez le raccourci pendant que vous parlez.",

@@ -189,6 +189,7 @@
   "status.transcribing": "Escuchando lo que dijiste…",
   "err.no_mic": "No se encontró ningún micrófono. Conecta uno e inténtalo de nuevo.",
   "err.mic_blocked": "Windows bloquea el micrófono. Actívalo en Configuración > Privacidad > Micrófono.",
+  "err.mic_muted": "Tu micrófono está silenciado en Windows. Actívalo en Configuración > Sistema > Sonido > Entrada.",
   "err.mic_failed": "El micrófono no funcionó. Prueba otro en Ajustes > Voz.",
   "err.voice_provider": "La voz necesita Gemini. Elige Gemini en Ajustes > IA.",
   "err.too_short": "Fue demasiado corto. Mantén el atajo mientras hablas.",

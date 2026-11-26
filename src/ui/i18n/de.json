@@ -189,6 +189,7 @@
   "status.transcribing": "Höre, was du gesagt hast…",
   "err.no_mic": "Kein Mikrofon gefunden. Schließe eines an und versuch es noch einmal.",
   "err.mic_blocked": "Windows blockiert das Mikrofon. Schalte es unter Einstellungen > Datenschutz > Mikrofon ein.",
+  "err.mic_muted": "Dein Mikrofon ist in Windows stummgeschaltet. Schalte es unter Einstellungen > System > Ton > Eingabe wieder ein.",
   "err.mic_failed": "Das Mikrofon hat nicht funktioniert. Probiere unter Einstellungen > Stimme ein anderes.",
   "err.voice_provider": "Sprache braucht Gemini. Wähle Gemini unter Einstellungen > KI.",
   "err.too_short": "Das war zu kurz. Halte das Tastenkürzel, während du sprichst.",

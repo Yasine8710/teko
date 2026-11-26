@@ -16,6 +16,13 @@ pub fn is_app_url(url: &Url) -> bool {
     }
 }
 
+/// Runs `f` on a thread of its own. A sync command runs on the main thread inside a WebView2
+/// callback, and building a window there hangs the app (nothing pumps the new webview's
+/// messages), so every command that may open a window hands the work to this.
+pub fn off_callback(f: impl FnOnce() + Send + 'static) {
+    std::thread::spawn(f);
+}
+
 /// The window may not leave the app's pages, and `window.open` is refused.
 pub fn locked<'a, R: Runtime, M: Manager<R>>(
     builder: WebviewWindowBuilder<'a, R, M>,

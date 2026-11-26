@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod about;
 mod agent;
 mod brook;
 mod bubble;
@@ -97,6 +98,9 @@ fn main() {
             second_launch(app);
         }))
         .invoke_handler(tauri::generate_handler![
+            about::about_version,
+            about::replay_tutorial,
+            about::open_chat_thread,
             commands::actions_info,
             commands::set_key,
             commands::has_key,
@@ -223,9 +227,10 @@ fn main() {
             let dock = Submenu::with_items(app, "Pebble position", true, &corner_refs)?;
             let talk = MenuItem::with_id(app, "chat", "Open chat", true, None::<&str>)?;
             let prefs = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
+            let tour = MenuItem::with_id(app, "tutorial", "Replay tutorial", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit Teko", true, None::<&str>)?;
             let sep = PredefinedMenuItem::separator(app)?;
-            let menu = Menu::with_items(app, &[&talk, &show, &dock, &prefs, &sep, &quit])?;
+            let menu = Menu::with_items(app, &[&talk, &show, &dock, &prefs, &tour, &sep, &quit])?;
 
             app.manage(chat::ChatState::default());
             app.manage(TrayItems {
@@ -257,6 +262,10 @@ fn main() {
                     }
                     if id == "settings" {
                         settings_win::open(app);
+                        return;
+                    }
+                    if id == "tutorial" {
+                        onboarding::open(app);
                         return;
                     }
                     let state = app.state::<State>();

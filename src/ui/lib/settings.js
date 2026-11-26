@@ -83,7 +83,7 @@ async function relabel() {
   await loadVoices();
 }
 
-const TABS = ["general", "ai", "voice", "pebble", "actions", "brook", "memory", "privacy"];
+const TABS = ["general", "ai", "voice", "pebble", "actions", "brook", "memory", "history", "privacy", "about"];
 let tab = "general";
 
 function setHead(name) {
@@ -115,6 +115,8 @@ function showTab(name) {
   pill.style.opacity = "1";
   pill.style.transform = `translateY(${TABS.indexOf(name) * 44}px)`;
   setHead(name);
+  if (name === "history") loadHistory();
+  if (name === "about") loadAbout();
   rise($(name));
   $("pbody").scrollTop = 0;
   say("");
@@ -653,10 +655,68 @@ async function addMemory() {
   await memoryCall("memory_add", { text: v });
 }
 
+/** History tab: the saved chats. Search, open in the chat window, delete one, delete all. */
+function when(ms) {
+  return new Date(ms).toLocaleString(document.documentElement.lang, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+
+function historyRow(label, help, id) {
+  const row = el("div", "row");
+  const text = el("div");
+  text.style.cssText = "flex:1;min-width:0";
+  text.append(el("div", "label", label), el("div", "help", help));
+  const ctl = el("div", "ctl");
+  const open = el("button", "btn history-open", t("history.open"));
+  open.addEventListener("click", () => invoke("open_chat_thread", { id }).catch((e) => say(String(e), "oops")));
+  const del = el("button", "btn history-delete", t("history.delete"));
+  del.addEventListener("click", async () => {
+    try {
+      await invoke("chat_delete", { id });
+    } catch (e) {
+      say(String(e), "oops");
+    }
+    loadHistory();
+  });
+  ctl.append(open, del);
+  row.append(text, ctl);
+  return row;
+}
+
+async function loadHistory() {
+  const q = $("history-q").value.trim();
+  const box = $("history-list");
+  let rows = [];
+  try {
+    if (q) {
+      const seen = new Set();
+      for (const h of (await invoke("chat_search", { query: q })) ?? []) {
+        if (seen.has(h.thread_id)) continue;
+        seen.add(h.thread_id);
+        rows.push(historyRow(h.thread_title, h.snippet.replace(/[\u0002\u0003]/g, ""), h.thread_id));
+      }
+    } else {
+      for (const th of (await invoke("chat_threads")) ?? []) rows.push(historyRow(th.title, when(th.updated), th.id));
+    }
+  } catch (e) {
+    say(String(e), "oops");
+  }
+  box.replaceChildren(...rows);
+  if (!rows.length) {
+    const row = el("div", "row");
+    row.append(el("div", "help", t(q ? "history.no_results" : "history.empty")));
+    box.append(row);
+  }
+}
+
+async function loadAbout() {
+  const v = await invoke("about_version").catch(() => "");
+  $("about-version").textContent = t("about.version.help", { version: v });
+}
+
 /** Two clicks: the first arms the button, the second erases every chat for good. */
 let historyArmed = null;
-async function deleteHistory() {
-  const b = $("history-delete");
+async function deleteHistory(ev) {
+  const b = ev.currentTarget;
   if (!historyArmed) {
     b.textContent = t("set.history.confirm");
     historyArmed = setTimeout(disarmHistory, 4000);
@@ -666,6 +726,7 @@ async function deleteHistory() {
   try {
     await invoke("chat_wipe");
     say(t("msg.history_deleted"), "ok");
+    loadHistory();
   } catch (e) {
     say(String(e), "oops");
   }
@@ -675,6 +736,7 @@ function disarmHistory() {
   clearTimeout(historyArmed);
   historyArmed = null;
   $("history-delete").textContent = t("set.history.delete");
+  $("history-wipe").textContent = t("set.history.delete");
 }
 
 /** Runs the self-tests one at a time (clipboard and foreground calls must not overlap). */
@@ -893,6 +955,9 @@ async function main() {
   $("key").addEventListener("keydown", (e) => e.key === "Enter" && saveKey());
   $("key-delete").addEventListener("click", deleteKey);
   $("history-delete").addEventListener("click", deleteHistory);
+  $("history-wipe").addEventListener("click", deleteHistory);
+  $("history-q").addEventListener("input", loadHistory);
+  $("tutorial").addEventListener("click", () => invoke("replay_tutorial"));
   $("check-run").addEventListener("click", runChecks);
   await keyStatus();
   await loadModels();

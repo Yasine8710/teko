@@ -78,6 +78,7 @@
   .help { color: var(--muted); font-size: 12px; margin-top: 2px; }
   .ctl { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
   select, input[type="password"], input[type="text"] { min-width: 150px; }
+  .licenses { margin: 8px 0 0; padding-inline-start: 18px; font-size: 12.5px; color: var(--muted); display: grid; gap: 2px; }
   .tag { font-size: 11px; font-weight: 700; color: var(--accent); }
   #actions textarea { width: 320px; max-width: 100%; resize: vertical; }
   select { padding-inline-end: 8px; }
@@ -114,7 +115,9 @@
   <button role="tab" data-tab="actions"><svg viewBox="0 0 24 24"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></svg><span data-i18n="tab.actions"></span></button>
   <button role="tab" data-tab="brook"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 19h14"/></svg><span data-i18n="tab.brook"></span></button>
   <button role="tab" data-tab="memory"><svg viewBox="0 0 24 24"><path d="M9 4a3 3 0 00-3 3 3 3 0 00-2 5 3 3 0 002 5 3 3 0 006 1V4a3 3 0 00-3 0zM15 4a3 3 0 013 3 3 3 0 012 5 3 3 0 01-2 5 3 3 0 01-6 1"/></svg><span data-i18n="tab.memory"></span></button>
+  <button role="tab" data-tab="history"><svg viewBox="0 0 24 24"><path d="M12 7v5l3 2M4 12a8 8 0 108-8M4 4v4h4"/></svg><span data-i18n="tab.history"></span></button>
   <button role="tab" data-tab="privacy"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 12l2 2 4-4"/></svg><span data-i18n="tab.privacy"></span></button>
+  <button role="tab" data-tab="about"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg><span data-i18n="tab.about"></span></button>
 </nav>
 </aside>
 <main>
@@ -425,6 +428,48 @@
     </div>
     </div></div>
     <p class="help" style="padding: 0 6px" data-i18n="set.memory_note"></p>
+  </section>
+
+  <section id="history" role="tabpanel" hidden>
+    <div class="grp"><h2 data-i18n="set.history_grp"></h2><div class="gcard">
+    <div class="row">
+      <div><label class="label" for="history-q" data-i18n="history.search"></label><div class="help" data-i18n="set.history.help"></div></div>
+      <div class="ctl"><input type="text" id="history-q" autocomplete="off" data-i18n-placeholder="history.search"></div>
+    </div>
+    </div></div>
+    <div class="grp"><div class="gcard" id="history-list"></div></div>
+    <div class="grp"><div class="gcard">
+    <div class="row">
+      <div><div class="label" data-i18n="set.history"></div><div class="help" data-i18n="set.history.help"></div></div>
+      <div class="ctl"><button class="btn" id="history-wipe" data-i18n="set.history.delete"></button></div>
+    </div>
+    </div></div>
+  </section>
+
+  <section id="about" role="tabpanel" hidden>
+    <div class="grp"><h2 data-i18n="set.about_grp"></h2><div class="gcard">
+    <div class="row">
+      <div><div class="label" data-i18n="about.version"></div><div class="help" id="about-version"></div></div>
+    </div>
+    <div class="row">
+      <div><div class="label" data-i18n="about.updates"></div><div class="help" data-i18n="about.updates.help"></div></div>
+    </div>
+    <div class="row">
+      <div><div class="label" data-i18n="about.tutorial"></div><div class="help" data-i18n="about.tutorial.help"></div></div>
+      <div class="ctl"><button class="btn" id="tutorial" data-i18n="about.tutorial.button"></button></div>
+    </div>
+    <div class="row">
+      <div><div class="label" data-i18n="about.licenses"></div><div class="help" data-i18n="about.licenses.help"></div>
+        <ul class="licenses">
+          <li>Tauri 2 (MIT or Apache-2.0)</li>
+          <li>Microsoft WebView2 runtime (Microsoft license)</li>
+          <li>Figtree font (SIL Open Font License 1.1)</li>
+          <li>SQLite through rusqlite (MIT, public domain)</li>
+          <li>Tokio, serde, reqwest and other Rust crates (MIT or Apache-2.0)</li>
+        </ul>
+      </div>
+    </div>
+    </div></div>
   </section>
 
   <section id="privacy" role="tabpanel" hidden>

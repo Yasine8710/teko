@@ -105,14 +105,14 @@ def no_raw_keys(s):
     assert not raw, f"untranslated keys: {raw}"
 
 
-def test_eight_tabs_and_general(browser, base):
+def test_ten_tabs_and_general(browser, base):
     s = Settings(browser, base)
-    assert s.page.locator("[data-tab]").all_inner_texts() == ["General", "AI", "Voice", "Pebble", "Actions", "Brook", "Memory", "Privacy"]
+    assert s.page.locator("[data-tab]").all_inner_texts() == ["General", "AI", "Voice", "Pebble", "Actions", "Brook", "Memory", "History", "Privacy", "About"]
     assert s.text("#shortcut") == "Ctrl+Alt+Space"
     assert s.page.input_value("#lang") == "en"
     no_raw_keys(s)
     s.shot("20-settings-general.png")
-    for name in ["ai", "voice", "pebble", "actions", "brook", "memory", "privacy"]:
+    for name in ["ai", "voice", "pebble", "actions", "brook", "memory", "history", "privacy", "about"]:
         s.tab(name)
         assert s.visible(f"#{name}") and not s.visible("#general")
         no_raw_keys(s)
@@ -120,7 +120,7 @@ def test_eight_tabs_and_general(browser, base):
 
 def test_every_option_has_help_text(browser, base):
     s = Settings(browser, base)
-    for name in ["general", "ai", "pebble", "actions", "memory", "privacy"]:
+    for name in ["general", "ai", "pebble", "actions", "memory", "history", "privacy", "about"]:
         s.tab(name)
         for row in s.page.locator(f"#{name} .row").all():
             assert row.locator(".help").inner_text().strip(), f"no help in {name}"
@@ -762,6 +762,52 @@ def test_actions_custom_limit_and_refusal(browser, base):
     assert s.page.is_disabled("#action-new"), "four is the limit"
     s.page.locator("#actions-custom .action-delete").nth(1).click()
     assert [x["id"] for x in last_actions(s)["custom"]] == ["custom1", "custom2", "custom3"], "ids are renumbered"
+
+
+THREADS = [
+    {"id": 7, "title": "Invoice wording", "created": 1700000000000, "updated": 1700000500000, "model": ""},
+    {"id": 5, "title": "Russian verbs", "created": 1699000000000, "updated": 1699000500000, "model": ""},
+]
+
+
+def test_history_tab_lists_searches_opens_deletes_and_wipes(browser, base):
+    hits = [{"thread_id": 5, "message_id": 1, "thread_title": "Russian verbs", "snippet": "the \u0002verb\u0003 forms", "created": 1}] * 2
+    s = Settings(browser, base, chat_threads=THREADS, chat_search=hits)
+    s.tab("history")
+    rows = s.page.locator("#history-list .row")
+    assert rows.count() == 2 and "Invoice wording" in rows.nth(0).inner_text()
+    s.page.locator("#history-list .history-open").nth(1).click()
+    assert s.calls("open_chat_thread")[-1] == {"id": 5}
+    s.page.fill("#history-q", "verb")
+    s.page.wait_for_timeout(200)
+    assert s.page.locator("#history-list .row").count() == 1, "one row per chat, not per message"
+    assert "the verb forms" in s.text("#history-list")
+    s.page.fill("#history-q", "")
+    s.page.wait_for_timeout(200)
+    s.page.locator("#history-list .history-delete").nth(0).click()
+    assert s.calls("chat_delete")[-1] == {"id": 7}
+    s.page.click("#history-wipe")
+    assert s.calls("chat_wipe") == [], "the first click only arms"
+    s.page.click("#history-wipe")
+    assert len(s.calls("chat_wipe")) == 1
+    s.shot("31-settings-history.png")
+
+
+def test_history_tab_is_empty_without_chats(browser, base):
+    s = Settings(browser, base)
+    s.tab("history")
+    assert "No chats yet" in s.text("#history-list")
+
+
+def test_about_tab_shows_version_and_replays_the_tutorial(browser, base):
+    s = Settings(browser, base, about_version="0.11.0")
+    s.tab("about")
+    assert "0.11.0" in s.text("#about-version")
+    assert "does not update itself" in s.text("#about")
+    assert "SIL Open Font License" in s.text("#about")
+    s.page.click("#tutorial")
+    assert len(s.calls("replay_tutorial")) == 1
+    s.shot("32-settings-about.png")
 
 
 def main():

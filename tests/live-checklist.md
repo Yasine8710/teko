@@ -217,3 +217,7 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Edit Rewrite (new name and prompt): the chip shows the new name and the answer follows the new prompt. "Reset to default" restores both.
 - [ ] Add a custom action "Reply" with prompt "Write a polite reply in {language}.": it appears in the bubble (key 1) and runs. Delete it: the others renumber.
 - [ ] Give one action another provider or model: it uses that one, the others keep the AI tab's choice.
+
+## History and About tabs (#36)
+- [ ] Settings > History: your chats are listed newest first. Search finds a word inside a chat. Open shows it in the chat window. Delete removes one. "Delete history" (two clicks) empties the list.
+- [ ] Settings > About: the version matches the installer. "Start practice" opens the welcome window; it works only on its sample text. Tray > Replay tutorial does the same.

@@ -242,3 +242,12 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Password fields are never pointed at and never sent. The log (%APPDATA%\Teko\teko.log) has no goal text or control names.
 - [ ] Reduced motion (Windows: animation effects off): the line appears at once, the ring does not pulse.
 - [ ] Known live check done in dev (2026-11-26, no voice): from Settings, goal "switch Teko to the dark theme" ringed the Dark button.
+
+## Highlight and ask (0.13.0, issue #54)
+- [ ] Press Ctrl+Alt+P: the screen dims a little, the cursor disappears and Pebble follows your mouse. Hold the left button and move: a glowing trail follows Pebble. Let go: the marked area opens in the bubble with its text and picture.
+- [ ] Say what you want right after letting go (Gemini + mic on): "Listening..." shows, then the answer is about the marked area. Say nothing for 6 s: the bubble just stays with its normal actions (Explain, Translate, ...), pick one.
+- [ ] Esc or right click cancels. A short click without moving takes nothing.
+- [ ] Settings > General > Highlight with a mouse button: choose Side button: Back (or Forward). Press that button anywhere: the same highlight mode starts. Other mouse buttons and normal clicking are untouched. Choose Off: the side button works as usual again (Back in a browser).
+- [ ] The chosen side button does nothing else while it is on, also after closing Settings and after waking the PC from sleep. Quit Teko: the button works again at once.
+- [ ] Two monitors and 125%/150% scale: the trail lines up with the pointer and the picture is the marked area, not another one.
+- [ ] Without a Gemini key the bubble opens with the actions only (no listening, no error).

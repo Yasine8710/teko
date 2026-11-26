@@ -112,6 +112,7 @@ fn main() {
             screen_tools::screen_pick,
             screen_tools::screen_shot,
             screen_tools::region_done,
+            screen_tools::region_mode,
             screen_tools::region_cancel,
             commands::get_autostart,
             commands::set_autostart,
@@ -298,6 +299,17 @@ fn main() {
                     .unwrap_or_else(|e| e.into_inner())
                     .clone(),
             ); // after the tray: a conflict sets its tooltip
+            let handle = app.handle().clone();
+            match teko_win::mouse::start(move || screen_tools::highlight(&handle)) {
+                Ok(()) => teko_win::mouse::set_button(teko_win::mouse::Button::parse(
+                    &app.state::<State>()
+                        .0
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .highlight_mouse,
+                )),
+                Err(e) => log(&format!("mouse hook failed: {e}")),
+            }
             if first_run {
                 onboarding::open(app.handle());
             }

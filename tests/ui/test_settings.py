@@ -15,7 +15,7 @@ from test_bubble import LANG_FAKE, OPEN, OUT, STUB, serve, take_violations, wait
 DEFAULTS = {
     "dock": "bottom_right", "show_pebble": True, "shortcut": "Ctrl+Alt+Space",
     "tts_voice": "", "tts_speed": 1.0, "read_answers": False, "guide_enabled": True, "guide_voice": False,
-    "chat_shortcut": "Alt+Q", "speak_shortcut": "Ctrl+Alt+R", "translate_shortcut": "Ctrl+Alt+T", "command_shortcut": "Ctrl+Alt+G", "command_enabled": True, "find_shortcut": "Ctrl+Alt+F", "find_enabled": True, "dictate_shortcut": "Ctrl+Alt+M", "dictate_enabled": True, "memory_enabled": True, "theme": "system", "actions": {"overrides": {}, "custom": []}, "brook_shortcut": "Ctrl+Alt+J", "brook_folder": "", "brook_connections": 8, "brook_limit_kbps": 0, "brook_watch_clipboard": False,
+    "chat_shortcut": "Alt+Q", "speak_shortcut": "Ctrl+Alt+R", "translate_shortcut": "Ctrl+Alt+T", "command_shortcut": "Ctrl+Alt+G", "command_enabled": True, "find_shortcut": "Ctrl+Alt+F", "find_enabled": True, "dictate_shortcut": "Ctrl+Alt+M", "dictate_enabled": True, "highlight_shortcut": "Ctrl+Alt+P", "highlight_mouse": "off", "memory_enabled": True, "theme": "system", "actions": {"overrides": {}, "custom": []}, "brook_shortcut": "Ctrl+Alt+J", "brook_folder": "", "brook_connections": 8, "brook_limit_kbps": 0, "brook_watch_clipboard": False,
     "voice_engine": "provider", "provider_voice": "", "sfx_enabled": True, "sfx_volume": 60,
     "pebble_mascot": "pebble", "pebble_life": {"personality": "playful", "custom": [], "energy": 6},
     "provider": "gemini", "model": "", "ui_lang": "en", "mic": "", "crash_reports": False, "rewrite_tone": "default", "translate_target": "", "auto_close_secs": 0,
@@ -873,6 +873,16 @@ def test_dictation_shortcut_and_switch_are_in_general(browser, base):
     assert s.page.is_checked("#dictate_enabled")
     s.page.uncheck("#dictate_enabled")
     assert s.calls("save_settings")[-1]["new"]["dictate_enabled"] is False
+
+
+def test_highlight_shortcut_and_mouse_button_are_in_general(browser, base):
+    s = Settings(browser, base)
+    s.tab("general")
+    assert s.text("#highlight_shortcut") == "Ctrl+Alt+P"
+    assert s.page.input_value("#highlight_mouse") == "off"
+    s.page.select_option("#highlight_mouse", "back")
+    assert s.calls("save_settings")[-1]["new"]["highlight_mouse"] == "back"
+    assert "side button" in s.page.inner_text("body").lower()
 
 
 if __name__ == "__main__":

@@ -69,6 +69,10 @@ pub struct Settings {
     /// Dictation: hold it, speak, and the words are typed into the app that has the cursor.
     pub dictate_shortcut: String,
     pub dictate_enabled: bool,
+    /// Highlight and ask: paint over anything on screen with Pebble, then say or pick what to do.
+    pub highlight_shortcut: String,
+    /// A mouse side button that starts it too: "off", "back" or "forward".
+    pub highlight_mouse: String,
     /// AI provider: gemini, anthropic, openai or ollama. Its key lives in Credential Manager.
     pub provider: String,
     /// Empty: the provider's default model.
@@ -144,6 +148,8 @@ impl Default for Settings {
             brook_watch_clipboard: false,
             brook_shortcut: "Ctrl+Alt+J".into(),
             dictate_shortcut: "Ctrl+Alt+M".into(),
+            highlight_shortcut: "Ctrl+Alt+P".into(),
+            highlight_mouse: "off".into(),
             dictate_enabled: true,
             provider: "gemini".into(),
             model: String::new(),
@@ -173,7 +179,7 @@ impl Default for Settings {
 }
 
 impl Settings {
-    pub fn shortcuts(&self) -> [&str; 8] {
+    pub fn shortcuts(&self) -> [&str; 9] {
         [
             &self.shortcut,
             &self.chat_shortcut,
@@ -183,6 +189,7 @@ impl Settings {
             &self.find_shortcut,
             &self.brook_shortcut,
             &self.dictate_shortcut,
+            &self.highlight_shortcut,
         ]
     }
 }
@@ -337,7 +344,8 @@ mod tests {
                 "Ctrl+Alt+G",
                 "Ctrl+Alt+F",
                 "Ctrl+Alt+J",
-                "Ctrl+Alt+M"
+                "Ctrl+Alt+M",
+                "Ctrl+Alt+P"
             ]
         );
         assert_eq!(s.menu_style, MenuStyle::Ring);

@@ -535,6 +535,19 @@ listen("voice://error", ({ payload }) => {
   if (["too_short", "no_speech"].includes(code)) notice(`err.${code}`);
   else noticeText(code);
 });
+// Highlight and ask: the bubble holds the marked area and the microphone is open for the
+// instruction; the words become a question about the picture, silence leaves the menu.
+listen("highlight://listening", () => {
+  if (current || session?.source !== "screen") return;
+  $("status").textContent = t("status.highlight_listening");
+});
+listen("highlight://spoken", ({ payload }) => {
+  if (current || session?.source !== "screen") return;
+  $("status").textContent = "";
+  if (!payload) return;
+  ask.value = payload;
+  run("ask_picture", payload);
+});
 listen("bubble://notice", ({ payload }) => showNotice(payload));
 
 const first = await invoke("bubble_state");

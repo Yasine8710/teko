@@ -6,7 +6,7 @@ const { invoke } = window.__TAURI__.core;
 const $ = (id) => document.getElementById(id);
 
 const CHECKS = ["capture", "ocr", "mic", "speaker", "search", "provider", "internet"];
-const SHORTCUTS = ["shortcut", "chat_shortcut", "speak_shortcut", "translate_shortcut", "command_shortcut", "find_shortcut", "brook_shortcut", "dictate_shortcut"];
+const SHORTCUTS = ["shortcut", "chat_shortcut", "speak_shortcut", "translate_shortcut", "command_shortcut", "find_shortcut", "brook_shortcut", "dictate_shortcut", "highlight_shortcut"];
 const MODIFIER_CODES = /^(Control|Shift|Alt|Meta)(Left|Right)$/;
 
 let cur = null; // the settings in force
@@ -41,6 +41,7 @@ function fill() {
   $("crash").checked = cur.crash_reports;
   $("dock").value = cur.dock;
   $("menu_style").value = cur.menu_style ?? "ring";
+  $("highlight_mouse").value = cur.highlight_mouse ?? "off";
   fillLife();
   fillMascots();
   $("voice_engine").value = cur.voice_engine ?? "provider";
@@ -942,6 +943,7 @@ async function main() {
   $("crash").addEventListener("change", (e) => save({ crash_reports: e.target.checked }));
   $("dock").addEventListener("change", (e) => save({ dock: e.target.value }));
   $("menu_style").addEventListener("change", (e) => save({ menu_style: e.target.value }));
+  $("highlight_mouse").addEventListener("change", (e) => save({ highlight_mouse: e.target.value }));
   $("life_personality").addEventListener("change", (e) => {
     if (e.target.value === "custom") return saveLifeCustom(lifeEffective().on, lifeEffective().energy);
     save({ pebble_life: { ...(cur.pebble_life ?? {}), personality: e.target.value } });

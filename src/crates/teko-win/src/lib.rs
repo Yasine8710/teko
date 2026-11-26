@@ -11,6 +11,7 @@ pub mod hang;
 pub mod index;
 pub mod input;
 pub mod keys;
+pub mod mouse;
 pub mod ocr;
 pub mod paste;
 pub mod pcm;

@@ -645,6 +645,31 @@ def test_spoken_question_waits_for_the_transcript_then_asks(browser, base):
     b.shot("10-voice-asking.png")
 
 
+def test_highlight_listens_then_asks_about_the_picture(browser, base):
+    b = Bubble(browser, base, text_state(selection="Error 404", source="screen", shot=PIXEL))
+    b.emit("highlight://listening", None)
+    assert "Listening" in b.text("#status")
+    b.emit("highlight://spoken", "what does this mean")
+    run = b.calls("run_action")[-1]
+    assert run["action"] == {"kind": "ask_picture", "question": "what does this mean"}
+    assert b.page.input_value("#ask") == "what does this mean"
+
+
+def test_highlight_silence_leaves_the_menu(browser, base):
+    b = Bubble(browser, base, text_state(selection="Error 404", source="screen", shot=PIXEL))
+    b.emit("highlight://listening", None)
+    b.emit("highlight://spoken", None)
+    assert b.calls("run_action") == []
+    assert b.text("#status") == ""
+
+
+def test_highlight_events_do_nothing_in_a_plain_bubble(browser, base):
+    b = Bubble(browser, base, text_state())
+    b.emit("highlight://listening", None)
+    b.emit("highlight://spoken", "hello")
+    assert b.calls("run_action") == [] and b.text("#status") == ""
+
+
 def test_voice_errors_show_plain_words(browser, base):
     b = Bubble(browser, base, ask_state(voice=3))
     b.emit("voice://error", {"id": 3, "message": "too_short"})

@@ -48,6 +48,7 @@ fn register(app: &AppHandle, slot: Slot, key: Shortcut) -> Result<(), String> {
                     Slot::Command => crate::agent::toggle(&a),
                     Slot::Find => crate::finder::toggle(&a),
                     Slot::Download => crate::brook::toggle_entry(&a),
+                    Slot::Highlight => crate::screen_tools::highlight(&a),
                     Slot::Main | Slot::Dictate => {}
                 });
             }

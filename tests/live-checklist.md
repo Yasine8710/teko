@@ -227,3 +227,7 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Follow Windows: switch Windows between light and dark mode (Settings > Personalization > Colors): open Teko windows change by themselves.
 - [ ] Read every window in Dark: nothing white-on-white or black-on-black, text is easy to read, the pearl Pebble looks fine on the dark card.
 - [ ] Native frame: the title bar of Settings and chat follows the theme (known limit: a window opened after you change the theme may keep the Windows title bar colour).
+
+## Screen tools fix and chat toggle (2026-11-26)
+- [ ] Tap the shortcut with nothing selected, click Screen (or Alt+S): the screen dims at once and you can drag. (It used to hang: the picker windows were built on the main thread.) Do the same from the ring: Screenshot and Screen text.
+- [ ] Alt+Q opens the chat; Alt+Q again (chat in front) hides it. If the chat is open behind another window, Alt+Q raises it.

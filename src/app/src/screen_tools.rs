@@ -36,6 +36,7 @@ fn picking() -> std::sync::MutexGuard<'static, Option<HashMap<String, (Monitor, 
 }
 
 fn close_pickers(app: &AppHandle) {
+    log("area picker closing");
     *picking() = None;
     for (label, w) in app.webview_windows() {
         if label.starts_with(PREFIX) {
@@ -88,14 +89,28 @@ fn pick(app: AppHandle, shot: bool) -> Result<(), String> {
         return Ok(());
     }
     SHOT.store(shot, std::sync::atomic::Ordering::Relaxed);
-    let monitors = app.available_monitors().map_err(|e| {
-        log(&format!("monitors failed: {e}"));
-        "Teko could not see your screens.".to_string()
-    })?;
+    // Claimed now, filled by the thread: a second press meanwhile does nothing.
+    *picking() = Some(HashMap::new());
+    // A sync command runs on the main thread, and building a WebView2 window there deadlocks
+    // (nothing pumps its messages), so the windows are built on a thread of their own.
+    std::thread::spawn(move || {
+        if let Err(e) = open_pickers(&app) {
+            log(&format!("area picker failed: {e}"));
+            close_pickers(&app);
+            open_notice(&app, "screen_failed");
+        }
+    });
+    Ok(())
+}
+
+fn open_pickers(app: &AppHandle) -> Result<(), String> {
+    let monitors = app
+        .available_monitors()
+        .map_err(|e| format!("monitors failed: {e}"))?;
     if monitors.is_empty() {
-        return Err("Teko could not see your screens.".into());
+        return Err("no monitors".into());
     }
-    bubble::close_with(&app, false);
+    bubble::close_with(app, false);
     let mut by_label = HashMap::new();
     let mut first = None;
     for (i, m) in monitors.iter().enumerate() {
@@ -106,16 +121,14 @@ fn pick(app: AppHandle, shot: bool) -> Result<(), String> {
             h: m.size().height,
         };
         let scale = m.scale_factor();
-        match picker(&app, i, &mon, scale) {
+        match picker(app, i, &mon, scale) {
             Ok(w) => {
                 by_label.insert(format!("{PREFIX}{i}"), (mon, scale));
                 first.get_or_insert(w);
             }
             Err(e) => {
-                log(&format!("picker window failed: {e}"));
                 *picking() = Some(by_label);
-                close_pickers(&app);
-                return Err("Teko could not open the area picker.".into());
+                return Err(format!("picker window failed: {e}"));
             }
         }
     }
@@ -128,6 +141,7 @@ fn pick(app: AppHandle, shot: bool) -> Result<(), String> {
 
 #[tauri::command]
 pub fn region_cancel(app: AppHandle) {
+    log("area picker cancelled by its page");
     close_pickers(&app);
 }
 
@@ -135,6 +149,7 @@ pub fn region_cancel(app: AppHandle) {
 /// ignored so the person can try again; returns whether the area was taken.
 #[tauri::command]
 pub fn region_done(app: AppHandle, window: WebviewWindow, x: f64, y: f64, w: f64, h: f64) -> bool {
+    log(&format!("area picker drag {w}x{h}"));
     let Some((mon, scale)) = picking()
         .as_ref()
         .and_then(|m| m.get(window.label()).copied())

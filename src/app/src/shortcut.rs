@@ -42,7 +42,7 @@ fn register(app: &AppHandle, slot: Slot, key: Shortcut) -> Result<(), String> {
             } else if ev.state == ShortcutState::Pressed {
                 let a = app.clone();
                 let _ = app.run_on_main_thread(move || match slot {
-                    Slot::Chat => crate::chat::open_window(&a),
+                    Slot::Chat => crate::chat::toggle_window(&a),
                     Slot::Speak => crate::read_aloud::selection(&a, false),
                     Slot::Translate => crate::read_aloud::selection(&a, true),
                     Slot::Command => crate::agent::toggle(&a),

@@ -318,6 +318,18 @@ pub fn open_window(app: &AppHandle) {
     }
 }
 
+/// The chat shortcut: hides the chat when it is the window in front, opens or raises it otherwise.
+pub fn toggle_window(app: &AppHandle) {
+    let in_front = app
+        .get_webview_window(LABEL)
+        .is_some_and(|w| w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false));
+    if in_front {
+        chat_close(app.clone());
+    } else {
+        open_window(app);
+    }
+}
+
 /// The page's own close button: the window hides and keeps its chat for the next open.
 #[tauri::command]
 pub fn chat_close(app: AppHandle) {

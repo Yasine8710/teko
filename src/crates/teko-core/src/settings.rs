@@ -52,6 +52,8 @@ pub struct Settings {
     pub find_enabled: bool,
     /// Relevant remembered lines go inside prompts (Settings > Memory).
     pub memory_enabled: bool,
+    /// "light", "dark", or "system" (follows Windows, live).
+    pub theme: String,
     /// The Screenshot action also saves a file in Pictures\Teko (it always copies to the clipboard).
     pub screenshot_save: bool,
     /// Brook: where downloads go; empty is the Downloads folder.
@@ -130,6 +132,7 @@ impl Default for Settings {
             find_shortcut: "Ctrl+Alt+F".into(),
             find_enabled: true,
             memory_enabled: true,
+            theme: "system".into(),
             screenshot_save: false,
             brook_folder: String::new(),
             brook_connections: 8,

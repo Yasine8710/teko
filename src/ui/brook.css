@@ -47,13 +47,13 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 .badge { position: relative; flex: none; width: 84px; height: 84px; margin-bottom: 14px; padding: 0; border: 0; background: transparent; cursor: pointer; transition: transform 0.25s var(--spring); }
 .badge:hover { transform: scale(1.06); }
 .ring { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
-.track { stroke: rgba(255, 255, 255, 0.55); stroke-width: 5; }
+.track { stroke: var(--line-strong); stroke-width: 5; }
 .arc { stroke: var(--accent); stroke-width: 5; stroke-dasharray: 0 239; transition: stroke-dasharray 0.4s linear, stroke 0.3s; }
 .badge.done .arc { stroke: var(--happy); }
 .badge.failed .arc { stroke: var(--oops); }
 .badge.offer .peb { animation: nudge 1.6s ease-in-out infinite; }
 @keyframes nudge { 50% { transform: translateY(-4px); } }
-.badge::before { content: ""; position: absolute; inset: 5px; border-radius: 50%; background: rgba(255, 255, 255, 0.92); box-shadow: 0 6px 18px rgba(70, 84, 140, 0.28); }
+.badge::before { content: ""; position: absolute; inset: 5px; border-radius: 50%; background: var(--card); box-shadow: 0 6px 18px rgba(70, 84, 140, 0.28); }
 .peb { position: absolute; inset: 15px; width: 54px; height: 54px; }
 .badge[data-mood="thinking"] .peb { animation: think 1s ease-in-out infinite; }
 .badge[data-mood="happy"] .peb { animation: joy 0.6s var(--spring); }

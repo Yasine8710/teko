@@ -116,7 +116,7 @@
     font-size: 13px; color: var(--text);
   }
   .notice.on { display: flex; }
-  .notice.oops { background: rgba(212, 71, 107, 0.08); }
+  .notice.oops { background: var(--oops-soft); }
   .notice.oops::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--oops); flex: none; }
   .notice.ok::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--happy); flex: none; }
 
@@ -131,6 +131,7 @@
   .bubble[data-state="done"] .foot .follow, .bubble[data-state="done"] .foot .cp { display: inline-flex; }
   .bubble[data-state="done"] .foot .first { display: none; }
 </style>
+<script type="module" src="lib/theme.js"></script>
 </head>
 <body>
 <div class="menu-root" id="menu" tabindex="-1" role="menu"></div>

@@ -15,7 +15,7 @@ from test_bubble import LANG_FAKE, OPEN, OUT, STUB, serve, take_violations, wait
 DEFAULTS = {
     "dock": "bottom_right", "show_pebble": True, "shortcut": "Ctrl+Alt+Space",
     "tts_voice": "", "tts_speed": 1.0, "read_answers": False,
-    "chat_shortcut": "Alt+Q", "speak_shortcut": "Ctrl+Alt+R", "translate_shortcut": "Ctrl+Alt+T", "command_shortcut": "Ctrl+Alt+G", "command_enabled": True, "find_shortcut": "Ctrl+Alt+F", "find_enabled": True, "dictate_shortcut": "Ctrl+Alt+M", "dictate_enabled": True, "memory_enabled": True, "actions": {"overrides": {}, "custom": []}, "brook_shortcut": "Ctrl+Alt+J", "brook_folder": "", "brook_connections": 8, "brook_limit_kbps": 0, "brook_watch_clipboard": False,
+    "chat_shortcut": "Alt+Q", "speak_shortcut": "Ctrl+Alt+R", "translate_shortcut": "Ctrl+Alt+T", "command_shortcut": "Ctrl+Alt+G", "command_enabled": True, "find_shortcut": "Ctrl+Alt+F", "find_enabled": True, "dictate_shortcut": "Ctrl+Alt+M", "dictate_enabled": True, "memory_enabled": True, "theme": "system", "actions": {"overrides": {}, "custom": []}, "brook_shortcut": "Ctrl+Alt+J", "brook_folder": "", "brook_connections": 8, "brook_limit_kbps": 0, "brook_watch_clipboard": False,
     "voice_engine": "provider", "provider_voice": "", "sfx_enabled": True, "sfx_volume": 60,
     "pebble_mascot": "pebble", "pebble_life": {"personality": "playful", "custom": [], "energy": 6},
     "provider": "gemini", "model": "", "ui_lang": "en", "mic": "", "crash_reports": False, "rewrite_tone": "default", "translate_target": "", "auto_close_secs": 0,
@@ -808,6 +808,21 @@ def test_about_tab_shows_version_and_replays_the_tutorial(browser, base):
     s.page.click("#tutorial")
     assert len(s.calls("replay_tutorial")) == 1
     s.shot("32-settings-about.png")
+
+
+def test_theme_choice_saves_and_applies_to_the_page(browser, base):
+    s = Settings(browser, base, settings={"theme": "dark"})
+    assert s.page.input_value("#theme") == "dark"
+    for _ in range(20):
+        if s.page.evaluate("document.documentElement.dataset.theme") == "dark":
+            break
+        s.page.wait_for_timeout(100)
+    assert s.page.evaluate("document.documentElement.dataset.theme") == "dark"
+    s.page.select_option("#theme", "light")
+    assert s.calls("save_settings")[-1]["new"]["theme"] == "light"
+    s.page.evaluate("window.__emit('theme://changed', 'light')")
+    s.page.wait_for_timeout(100)
+    assert s.page.evaluate("document.documentElement.dataset.theme") == "light", "a change from the tray or another window arrives live"
 
 
 def main():

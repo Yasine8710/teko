@@ -221,3 +221,9 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 ## History and About tabs (#36)
 - [ ] Settings > History: your chats are listed newest first. Search finds a word inside a chat. Open shows it in the chat window. Delete removes one. "Delete history" (two clicks) empties the list.
 - [ ] Settings > About: the version matches the installer. "Start practice" opens the welcome window; it works only on its sample text. Tray > Replay tutorial does the same.
+
+## Themes (#37)
+- [ ] Settings > General > Theme: Dark makes Settings, the bubble, chat, Brook badge, Finder, Onboarding and the area picker dark at once, without restarting. Light makes them light again.
+- [ ] Follow Windows: switch Windows between light and dark mode (Settings > Personalization > Colors): open Teko windows change by themselves.
+- [ ] Read every window in Dark: nothing white-on-white or black-on-black, text is easy to read, the pearl Pebble looks fine on the dark card.
+- [ ] Native frame: the title bar of Settings and chat follows the theme (known limit: a window opened after you change the theme may keep the Windows title bar colour).

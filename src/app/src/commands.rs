@@ -3,7 +3,7 @@
 use crate::{log, pebble, shortcut, State};
 use serde::Serialize;
 use std::time::Duration;
-use tauri::AppHandle;
+use tauri::{AppHandle, Emitter, Manager};
 use teko_core::settings::{self, Settings};
 use teko_win::keys;
 
@@ -75,6 +75,9 @@ fn validate(s: &Settings) -> Result<(), String> {
         return Err("Auto-close can be at most 120 seconds.".into());
     }
     s.actions.validate()?;
+    if !["light", "dark", "system"].contains(&s.theme.as_str()) {
+        return Err(format!("unknown theme {}", s.theme));
+    }
     if !["default", "formal", "casual", "short"].contains(&s.rewrite_tone.as_str()) {
         return Err(format!("unknown tone {}", s.rewrite_tone));
     }
@@ -168,7 +171,23 @@ pub fn save_settings(
     crate::sync_tray(&app, &new);
     crate::crash::set_enabled(new.crash_reports);
     pebble::apply(&new); // never under the lock: apply() may re-enter via the display hook
+    if old.theme != new.theme {
+        apply_theme(&app, &new.theme);
+    }
     Ok(new)
+}
+
+/// Tells every window the new theme, and sets the native frame to match (None = follow Windows).
+fn apply_theme(app: &AppHandle, theme: &str) {
+    let _ = app.emit("theme://changed", theme);
+    let native = match theme {
+        "light" => Some(tauri::Theme::Light),
+        "dark" => Some(tauri::Theme::Dark),
+        _ => None,
+    };
+    for w in app.webview_windows().values() {
+        let _ = w.set_theme(native);
+    }
 }
 
 #[derive(Serialize)]

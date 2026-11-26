@@ -9,7 +9,7 @@
   body { display: grid; grid-template-columns: 240px minmax(0, 1fr); user-select: none; overflow: hidden; }
 
   /* Sidebar: who you are talking to, a search across everything, then the sections. */
-  .side { display: flex; flex-direction: column; gap: 14px; padding: 18px 14px 14px; background: rgba(255, 255, 255, 0.55); border-inline-end: 1px solid var(--line); min-height: 0; }
+  .side { display: flex; flex-direction: column; gap: 14px; padding: 18px 14px 14px; background: var(--side); border-inline-end: 1px solid var(--line); min-height: 0; }
   .brand { display: flex; align-items: center; gap: 10px; padding: 0 6px; font-size: 17px; font-weight: 700; letter-spacing: -0.02em; }
   .brand img { width: 38px; height: 38px; filter: drop-shadow(0 4px 8px rgba(70, 84, 140, 0.25)); }
   .sbox { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 12px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); color: var(--muted); transition: box-shadow 0.2s, border-color 0.2s; }
@@ -29,10 +29,10 @@
   .phead { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 24px 32px 8px; }
   .phead h1 { font-size: 24px; letter-spacing: -0.02em; }
   .phead p { color: var(--muted); }
-  .phead .msg { margin: 4px 0 0; min-height: 0; padding: 5px 12px; border-radius: 999px; background: rgba(27, 35, 54, 0.06); transition: opacity 0.3s, transform 0.3s var(--spring); }
+  .phead .msg { margin: 4px 0 0; min-height: 0; padding: 5px 12px; border-radius: 999px; background: var(--fill); transition: opacity 0.3s, transform 0.3s var(--spring); }
   .phead .msg:empty { opacity: 0; transform: translateY(6px); }
-  .phead .msg.ok { background: rgba(46, 156, 130, 0.14); }
-  .phead .msg.oops { background: rgba(212, 71, 107, 0.12); }
+  .phead .msg.ok { background: var(--ok-soft); }
+  .phead .msg.oops { background: var(--oops-soft); }
   .pbody { flex: 1; overflow-y: auto; padding: 8px 32px 32px; }
   section { max-width: 740px; display: flex; flex-direction: column; gap: 20px; }
   h2 { font-size: 11.5px; font-weight: 800; letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted); margin: 0 6px 8px; }
@@ -101,6 +101,7 @@
   .check .name { font-weight: 600; min-width: 78px; }
   .check .detail { color: var(--muted); }
 </style>
+<script type="module" src="lib/theme.js"></script>
 </head>
 <body class="wash">
 <aside class="side">
@@ -187,6 +188,16 @@
     <div class="row">
       <div><label class="label" for="screenshot_save" data-i18n="set.shot_save"></label><div class="help" data-i18n="set.shot_save.help"></div></div>
       <div class="ctl"><input type="checkbox" id="screenshot_save"></div>
+    </div>
+    <div class="row">
+      <div><label class="label" for="theme" data-i18n="set.theme"></label><div class="help" data-i18n="set.theme.help"></div></div>
+      <div class="ctl">
+        <select id="theme">
+          <option value="system" data-i18n="theme.system"></option>
+          <option value="light" data-i18n="theme.light"></option>
+          <option value="dark" data-i18n="theme.dark"></option>
+        </select>
+      </div>
     </div>
     <div class="row">
       <div><div class="label" data-i18n="set.lang"></div><div class="help" data-i18n="set.lang.help"></div></div>

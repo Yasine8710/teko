@@ -631,7 +631,9 @@ pub fn run_action(app: AppHandle, id: u64, action: Action) -> Result<(), String>
     set_mood(&app, Mood::Thinking);
     pebble::react(&app, teko_core::life::TekoEvent::Thinking);
     tauri::async_runtime::spawn(async move {
+        let mut reader = crate::read_aloud::Feeder::new(&app);
         let res = stream_resilient(&cfg, &req, &token, |d| {
+            reader.push(d);
             let _ = app.emit_to(LABEL, "ai://delta", Delta { id, text: d });
         })
         .await;

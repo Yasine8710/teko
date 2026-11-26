@@ -391,15 +391,89 @@ fn speak_windows(app: &AppHandle, run: Run, text: String, s: Settings, lang: Str
     });
 }
 
-pub fn answer(app: &AppHandle, text: &str) {
-    let s = settings(app);
-    if s.read_answers {
-        let text = teko_core::speech::speak_excerpt(text);
-        if !text.is_empty() {
-            let lang = s.ui_lang.clone();
-            speak(app, begin(app), text, s, lang);
+/// Speech that began while the answer was still streaming: what it said, and its run.
+struct Early {
+    prefix: String,
+    run: Run,
+}
+
+static EARLY: Mutex<Option<Early>> = Mutex::new(None);
+
+/// Reads a streaming answer: when the first group of sentences is complete and "Read answers aloud"
+/// is on, it starts speaking at once instead of waiting for the end of the answer.
+pub struct Feeder {
+    app: AppHandle,
+    text: String,
+    started: bool,
+}
+
+impl Feeder {
+    pub fn new(app: &AppHandle) -> Feeder {
+        *EARLY.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        Feeder {
+            app: app.clone(),
+            text: String::new(),
+            started: !settings(app).read_answers,
         }
     }
+
+    pub fn push(&mut self, delta: &str) {
+        if self.started {
+            return;
+        }
+        self.text.push_str(delta);
+        let Some(n) = teko_core::speech::early_prefix(&self.text) else {
+            return;
+        };
+        self.started = true;
+        let prefix = self.text[..n].trim().to_string();
+        let s = settings(&self.app);
+        let lang = s.ui_lang.clone();
+        let run = begin(&self.app);
+        *EARLY.lock().unwrap_or_else(|e| e.into_inner()) = Some(Early {
+            prefix: prefix.clone(),
+            run: run.clone(),
+        });
+        speak(&self.app, run, prefix, s, lang);
+    }
+}
+
+/// The finished answer. Speaks all of it, or, when speech already began during streaming, only what
+/// comes after the part already said (once that has ended).
+pub fn answer(app: &AppHandle, text: &str) {
+    let s = settings(app);
+    if !s.read_answers {
+        return;
+    }
+    let excerpt = teko_core::speech::speak_excerpt(text);
+    if excerpt.is_empty() {
+        return;
+    }
+    let lang = s.ui_lang.clone();
+    let early = EARLY.lock().unwrap_or_else(|e| e.into_inner()).take();
+    let Some(early) = early else {
+        return speak(app, begin(app), excerpt, s, lang);
+    };
+    let Some(rest) = excerpt.strip_prefix(early.prefix.as_str()) else {
+        // The final text does not start with what was said: say all of it.
+        stop_speech(app.clone());
+        return speak(app, begin(app), excerpt, s, lang);
+    };
+    let rest = rest.trim().to_string();
+    if rest.is_empty() {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let said = &early.run.speech;
+        while !said.finished() && !said.cancelled() {
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        if said.cancelled() || said.failed() {
+            return;
+        }
+        speak(&app, begin(&app), rest, s, lang);
+    });
 }
 
 #[derive(serde::Serialize)]

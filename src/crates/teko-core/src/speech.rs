@@ -48,6 +48,38 @@ fn sentence_end(c: char) -> bool {
     )
 }
 
+/// A streamed answer starts to speak before it ends: the first group of sentences once it is complete.
+const EARLY_MIN: usize = 80;
+const EARLY_MAX: usize = 300;
+
+/// Byte length of the beginning of `partial` that can be spoken now, or None while the first group of
+/// sentences is still arriving. It ends where a sentence ends (followed by a space or line break, so
+/// "3.14" is not cut) once it has at least `EARLY_MIN` characters, or at a word after `EARLY_MAX`.
+pub fn early_prefix(partial: &str) -> Option<usize> {
+    let mut count = 0;
+    let mut lead = true;
+    let mut last_space = None;
+    let mut chars = partial.char_indices().peekable();
+    while let Some((i, c)) = chars.next() {
+        if lead && c.is_whitespace() {
+            continue;
+        }
+        lead = false;
+        count += 1;
+        if c.is_whitespace() {
+            last_space = Some(i);
+        }
+        let next_breaks = chars.peek().is_some_and(|&(_, n)| n.is_whitespace());
+        if count >= EARLY_MIN && sentence_end(c) && (c == '\n' || next_breaks) {
+            return Some(i + c.len_utf8());
+        }
+        if count > EARLY_MAX {
+            return last_space.filter(|&s| s > 0);
+        }
+    }
+    None
+}
+
 /// Splits `text` into pieces to speak one after another. Pieces end at sentence ends where they
 /// can, at a word otherwise, and never cut a character. Nothing is dropped.
 pub fn pieces(text: &str) -> Vec<String> {
@@ -104,6 +136,55 @@ pub fn pieces(text: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn early_prefix_waits_for_a_complete_sentence_group() {
+        assert_eq!(early_prefix(""), None);
+        assert_eq!(early_prefix("Short one. "), None, "under the minimum");
+        let first = "The quick brown fox jumps over the lazy dog near the river bank today.";
+        assert!(
+            first.chars().count() < EARLY_MIN,
+            "pad it to the minimum below"
+        );
+        let first = format!("{first} It then rests in the shade of a very old oak tree.");
+        assert!(first.chars().count() >= EARLY_MIN);
+        assert_eq!(early_prefix(&first), None, "the end is not confirmed yet");
+        let t = format!("{first} And");
+        let n = early_prefix(&t).unwrap();
+        assert_eq!(&t[..n], first);
+    }
+
+    #[test]
+    fn early_prefix_merges_short_sentences_and_skips_decimals() {
+        let t = "Yes. It is 3.14 metres long and very wide indeed, so plan for that well in advance today. Then more";
+        let n = early_prefix(t).unwrap();
+        assert_eq!(
+            &t[..n],
+            "Yes. It is 3.14 metres long and very wide indeed, so plan for that well in advance today."
+        );
+    }
+
+    #[test]
+    fn early_prefix_cuts_long_run_ons_at_a_word() {
+        let t = "word ".repeat(100);
+        let n = early_prefix(&t).unwrap();
+        assert!(t[..n].chars().count() <= EARLY_MAX + 1 && t[..n].ends_with("word"));
+        assert_eq!(
+            early_prefix(&"x".repeat(400)),
+            None,
+            "no word break, no early start"
+        );
+    }
+
+    #[test]
+    fn early_prefix_handles_leading_space_and_other_scripts() {
+        let body = "\u{645}\u{631}\u{62d}\u{628}\u{627} ".repeat(16);
+        let t = format!("   {body}\u{61f} \u{62b}\u{645}");
+        let n = early_prefix(&t).unwrap();
+        assert!(t[..n].trim_start().ends_with('\u{61f}'));
+        assert_eq!(early_prefix("\n\n  "), None);
+    }
+
     #[test]
     fn short_answers_are_complete() {
         assert_eq!(

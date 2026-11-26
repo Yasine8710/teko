@@ -172,3 +172,8 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Badge sits in the bottom corner away from Pebble (move Pebble to the other side, start a download: it follows).
 - [ ] Pause, then quit Teko mid-download, start it again, paste the same link: it resumes and the final file opens.
 - [ ] Download folder and speed limit in Settings > Brook are used by the next download.
+
+## Read answers while they stream (#50)
+- [ ] Settings > Voice > Read answers aloud ON. Select a long text, press Rewrite or Explain: the voice starts after the first sentences, while the answer is still appearing, and continues without a long gap or a repeat.
+- [ ] Press Esc while it speaks: the voice stops and the rest is not spoken afterwards.
+- [ ] A short answer (one sentence): it is spoken once, from the start, not twice.

@@ -184,3 +184,10 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Say "what is the capital of France" with text selected: a plain question, the selection is not used.
 - [ ] In an app where Teko cannot read the selection (some Electron apps): the sentence is answered as a plain question, nothing breaks.
 - [ ] Release the shortcut, then press Esc while "Listening to what you said…" shows: the wait ends and the bubble stays; a second Esc closes it.
+
+## Pebble reacts (#40)
+- [ ] Ask something: Pebble thinks, then looks happy when the answer lands and settles to idle a few seconds after the bubble closes. Break a request (no internet): Oops, then settles.
+- [ ] Hold the shortcut: Pebble listens, waves pulse with your voice; release: it thinks.
+- [ ] Leave Teko and Pebble alone for 10 minutes with the bubble closed: Pebble falls asleep (sleeping face). Press the shortcut: it wakes at once and the bubble opens.
+- [ ] Read aloud: Pebble reacts when the voice starts, back to idle when it ends.
+- [ ] Settings > Pebble > Show Pebble off: no sleeping or reactions appear anywhere.

@@ -2,10 +2,13 @@
 
 use crate::log;
 use std::cell::RefCell;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 use tauri::AppHandle;
 use teko_core::dock::{beside, dock_origin, Rect};
 use teko_core::life::{Gesture, TekoEvent};
 use teko_core::settings::Settings;
+use teko_pebble::activity::{self, Activity, Cue};
 use teko_pebble::window::{cursor_pos, dpi_scale, primary_work_area, work_area_at, PebbleWindow};
 use teko_pebble::{Mascot, Mood};
 
@@ -16,6 +19,74 @@ const GAP_DIP: f32 = 12.0;
 thread_local! {
     // The HWND belongs to the main thread; setup, tray callbacks and the wndproc all run there.
     static PEBBLE: RefCell<Option<PebbleWindow>> = const { RefCell::new(None) };
+}
+
+/// What Pebble is doing and when (ms since the first call) it last did anything: the machine's memory.
+static ACT: Mutex<(Activity, u64)> = Mutex::new((Activity::Idle, 0));
+
+fn now_ms() -> u64 {
+    static EPOCH: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    EPOCH.get_or_init(Instant::now).elapsed().as_millis() as u64
+}
+
+fn act() -> std::sync::MutexGuard<'static, (Activity, u64)> {
+    ACT.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The activity a mood put on screen, so ad-hoc mood calls keep the machine in step.
+fn activity_of(m: Mood) -> Activity {
+    match m {
+        Mood::Idle => Activity::Idle,
+        Mood::Listening => Activity::Listening,
+        Mood::Thinking => Activity::Thinking,
+        Mood::Happy => Activity::Happy,
+        Mood::Oops => Activity::Failed,
+        Mood::Sleeping => Activity::Asleep,
+    }
+}
+
+fn touch(a: Activity) {
+    *act() = (a, now_ms());
+}
+
+/// Sends a cue to Pebble's state machine and shows the pose that comes out (any thread).
+pub fn cue(app: &AppHandle, c: Cue) {
+    let app2 = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let (state, since) = *act();
+        let (next, pose) = activity::step(state, c);
+        let quiet = matches!(c, Cue::Tick(_));
+        *act() = (next, if quiet { since } else { now_ms() });
+        if let Some(m) = pose.mood {
+            set_mood(m);
+        }
+        if let Some(e) = pose.react {
+            with(|p| p.life_event(e));
+        }
+        drop(app2);
+    });
+}
+
+/// The shortcut was used: a sleeping Pebble wakes (any other state is left alone).
+pub fn wake(app: &AppHandle) {
+    if act().0 == Activity::Asleep {
+        cue(app, Cue::Wake);
+    }
+}
+
+/// Time passes for the state machine: settles Happy and Oops, and puts a resting Pebble to sleep.
+/// Skipped while the bubble is open (the answer stays on screen as it was).
+pub fn watch(app: &AppHandle) {
+    touch(Activity::Idle);
+    let app = app.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(2));
+        if crate::bubble::is_open() {
+            continue;
+        }
+        let idle = now_ms().saturating_sub(act().1);
+        cue(&app, Cue::Tick(idle));
+    });
 }
 
 /// Runs `f` with Pebble if it exists. A shared borrow, so the display hook may re-enter.
@@ -76,6 +147,7 @@ pub fn summon(mood: Mood) -> Option<Rect> {
         if let Err(e) = p.set_mood(mood).and_then(|_| p.look_at(Some(c))) {
             log(&format!("pebble mood failed: {e}"));
         }
+        touch(activity_of(mood));
         landed = Some(Rect {
             left: x,
             top: y,
@@ -146,8 +218,13 @@ pub fn pulse() {
     with(|p| p.pulse());
 }
 
-/// Changes the mood in place.
+/// Changes the mood in place and tells the state machine.
 pub fn mood(mood: Mood) {
+    touch(activity_of(mood));
+    set_mood(mood);
+}
+
+fn set_mood(mood: Mood) {
     with(|p| {
         if let Err(e) = p.set_mood(mood) {
             log(&format!("pebble mood failed: {e}"));

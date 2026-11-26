@@ -641,8 +641,7 @@ pub fn run_action(app: AppHandle, id: u64, action: Action) -> Result<(), String>
         }
     }
     crate::read_aloud::stop_speech(app.clone());
-    set_mood(&app, Mood::Thinking);
-    pebble::react(&app, teko_core::life::TekoEvent::Thinking);
+    pebble::cue(&app, teko_pebble::activity::Cue::Ask);
     tauri::async_runtime::spawn(async move {
         let mut reader = crate::read_aloud::Feeder::new(&app);
         let res = stream_resilient(&cfg, &req, &token, |d| {
@@ -730,8 +729,7 @@ fn finish(app: &AppHandle, id: u64, ran: &Ran, res: Result<teko_ai::Answer, AiEr
                     note,
                 },
             );
-            set_mood(app, Mood::Happy);
-            pebble::react(app, teko_core::life::TekoEvent::Answer);
+            pebble::cue(app, teko_pebble::activity::Cue::Answer);
             crate::sfx::play(app, teko_core::sfx::Sfx::Answer);
             crate::read_aloud::answer(app, &text);
         }
@@ -740,8 +738,7 @@ fn finish(app: &AppHandle, id: u64, ran: &Ran, res: Result<teko_ai::Answer, AiEr
             log(&format!("ai error: {e:?}"));
             let message = e.user_message(lang);
             let _ = app.emit_to(LABEL, "ai://error", Failed { id, message });
-            set_mood(app, Mood::Oops);
-            pebble::react(app, teko_core::life::TekoEvent::Error);
+            pebble::cue(app, teko_pebble::activity::Cue::Fail);
             crate::sfx::play(app, teko_core::sfx::Sfx::Oops);
         }
     }

@@ -281,6 +281,7 @@ fn main() {
             }
             crash::offer_if_pending(app.handle());
             brook::watch_clipboard(app.handle());
+            pebble::watch(app.handle());
             Ok(())
         })
         .run(tauri::generate_context!())

@@ -182,7 +182,7 @@ pub fn hold_end(app: &AppHandle, show_pebble: bool) {
                     }
                     Err(message) => {
                         let _ = app.emit_to("bubble", "voice://error", VoiceFailed { id, message });
-                        let _ = app.run_on_main_thread(|| pebble::mood(Mood::Oops));
+                        pebble::cue(&app, teko_pebble::activity::Cue::Fail);
                     }
                 }
             });

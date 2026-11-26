@@ -130,6 +130,7 @@ fn on_event(app: &AppHandle, state: ShortcutState) {
     let now = now_ms();
     let gestures = match state {
         ShortcutState::Pressed => {
+            crate::pebble::wake(app);
             classifier().press(now);
             let app = app.clone();
             std::thread::spawn(move || {

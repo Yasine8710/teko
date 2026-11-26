@@ -97,6 +97,7 @@ fn main() {
             second_launch(app);
         }))
         .invoke_handler(tauri::generate_handler![
+            commands::actions_info,
             commands::set_key,
             commands::has_key,
             commands::delete_key,

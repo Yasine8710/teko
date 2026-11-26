@@ -211,3 +211,9 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Chat window: a related message shows a "Used 1 memory: ..." note above the answer.
 - [ ] Forget all (click twice): the list is empty. Settings > Memory > Use memory off: no memory is ever added to a prompt.
 - [ ] Quality: does the word match find the right lines? A line must share a word of 4+ letters with the request ("emails" finds "email"); tell me which real requests it missed.
+
+## Actions tab (#31)
+- [ ] Settings > Actions: hide Summarize, select text: the bubble has no Summarize chip. Switch it back on: it returns.
+- [ ] Edit Rewrite (new name and prompt): the chip shows the new name and the answer follows the new prompt. "Reset to default" restores both.
+- [ ] Add a custom action "Reply" with prompt "Write a polite reply in {language}.": it appears in the bubble (key 1) and runs. Delete it: the others renumber.
+- [ ] Give one action another provider or model: it uses that one, the others keep the AI tab's choice.

@@ -78,6 +78,8 @@
   .help { color: var(--muted); font-size: 12px; margin-top: 2px; }
   .ctl { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
   select, input[type="password"], input[type="text"] { min-width: 150px; }
+  .tag { font-size: 11px; font-weight: 700; color: var(--accent); }
+  #actions textarea { width: 320px; max-width: 100%; resize: vertical; }
   select { padding-inline-end: 8px; }
 
   .keycap {
@@ -109,6 +111,7 @@
   <button role="tab" data-tab="ai"><svg viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/></svg><span data-i18n="tab.ai"></span></button>
   <button role="tab" data-tab="voice"><svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 013 3v5a3 3 0 01-6 0V6a3 3 0 013-3zM6 11a6 6 0 0012 0M12 17v4"/></svg><span data-i18n="tab.voice"></span></button>
   <button role="tab" data-tab="pebble"><svg viewBox="0 0 24 24"><path d="M7 17c-3-1-4-5-1-8s7-5 11-3 3 7 0 10-6 3-10 1z"/></svg><span data-i18n="tab.pebble"></span></button>
+  <button role="tab" data-tab="actions"><svg viewBox="0 0 24 24"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></svg><span data-i18n="tab.actions"></span></button>
   <button role="tab" data-tab="brook"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 19h14"/></svg><span data-i18n="tab.brook"></span></button>
   <button role="tab" data-tab="memory"><svg viewBox="0 0 24 24"><path d="M9 4a3 3 0 00-3 3 3 3 0 00-2 5 3 3 0 002 5 3 3 0 006 1V4a3 3 0 00-3 0zM15 4a3 3 0 013 3 3 3 0 012 5 3 3 0 01-2 5 3 3 0 01-6 1"/></svg><span data-i18n="tab.memory"></span></button>
   <button role="tab" data-tab="privacy"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 12l2 2 4-4"/></svg><span data-i18n="tab.privacy"></span></button>
@@ -370,6 +373,12 @@
       <div class="ctl"><input id="sfx_volume" type="range" min="0" max="100" step="5"><output id="sfx-volume-value" for="sfx_volume"></output><button class="btn" id="sfx-test" data-i18n="set.sfx_test"></button></div>
     </div>
     </div></div>
+  </section>
+
+  <section id="actions" role="tabpanel" hidden>
+    <div class="grp"><h2 data-i18n="set.actions_builtin"></h2><div class="gcard" id="actions-builtin"></div></div>
+    <div class="grp" id="actions-editor" hidden><h2 id="actions-editor-title"></h2><div class="gcard" id="actions-editor-card"></div></div>
+    <div class="grp"><h2 id="actions-custom-title"></h2><div class="gcard" id="actions-custom"></div></div>
   </section>
 
   <section id="brook" role="tabpanel" hidden>

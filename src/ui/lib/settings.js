@@ -42,6 +42,7 @@ function fill() {
   $("find_enabled").checked = cur.find_enabled ?? true;
   $("dictate_enabled").checked = cur.dictate_enabled ?? true;
   $("memory_enabled").checked = cur.memory_enabled ?? true;
+  renderActions();
   $("screenshot_save").checked = cur.screenshot_save ?? false;
   $("brook_folder").value = cur.brook_folder ?? "";
   $("brook_connections").value = cur.brook_connections ?? 8;
@@ -82,7 +83,7 @@ async function relabel() {
   await loadVoices();
 }
 
-const TABS = ["general", "ai", "voice", "pebble", "brook", "memory", "privacy"];
+const TABS = ["general", "ai", "voice", "pebble", "actions", "brook", "memory", "privacy"];
 let tab = "general";
 
 function setHead(name) {
@@ -316,6 +317,223 @@ async function loadMics() {
   sel.replaceChildren(...opts.map(([v, label]) => new Option(label, v)));
   sel.value = cur.mic;
   $("mic-help").textContent = list.length ? t("set.mic.help") : t("set.mic.none");
+}
+
+/** Actions tab: edit, hide and reset the built-ins; up to 4 of your own. Only differences are saved. */
+let builtins = [];
+/** What the editor is open on: a built-in id, a custom index, or -1 for a new custom action. */
+let editing = null;
+const PROVIDERS = ["gemini", "anthropic", "openai", "ollama"];
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+
+function actionsCfg() {
+  const a = cur.actions ?? {};
+  return { overrides: structuredClone(a.overrides ?? {}), custom: structuredClone(a.custom ?? []) };
+}
+
+function actionRow({ label, help, on, tag, onToggle, onEdit, onDelete }) {
+  const row = el("div", "row");
+  row.style.opacity = on === false ? "0.6" : "";
+  const text = el("div");
+  text.style.cssText = "flex:1;min-width:0";
+  text.append(el("div", "label", label), el("div", "help", help));
+  const ctl = el("div", "ctl");
+  if (onToggle) {
+    const c = el("input");
+    c.type = "checkbox";
+    c.className = "action-on";
+    c.checked = on;
+    c.title = t("actions.show");
+    c.addEventListener("change", () => onToggle(c.checked));
+    ctl.append(c);
+  }
+  const e = el("button", "btn action-edit", t("actions.edit"));
+  e.addEventListener("click", onEdit);
+  ctl.append(e);
+  if (tag) ctl.append(el("span", "tag", tag));
+  if (onDelete) {
+    const d = el("button", "btn action-delete", t("actions.delete"));
+    d.addEventListener("click", onDelete);
+    ctl.append(d);
+  }
+  row.append(text, ctl);
+  return row;
+}
+
+async function saveActions(cfg) {
+  editing = null;
+  await save({ actions: cfg });
+}
+
+function field(label, help, control) {
+  const row = el("div", "row");
+  const text = el("div");
+  text.append(el("div", "label", label), el("div", "help", help));
+  const ctl = el("div", "ctl");
+  ctl.append(control);
+  row.append(text, ctl);
+  return row;
+}
+
+function renderActions() {
+  const cfg = actionsCfg();
+  const box = $("actions-builtin");
+  box.replaceChildren();
+  for (const b of builtins) {
+    const o = cfg.overrides[b.id] ?? {};
+    const edited = !!(o.name || o.prompt || o.provider || o.model);
+    box.append(
+      actionRow({
+        label: o.name || t(`action.${b.id}`),
+        help: (o.prompt || b.prompt).replace(/\s+/g, " ").slice(0, 90),
+        on: !o.hidden,
+        tag: edited ? t("actions.edited") : "",
+        onToggle: (on) => {
+          cfg.overrides[b.id] = { ...(cfg.overrides[b.id] ?? {}), hidden: !on };
+          saveActions(cfg);
+        },
+        onEdit: () => {
+          editing = b.id;
+          renderActions();
+        },
+      }),
+    );
+  }
+  $("actions-custom-title").textContent = `${t("set.actions_custom")} · ${t("actions.count", { n: cfg.custom.length })}`;
+  const cbox = $("actions-custom");
+  cbox.replaceChildren();
+  cfg.custom.forEach((c, i) =>
+    cbox.append(
+      actionRow({
+        label: c.name,
+        help: c.prompt.replace(/\s+/g, " ").slice(0, 90),
+        onEdit: () => {
+          editing = i;
+          renderActions();
+        },
+        onDelete: () => {
+          cfg.custom.splice(i, 1);
+          cfg.custom.forEach((x, k) => (x.id = `custom${k + 1}`));
+          saveActions(cfg);
+        },
+      }),
+    ),
+  );
+  const add = el("div", "row");
+  const addText = el("div");
+  addText.append(el("div", "label", t("actions.new")), el("div", "help", t("actions.new.help")));
+  const addCtl = el("div", "ctl");
+  const addBtn = el("button", "btn", t("actions.new"));
+  addBtn.id = "action-new";
+  addBtn.disabled = cfg.custom.length >= 4;
+  addBtn.addEventListener("click", () => {
+    editing = -1;
+    renderActions();
+  });
+  addCtl.append(addBtn);
+  add.append(addText, addCtl);
+  cbox.append(add);
+  renderActionEditor(cfg);
+}
+
+function renderActionEditor(cfg) {
+  const wrap = $("actions-editor");
+  wrap.hidden = editing === null;
+  if (editing === null) return;
+  const builtin = typeof editing === "string";
+  const info = builtin ? builtins.find((b) => b.id === editing) : null;
+  const o = builtin ? (cfg.overrides[editing] ?? {}) : (cfg.custom[editing] ?? { edit: true });
+  const defName = builtin ? t(`action.${editing}`) : t("actions.default_name");
+  $("actions-editor-title").textContent = builtin
+    ? t("actions.editing", { name: defName })
+    : editing === -1
+      ? t("actions.new_title")
+      : t("actions.editing", { name: o.name });
+  const name = el("input");
+  name.type = "text";
+  name.id = "action-name";
+  name.maxLength = 24;
+  name.value = o.name || (builtin || editing !== -1 ? defName : "");
+  if (!builtin && editing === -1) name.placeholder = defName;
+  const prompt = el("textarea");
+  prompt.id = "action-prompt";
+  prompt.rows = 4;
+  prompt.maxLength = 2000;
+  prompt.value = o.prompt || info?.prompt || "";
+  const prov = el("select");
+  prov.id = "action-provider";
+  prov.append(new Option(t("actions.same"), ""));
+  for (const p of PROVIDERS) prov.append(new Option($("provider").querySelector(`option[value="${p}"]`)?.textContent ?? p, p));
+  prov.value = o.provider ?? "";
+  const model = el("input");
+  model.type = "text";
+  model.id = "action-model";
+  model.value = o.model ?? "";
+  const card = $("actions-editor-card");
+  card.replaceChildren(
+    field(t("actions.name"), t("actions.name.help"), name),
+    field(t("actions.prompt"), t("actions.prompt.help"), prompt),
+    field(t("actions.provider"), t("actions.provider.help"), prov),
+    field(t("actions.model"), t("actions.model.help"), model),
+  );
+  let replaces = null;
+  if (!builtin) {
+    replaces = el("input");
+    replaces.type = "checkbox";
+    replaces.id = "action-replaces";
+    replaces.checked = o.edit ?? true;
+    card.insertBefore(field(t("actions.replaces"), t("actions.replaces.help"), replaces), card.children[2]);
+  }
+  const row = el("div", "row");
+  row.append(el("div"));
+  const ctl = el("div", "ctl");
+  if (builtin) {
+    const reset = el("button", "btn", t("actions.reset"));
+    reset.id = "action-reset";
+    reset.addEventListener("click", () => {
+      const keep = cfg.overrides[editing]?.hidden;
+      if (keep) cfg.overrides[editing] = { hidden: true };
+      else delete cfg.overrides[editing];
+      saveActions(cfg);
+    });
+    ctl.append(reset);
+  }
+  const cancel = el("button", "btn", t("actions.cancel"));
+  cancel.id = "action-cancel";
+  cancel.addEventListener("click", () => {
+    editing = null;
+    renderActions();
+  });
+  const ok = el("button", "btn primary", t("actions.save"));
+  ok.id = "action-save";
+  ok.addEventListener("click", () => {
+    const n = name.value.trim();
+    const p = prompt.value.trim();
+    if (builtin) {
+      cfg.overrides[editing] = {
+        hidden: !!o.hidden,
+        name: n && n !== defName ? n : null,
+        prompt: p && p !== info.prompt ? p : null,
+        provider: prov.value || null,
+        model: model.value.trim() || null,
+      };
+    } else {
+      const c = { id: "", name: n, prompt: p, edit: replaces.checked, provider: prov.value || null, model: model.value.trim() || null };
+      if (editing === -1) cfg.custom.push(c);
+      else cfg.custom[editing] = c;
+      cfg.custom.forEach((x, k) => (x.id = `custom${k + 1}`));
+    }
+    saveActions(cfg);
+  });
+  ctl.append(cancel, ok);
+  row.append(ctl);
+  card.append(row);
 }
 
 /** Memory: the lines Pebble remembers. Add, edit, pause, delete, forget all. */
@@ -593,6 +811,7 @@ async function main() {
   cur = await invoke("get_settings");
   lifePresets = await invoke("life_presets").catch(() => []);
   mascots = await invoke("mascot_previews").catch(() => []);
+  builtins = (await invoke("actions_info").catch(() => [])) ?? [];
   await relabel();
   fill();
   for (const b of document.querySelectorAll("[data-tab]")) b.addEventListener("click", () => showTab(b.dataset.tab));

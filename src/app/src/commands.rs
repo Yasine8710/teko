@@ -50,6 +50,21 @@ pub fn delete_key(provider: String) -> Result<(), String> {
 
 const LANGS: [&str; 5] = ["en", "fr", "ar", "es", "de"];
 
+#[derive(serde::Serialize)]
+pub struct BuiltinInfo {
+    id: &'static str,
+    prompt: &'static str,
+}
+
+/// The built-in actions and their default prompts, for Settings > Actions.
+#[tauri::command]
+pub fn actions_info() -> Vec<BuiltinInfo> {
+    teko_core::actions::builtin_prompts()
+        .into_iter()
+        .map(|(id, prompt)| BuiltinInfo { id, prompt })
+        .collect()
+}
+
 /// Validate settings before touching global registrations or the saved file.
 fn validate(s: &Settings) -> Result<(), String> {
     known(&s.provider)?;

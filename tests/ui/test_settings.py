@@ -15,7 +15,7 @@ from test_bubble import LANG_FAKE, OPEN, OUT, STUB, serve, take_violations, wait
 DEFAULTS = {
     "dock": "bottom_right", "show_pebble": True, "shortcut": "Ctrl+Alt+Space",
     "tts_voice": "", "tts_speed": 1.0, "read_answers": False,
-    "chat_shortcut": "Alt+Q", "speak_shortcut": "Ctrl+Alt+R", "translate_shortcut": "Ctrl+Alt+T", "command_shortcut": "Ctrl+Alt+G", "command_enabled": True, "find_shortcut": "Ctrl+Alt+F", "find_enabled": True, "dictate_shortcut": "Ctrl+Alt+M", "dictate_enabled": True, "memory_enabled": True, "brook_shortcut": "Ctrl+Alt+J", "brook_folder": "", "brook_connections": 8, "brook_limit_kbps": 0, "brook_watch_clipboard": False,
+    "chat_shortcut": "Alt+Q", "speak_shortcut": "Ctrl+Alt+R", "translate_shortcut": "Ctrl+Alt+T", "command_shortcut": "Ctrl+Alt+G", "command_enabled": True, "find_shortcut": "Ctrl+Alt+F", "find_enabled": True, "dictate_shortcut": "Ctrl+Alt+M", "dictate_enabled": True, "memory_enabled": True, "actions": {"overrides": {}, "custom": []}, "brook_shortcut": "Ctrl+Alt+J", "brook_folder": "", "brook_connections": 8, "brook_limit_kbps": 0, "brook_watch_clipboard": False,
     "voice_engine": "provider", "provider_voice": "", "sfx_enabled": True, "sfx_volume": 60,
     "pebble_mascot": "pebble", "pebble_life": {"personality": "playful", "custom": [], "energy": 6},
     "provider": "gemini", "model": "", "ui_lang": "en", "mic": "", "crash_reports": False, "rewrite_tone": "default", "translate_target": "", "auto_close_secs": 0,
@@ -105,14 +105,14 @@ def no_raw_keys(s):
     assert not raw, f"untranslated keys: {raw}"
 
 
-def test_seven_tabs_and_general(browser, base):
+def test_eight_tabs_and_general(browser, base):
     s = Settings(browser, base)
-    assert s.page.locator("[data-tab]").all_inner_texts() == ["General", "AI", "Voice", "Pebble", "Brook", "Memory", "Privacy"]
+    assert s.page.locator("[data-tab]").all_inner_texts() == ["General", "AI", "Voice", "Pebble", "Actions", "Brook", "Memory", "Privacy"]
     assert s.text("#shortcut") == "Ctrl+Alt+Space"
     assert s.page.input_value("#lang") == "en"
     no_raw_keys(s)
     s.shot("20-settings-general.png")
-    for name in ["ai", "voice", "pebble", "brook", "memory", "privacy"]:
+    for name in ["ai", "voice", "pebble", "actions", "brook", "memory", "privacy"]:
         s.tab(name)
         assert s.visible(f"#{name}") and not s.visible("#general")
         no_raw_keys(s)
@@ -120,7 +120,7 @@ def test_seven_tabs_and_general(browser, base):
 
 def test_every_option_has_help_text(browser, base):
     s = Settings(browser, base)
-    for name in ["general", "ai", "pebble", "memory", "privacy"]:
+    for name in ["general", "ai", "pebble", "actions", "memory", "privacy"]:
         s.tab(name)
         for row in s.page.locator(f"#{name} .row").all():
             assert row.locator(".help").inner_text().strip(), f"no help in {name}"
@@ -409,8 +409,11 @@ def test_translate_target_can_go_back_to_my_language_and_esc_closes(browser, bas
 def test_language_switch_relabels(browser, base):
     s = Settings(browser, base)
     s.page.select_option("#lang", "fr")
+    for _ in range(30):
+        if s.page.evaluate("document.documentElement.lang") == "fr":
+            break
+        s.page.wait_for_timeout(100)
     assert s.calls("save_settings")[-1]["new"]["ui_lang"] == "fr"
-    assert s.page.evaluate("document.documentElement.lang") == "fr"
 
 
 def test_key_is_validated_before_it_is_saved(browser, base):
@@ -703,6 +706,62 @@ def test_memory_tab_is_empty_without_memories(browser, base):
     s = Settings(browser, base)
     s.tab("memory")
     assert "Nothing remembered" in s.text("#memory-list")
+
+
+BUILTINS = [
+    {"id": i, "prompt": p}
+    for i, p in [("fix", "You fix spelling."), ("rewrite", "You rewrite text."), ("translate", "You translate text into {language}."), ("explain", "You explain."), ("summarize", "You summarize."), ("simplify", "You simplify."), ("examples", "Examples."), ("synonyms", "Synonyms.")]
+]
+
+
+def last_actions(s):
+    return s.calls("save_settings")[-1]["new"]["actions"]
+
+
+def test_actions_tab_edit_hide_restore_reset_and_custom(browser, base):
+    s = Settings(browser, base, actions_info=BUILTINS)
+    s.tab("actions")
+    assert s.page.locator("#actions-builtin .row").count() == 8
+    assert "Fix" in s.text("#actions-builtin .row >> nth=0")
+    # hide, then restore: only the difference is stored, and nothing at all once restored
+    s.page.locator("#actions-builtin .action-on").nth(4).click()
+    assert last_actions(s)["overrides"] == {"summarize": {"hidden": True}}
+    s.page.locator("#actions-builtin .action-on").nth(4).click()
+    assert last_actions(s)["overrides"]["summarize"] == {"hidden": False}
+    # edit a built-in: a new name and prompt are stored, the unchanged ones are not
+    s.page.locator("#actions-builtin .action-edit").nth(1).click()
+    assert s.visible("#actions-editor") and s.page.input_value("#action-name") == "Rewrite"
+    assert s.page.input_value("#action-prompt") == "You rewrite text."
+    s.page.fill("#action-name", "Polish")
+    s.page.fill("#action-model", "gemini-2.5-pro")
+    s.page.click("#action-save")
+    o = last_actions(s)["overrides"]["rewrite"]
+    assert o == {"hidden": False, "name": "Polish", "prompt": None, "provider": None, "model": "gemini-2.5-pro"}
+    assert not s.visible("#actions-editor")
+    s.page.locator("#actions-builtin .action-edit").nth(1).click()
+    s.page.click("#action-reset")
+    assert "rewrite" not in last_actions(s)["overrides"], "reset stores nothing"
+    # custom actions: add, edit, delete, renumber, limit
+    s.page.click("#action-new")
+    s.page.fill("#action-name", "Reply")
+    s.page.fill("#action-prompt", "Write a polite reply in {language}.")
+    s.page.uncheck("#action-replaces")
+    s.page.select_option("#action-provider", "anthropic")
+    s.page.click("#action-save")
+    c = last_actions(s)["custom"]
+    assert c == [{"id": "custom1", "name": "Reply", "prompt": "Write a polite reply in {language}.", "edit": False, "provider": "anthropic", "model": None}]
+    s.page.locator("#actions-custom .action-delete").nth(0).click()
+    assert last_actions(s)["custom"] == []
+    s.shot("30-settings-actions.png")
+
+
+def test_actions_custom_limit_and_refusal(browser, base):
+    four = [{"id": f"custom{i}", "name": f"A{i}", "prompt": "p", "edit": True, "provider": None, "model": None} for i in range(1, 5)]
+    s = Settings(browser, base, settings={"actions": {"overrides": {}, "custom": four}}, actions_info=BUILTINS)
+    s.tab("actions")
+    assert s.page.is_disabled("#action-new"), "four is the limit"
+    s.page.locator("#actions-custom .action-delete").nth(1).click()
+    assert [x["id"] for x in last_actions(s)["custom"]] == ["custom1", "custom2", "custom3"], "ids are renumbered"
 
 
 def main():

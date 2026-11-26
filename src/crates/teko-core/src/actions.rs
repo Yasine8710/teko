@@ -472,6 +472,14 @@ fn translate_target(explicit: Option<&str>, saved: &str, ui: &str) -> String {
     }
 }
 
+/// Every built-in with its editable default prompt, in table order (Settings > Actions).
+pub fn builtin_prompts() -> Vec<(&'static str, &'static str)> {
+    BUILTINS
+        .iter()
+        .map(|b| (b.id, default_prompt(b.id).unwrap_or("")))
+        .collect()
+}
+
 /// The built-in prompt as text a person can edit: everything before the fixed safety rules, with
 /// `{language}` where a language goes (the UI language, or the target for Translate).
 pub fn default_prompt(id: &str) -> Option<&'static str> {

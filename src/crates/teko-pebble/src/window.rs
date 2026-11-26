@@ -1127,6 +1127,18 @@ impl PebbleWindow {
         self.after_gesture(&spawns);
     }
 
+    /// One ring of sound waves: the microphone level while you talk, drawn at most a few times a second.
+    pub fn pulse(&self) {
+        let wave = teko_core::life::FxSpawn {
+            kind: teko_core::life::FxKind::Waves,
+            delay_ms: 0,
+            life_ms: 420,
+            x: 0.0,
+            y: 0.0,
+        };
+        self.after_gesture(&[wave]);
+    }
+
     /// Plays one gesture now (the Settings preview).
     pub fn play(&self, g: Gesture) {
         let spawns = self

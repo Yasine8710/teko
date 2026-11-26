@@ -182,6 +182,19 @@ fn window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     Ok(w)
 }
 
+/// A spoken request pointed at the selection: the voice bubble now has it. The Open to show, or None
+/// when that bubble is gone or belongs to another request.
+pub(crate) fn attach_selection(app: &AppHandle, voice: u64, selection: String) -> Option<Open> {
+    let s = settings(app);
+    let mut g = session();
+    let x = g.as_mut().filter(|x| x.open.voice == Some(voice))?;
+    x.open.actions = action_views(&s, &selection);
+    x.open.selection = selection;
+    x.open.mode = "text";
+    x.open.source = "selection";
+    Some(x.open.clone())
+}
+
 /// Opens (or re-opens) the bubble beside `pebble` and gives it the keyboard.
 pub fn show(app: &AppHandle, open: Open, hwnd: isize, pebble: Rect) {
     *session() = Some(Session {

@@ -84,6 +84,12 @@ fn capture_on_thread(hwnd: isize) -> Result<Captured, CaptureError> {
     })
 }
 
+/// The selected text of the focused element by UI Automation only: it reads, sends no keys and
+/// never touches the clipboard. None when the app has no readable selection (then nothing happens).
+pub fn peek_selection() -> Option<String> {
+    with_com(|| uia_selection(0)).filter(|t| !t.trim().is_empty())
+}
+
 /// Selected text through UIA TextPattern. `hwnd` 0 means the focused element.
 /// None when the element has no TextPattern. The calling thread must have COM initialised.
 pub fn uia_selection(hwnd: isize) -> Option<String> {

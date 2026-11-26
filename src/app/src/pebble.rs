@@ -141,6 +141,11 @@ pub fn mascot_previews() -> Vec<MascotPreview> {
         .collect()
 }
 
+/// A pulse of sound waves beside Pebble (the microphone level while you hold the shortcut).
+pub fn pulse() {
+    with(|p| p.pulse());
+}
+
 /// Changes the mood in place.
 pub fn mood(mood: Mood) {
     with(|p| {

@@ -14,4 +14,5 @@ pub mod settings;
 pub mod sfx;
 pub mod shortcut;
 pub mod speech;
+pub mod spoken;
 pub mod stretch;

@@ -25,6 +25,8 @@ enum Active {
 }
 
 static ACTIVE: Mutex<Option<Active>> = Mutex::new(None);
+/// What was selected when the hold began (read by UI Automation, no keys sent).
+static HELD: Mutex<Option<String>> = Mutex::new(None);
 static NEXT_ID: Mutex<u64> = Mutex::new(0);
 
 fn active() -> std::sync::MutexGuard<'static, Option<Active>> {
@@ -41,6 +43,8 @@ fn next_id() -> u64 {
 struct VoiceText {
     id: u64,
     text: String,
+    /// A built-in action named by the spoken verb, when the request pointed at a selection.
+    action: Option<&'static str>,
 }
 
 #[derive(Clone, Serialize)]
@@ -75,6 +79,18 @@ fn mic_notice(e: &AudioError) -> &'static str {
     }
 }
 
+/// The microphone level as waves beside Pebble: at most about 3 a second, and only for real sound.
+fn meter(app: &AppHandle) -> impl FnMut(f32) + Send + 'static {
+    let app = app.clone();
+    let mut last = std::time::Instant::now() - std::time::Duration::from_secs(1);
+    move |level| {
+        if level > 0.06 && last.elapsed() > std::time::Duration::from_millis(330) {
+            last = std::time::Instant::now();
+            let _ = app.run_on_main_thread(pebble::pulse);
+        }
+    }
+}
+
 /// Hold started: open the microphone. A chosen microphone that is gone falls back to the default.
 pub fn hold_start(app: &AppHandle) {
     if active().is_some() {
@@ -98,13 +114,18 @@ pub fn hold_start(app: &AppHandle) {
         return;
     }
     let device = (!s.mic.is_empty()).then(|| s.mic.clone());
-    let started = Recorder::start(device.clone(), |_| {}).or_else(|e| match (&device, &e) {
-        (Some(_), AudioError::NoMicrophone) => Recorder::start(None, |_| {}),
+    let started = Recorder::start(device.clone(), meter(app)).or_else(|e| match (&device, &e) {
+        (Some(_), AudioError::NoMicrophone) => Recorder::start(None, meter(app)),
         _ => Err(e),
     });
     match started {
         Ok(r) => {
             *active() = Some(Active::Recording(r));
+            *HELD.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            std::thread::spawn(|| {
+                let seen = teko_win::peek_selection();
+                *HELD.lock().unwrap_or_else(|e| e.into_inner()) = seen;
+            });
             crate::sfx::play(app, teko_core::sfx::Sfx::RecOn);
             pebble::summon(Mood::Listening);
             pebble::react(app, teko_core::life::TekoEvent::Listening);
@@ -144,7 +165,20 @@ pub fn hold_end(app: &AppHandle, show_pebble: bool) {
                 };
                 match res {
                     Ok(text) => {
-                        let _ = app.emit_to("bubble", "voice://text", VoiceText { id, text });
+                        // "Make this shorter": the selection read when the hold began goes into the
+                        // bubble and the verb picks the action.
+                        let reference = teko_core::spoken::about_selection(&text);
+                        let held = HELD.lock().unwrap_or_else(|e| e.into_inner()).take();
+                        let selection = reference.and(held).filter(|t| !t.trim().is_empty());
+                        let mut action = None;
+                        if let Some(sel) = selection {
+                            if let Some(open) = bubble::attach_selection(&app, id, sel) {
+                                let _ = app.emit_to("bubble", "bubble://open", open);
+                                action = reference.and_then(|r| r.action);
+                            }
+                        }
+                        let _ =
+                            app.emit_to("bubble", "voice://text", VoiceText { id, text, action });
                     }
                     Err(message) => {
                         let _ = app.emit_to("bubble", "voice://error", VoiceFailed { id, message });

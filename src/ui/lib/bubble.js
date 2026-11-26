@@ -492,6 +492,11 @@ listen("voice://text", ({ payload }) => {
   if (payload.id !== voiceId) return;
   voiceId = null;
   ask.value = payload.text;
+  // "What is on my screen": pick an area first; the picture is only sent after a click there.
+  if (payload.action === "screentext") {
+    invoke("screen_pick").catch((e) => noticeText(String(e)));
+    return;
+  }
   // A spoken "fix this" with a selection runs the built-in action (unless the user hid it).
   const direct = payload.action && session.actions.some((a) => a.id === payload.action);
   if (direct) run(payload.action);

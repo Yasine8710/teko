@@ -199,3 +199,7 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Hold the shortcut over an app running as administrator: a notice says Teko cannot type there.
 - [ ] Settings > General > Dictation off: the shortcut shows "Dictation is off". Change the shortcut: the new keys work, the old ones do not.
 - [ ] A very short tap (under half a second): nothing is typed, no error.
+
+## Screen-aware ask by voice (#42)
+- [ ] Hold the shortcut and say "what is on my screen" (also "explain this error", or in French "qu'est-ce qu'il y a sur mon écran"): the area picker opens. Drag over an error dialog: the bubble shows the thumbnail and its text, and nothing is sent until you press "Ask about the picture" or pick an action.
+- [ ] Say "how do I turn off my screen": a normal answer, no picker.

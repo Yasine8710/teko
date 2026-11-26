@@ -232,6 +232,40 @@ fn has(folded: &str, phrase: &str) -> bool {
     true
 }
 
+/// Places on the screen a sentence can point at ("what is on my screen", "explain this error").
+/// Not just "screen": "turn off my screen" is a plain question.
+const SCREEN: &[&str] = &[
+    "on my screen",
+    "on the screen",
+    "on screen",
+    "this error",
+    "this dialog",
+    "this image",
+    "sur mon ecran",
+    "sur l ecran",
+    "a l ecran",
+    "cette erreur",
+    "cette image",
+    "en mi pantalla",
+    "en la pantalla",
+    "este error",
+    "esta imagen",
+    "auf meinem bildschirm",
+    "auf dem bildschirm",
+    "diesen fehler",
+    "dieses bild",
+    "على شاشتي",
+    "على الشاشه",
+    "هذا الخطا",
+    "هذه الصوره",
+];
+
+/// Whether `heard` asks about what is on the screen, so the area picker should open.
+pub fn about_screen(heard: &str) -> bool {
+    let folded = fold(heard);
+    SCREEN.iter().any(|p| has(&folded, p))
+}
+
 /// Some(reference) when `heard` points at the selection; None for a plain question.
 pub fn about_selection(heard: &str) -> Option<Reference> {
     let folded = fold(heard);
@@ -251,6 +285,28 @@ mod tests {
 
     fn act(s: &str) -> Option<Option<&'static str>> {
         about_selection(s).map(|r| r.action)
+    }
+
+    #[test]
+    fn screen_questions_open_the_picker() {
+        for yes in [
+            "What is on my screen?",
+            "explain this error",
+            "Qu'est-ce qu'il y a sur mon écran",
+            "traduis cette erreur",
+            "qué hay en la pantalla",
+            "was bedeutet dieser Fehler auf dem Bildschirm",
+            "ماذا على شاشتي",
+        ] {
+            assert!(about_screen(yes), "{yes}");
+        }
+        for no in [
+            "how do I turn off my screen",
+            "what is the capital of France",
+            "an error occurred",
+        ] {
+            assert!(!about_screen(no), "{no}");
+        }
     }
 
     #[test]

@@ -170,12 +170,17 @@ pub fn hold_end(app: &AppHandle, show_pebble: bool) {
                         let reference = teko_core::spoken::about_selection(&text);
                         let held = HELD.lock().unwrap_or_else(|e| e.into_inner()).take();
                         let selection = reference.and(held).filter(|t| !t.trim().is_empty());
+                        // No selection to act on: a question about the screen opens the area picker.
+                        let screen = selection.is_none() && teko_core::spoken::about_screen(&text);
                         let mut action = None;
                         if let Some(sel) = selection {
                             if let Some(open) = bubble::attach_selection(&app, id, sel) {
                                 let _ = app.emit_to("bubble", "bubble://open", open);
                                 action = reference.and_then(|r| r.action);
                             }
+                        }
+                        if screen {
+                            action = Some("screentext");
                         }
                         let _ =
                             app.emit_to("bubble", "voice://text", VoiceText { id, text, action });

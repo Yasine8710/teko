@@ -686,10 +686,6 @@ def main():
     sys.exit(1 if failed else 0)
 
 
-if __name__ == "__main__":
-    main()
-
-
 def test_dictation_shortcut_and_switch_are_in_general(browser, base):
     s = Settings(browser, base)
     s.tab("general")
@@ -697,3 +693,7 @@ def test_dictation_shortcut_and_switch_are_in_general(browser, base):
     assert s.page.is_checked("#dictate_enabled")
     s.page.uncheck("#dictate_enabled")
     assert s.calls("save_settings")[-1]["new"]["dictate_enabled"] is False
+
+
+if __name__ == "__main__":
+    main()

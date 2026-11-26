@@ -785,12 +785,12 @@ def main():
     sys.exit(1 if failed else 0)
 
 
-if __name__ == "__main__":
-    main()
-
-
 def test_a_spoken_question_about_the_screen_opens_the_area_picker(browser, base):
     b = Bubble(browser, base, ask_state(voice=11))
     b.emit("voice://text", {"id": 11, "text": "what is on my screen", "action": "screentext"})
     assert len(b.calls("screen_pick")) == 1
     assert b.calls("run_action") == [], "nothing is asked or sent before the area is chosen"
+
+
+if __name__ == "__main__":
+    main()

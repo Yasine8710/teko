@@ -551,5 +551,11 @@
   "find.mic": "Sag es",
   "find.indexing": "{n} Dateien bekannt, suche noch…",
   "find.matched": "Passt zu: {list}",
-  "find.off": "Finder ist in den Einstellungen ausgeschaltet."
+  "find.off": "Finder ist in den Einstellungen ausgeschaltet.",
+  "guide.step": "Schritt {n}",
+  "guide.stop": "stoppen",
+  "set.guide_enabled": "Zeig mir, wie (Anleitung)",
+  "set.guide_enabled.help": "Wenn du fragst, wie etwas geht, zeigt Teko Schritt für Schritt auf die Bedienelemente deines Bildschirms. Die KI bekommt dein Ziel, den Fenstertitel und die Namen der sichtbaren Schaltflächen und Felder (nie, was du getippt hast, nie Passwortfelder). Jeden Klick machst du selbst.",
+  "set.guide_voice": "Schritte der Anleitung vorlesen",
+  "set.guide_voice.help": "Teko spricht jeden Schritt auch laut, mit der oben gewählten Stimme."
 }

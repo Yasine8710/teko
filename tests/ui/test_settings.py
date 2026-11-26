@@ -14,7 +14,7 @@ from test_bubble import LANG_FAKE, OPEN, OUT, STUB, serve, take_violations, wait
 
 DEFAULTS = {
     "dock": "bottom_right", "show_pebble": True, "shortcut": "Ctrl+Alt+Space",
-    "tts_voice": "", "tts_speed": 1.0, "read_answers": False,
+    "tts_voice": "", "tts_speed": 1.0, "read_answers": False, "guide_enabled": True, "guide_voice": False,
     "chat_shortcut": "Alt+Q", "speak_shortcut": "Ctrl+Alt+R", "translate_shortcut": "Ctrl+Alt+T", "command_shortcut": "Ctrl+Alt+G", "command_enabled": True, "find_shortcut": "Ctrl+Alt+F", "find_enabled": True, "dictate_shortcut": "Ctrl+Alt+M", "dictate_enabled": True, "memory_enabled": True, "theme": "system", "actions": {"overrides": {}, "custom": []}, "brook_shortcut": "Ctrl+Alt+J", "brook_folder": "", "brook_connections": 8, "brook_limit_kbps": 0, "brook_watch_clipboard": False,
     "voice_engine": "provider", "provider_voice": "", "sfx_enabled": True, "sfx_volume": 60,
     "pebble_mascot": "pebble", "pebble_life": {"personality": "playful", "custom": [], "energy": 6},
@@ -600,6 +600,19 @@ def test_voice_settings_save_and_preview(browser, base):
     assert s.calls("save_settings")[-1]["new"]["read_answers"] is True
     s.page.click("#tts-preview")
     assert "Teko" in s.calls("preview_speech")[-1]["text"]
+    no_raw_keys(s)
+
+
+def test_guide_settings_default_on_with_voice_off_and_save(browser, base):
+    s = Settings(browser, base)
+    s.tab("voice")
+    assert s.page.is_checked("#guide_enabled") and not s.page.is_checked("#guide_voice")
+    s.page.click("#guide_voice")
+    assert s.calls("save_settings")[-1]["new"]["guide_voice"] is True
+    s.page.click("#guide_enabled")
+    assert s.calls("save_settings")[-1]["new"]["guide_enabled"] is False
+    body = s.page.inner_text("#voice")
+    assert "names of the visible buttons" in body and "never what you typed" in body, "says what is sent"
     no_raw_keys(s)
 
 

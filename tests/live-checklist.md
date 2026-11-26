@@ -231,3 +231,14 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 ## Screen tools fix and chat toggle (2026-11-26)
 - [ ] Tap the shortcut with nothing selected, click Screen (or Alt+S): the screen dims at once and you can drag. (It used to hang: the picker windows were built on the main thread.) Do the same from the ring: Screenshot and Screen text.
 - [ ] Alt+Q opens the chat; Alt+Q again (chat in front) hides it. If the chat is open behind another window, Alt+Q raises it.
+
+## Guide: show me how (0.12.0)
+- [ ] Unmute the mic. Open Windows Settings. Press Ctrl+Alt+G and say "show me how to change the wallpaper". A curve is drawn from your cursor to a control, a ring pulses on it, a tip card says what to click, and Pebble sits beside it.
+- [ ] Click the ringed control yourself: the next step appears (Teko looks at the new screen each time). Teko never clicks or types for you.
+- [ ] Esc stops the guide at any step. Do nothing for 90 s: it says it stopped waiting.
+- [ ] Ask for a tutorial: "teach me how to use Excel pivot tables". It points at controls in the window in front; if the program is not open, it should say what to open first.
+- [ ] Settings > Voice > Show me how: off, then ask "how do I ...": Teko says Guide is off. On with "Read Guide steps aloud": each step is also spoken.
+- [ ] Two monitors: the overlay appears on the screen where the control is, lined up with it. At 125%/150% scale the ring still sits on the control.
+- [ ] Password fields are never pointed at and never sent. The log (%APPDATA%\Teko\teko.log) has no goal text or control names.
+- [ ] Reduced motion (Windows: animation effects off): the line appears at once, the ring does not pulse.
+- [ ] Known live check done in dev (2026-11-26, no voice): from Settings, goal "switch Teko to the dark theme" ringed the Dark button.

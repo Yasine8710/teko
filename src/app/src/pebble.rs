@@ -67,6 +67,19 @@ pub fn cue(app: &AppHandle, c: Cue) {
     });
 }
 
+/// Pebble flies to the top-left screen pixel (x, y), or back to its dock when `None` (any thread).
+pub fn fly(app: &AppHandle, to: Option<(i32, i32)>) {
+    let _ = app.run_on_main_thread(move || {
+        with(|p| match to {
+            Some((x, y)) => {
+                p.show();
+                p.fly_to(x, y);
+            }
+            None => p.dock(),
+        })
+    });
+}
+
 /// The shortcut was used: a sleeping Pebble wakes (any other state is left alone).
 pub fn wake(app: &AppHandle) {
     if act().0 == Activity::Asleep {

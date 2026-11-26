@@ -88,6 +88,10 @@ pub struct Settings {
     pub tts_voice: String,
     pub tts_speed: f64,
     pub read_answers: bool,
+    /// Voice command may show the way through a program (Guide).
+    pub guide_enabled: bool,
+    /// Guide also reads each step aloud.
+    pub guide_voice: bool,
     /// Provider voice or Windows voices for reading aloud.
     pub voice_engine: VoiceEngine,
     /// The provider's voice name (a Gemini or OpenAI voice); empty or unknown is that provider's default.
@@ -152,6 +156,8 @@ impl Default for Settings {
             tts_voice: String::new(),
             tts_speed: 1.0,
             read_answers: false,
+            guide_enabled: true,
+            guide_voice: false,
             voice_engine: VoiceEngine::Provider,
             provider_voice: String::new(),
             sfx_enabled: true,
@@ -343,6 +349,7 @@ mod tests {
         assert_eq!(s.tts_voice, "");
         assert_eq!(s.tts_speed, 1.0);
         assert!(!s.read_answers);
+        assert!(s.guide_enabled && !s.guide_voice);
     }
 
     #[test]

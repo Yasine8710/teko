@@ -9,6 +9,7 @@ mod commands;
 mod crash;
 mod dictate;
 mod finder;
+mod guide;
 mod lock;
 #[cfg(test)]
 mod log_audit;
@@ -147,6 +148,9 @@ fn main() {
             finder::finder_close,
             finder::finder_search,
             finder::finder_act,
+            guide::guide_state,
+            guide::guide_stop,
+            guide::guide_start,
             agent::agent_place,
             agent::agent_state,
             agent::agent_decide,

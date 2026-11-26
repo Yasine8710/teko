@@ -7,6 +7,7 @@ pub mod diff;
 pub mod dock;
 pub mod endpoint;
 pub mod find;
+pub mod guide;
 pub mod history;
 pub mod languages;
 pub mod life;

@@ -3,12 +3,13 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+use windows::Win32::Foundation::POINT;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, MapVirtualKeyW, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
     KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE,
-    VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+    VK_LBUTTON, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
 };
-use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetForegroundWindow};
 
 pub use windows::Win32::UI::Input::KeyboardAndMouse::{VK_C, VK_V};
 
@@ -22,6 +23,18 @@ pub enum InputError {
     WrongWindow,
     /// SendInput injected fewer events than asked (blocked by another input source).
     Blocked,
+}
+
+/// Read-only: whether the left mouse button is held (never injects input).
+pub fn left_button_down() -> bool {
+    unsafe { GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 & 0x8000 != 0 }
+}
+
+/// Read-only: the mouse position in screen pixels.
+pub fn cursor_pos() -> Option<(i32, i32)> {
+    let mut p = POINT::default();
+    unsafe { GetCursorPos(&mut p) }.ok()?;
+    Some((p.x, p.y))
 }
 
 /// Read-only check for speech cancellation; never injects keyboard input.

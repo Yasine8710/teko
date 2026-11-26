@@ -68,6 +68,8 @@ pub enum Step {
         label: String,
     },
     Lock,
+    /// Show the person the way to `goal` on their screen (the Guide feature).
+    Guide(String),
     Refuse(String),
 }
 
@@ -272,6 +274,7 @@ impl Step {
                 }
             }
             "lock" => Step::Lock,
+            "guide" => Step::Guide(text_arg(a, "goal", 200)?),
             "refuse" => Step::Refuse(text_arg(a, "reason", 300)?),
             other => return Err(PlanError::Invalid(format!("unknown function {other}"))),
         })
@@ -358,6 +361,7 @@ impl Step {
                 }
             ),
             Step::Lock => "Lock the PC".into(),
+            Step::Guide(goal) => format!("Show you how: {goal}"),
             Step::Refuse(_) => "Can’t do that".into(),
         }
     }
@@ -677,6 +681,7 @@ pub fn declarations() -> Value {
         {"name": "files", "description": "Work with a file found by name on this PC: open it, show it in its folder, rename it, or move it to the Recycle Bin. Never invent paths.", "parameters": {"type": "object", "properties": {"query": s("part of the file name"), "action": {"type": "string", "enum": ["open", "reveal", "rename", "recycle"]}, "new_name": s("only for rename")}, "required": ["query", "action"]}},
         {"name": "timer", "description": "Start a timer.", "parameters": {"type": "object", "properties": {"seconds": {"type": "integer"}, "label": s("what it is for")}, "required": ["seconds"]}},
         {"name": "lock", "description": "Lock the PC.", "parameters": {"type": "object", "properties": {}}},
+        {"name": "guide", "description": "Use when the person asks HOW to do something, WHERE something is, or asks to be shown, guided or taught a program or setting (\"show me how to\", \"where do I find\", \"teach me\", \"guide me\"). Teko then points at the controls on their screen step by step. Do not use it when they only want something done for them.", "parameters": {"type": "object", "properties": {"goal": s("what they want to learn to do, in their words")}, "required": ["goal"]}},
         {"name": "refuse", "description": "Use when the request is unsafe or impossible: payments, banking, passwords, administrator windows, running programs by path.", "parameters": {"type": "object", "properties": {"reason": s("one plain sentence for the person")}, "required": ["reason"]}}
     ]}])
 }
@@ -684,7 +689,7 @@ pub fn declarations() -> Value {
 /// The instruction that goes with the function list.
 pub const SYSTEM: &str = "You control a Windows PC for the person who is speaking to you. Answer ONLY with function calls, in the order they must run. \
 Always call `heard` first. Work out EVERY separate thing the person asked for and make one call for each; a request with two parts needs two calls. \
-Prefer the simplest function: `open` for apps, sites and settings pages, `volume`/`mute`/`media`/`window` for those, `files` for anything about a file, `press` for a button in the current window. \
+When the person asks how to do something, where something is, or to be shown or taught, call `guide` with their goal instead of doing it. Prefer the simplest function: `open` for apps, sites and settings pages, `volume`/`mute`/`media`/`window` for those, `files` for anything about a file, `press` for a button in the current window. \
 Never invent file paths, passwords or addresses you do not know. If the request is unsafe or impossible, call `refuse` with a short plain reason.";
 
 #[cfg(test)]
@@ -699,6 +704,27 @@ mod tests {
     }
     fn heard() -> Call {
         call("heard", json!({"text": "do it"}))
+    }
+
+    #[test]
+    fn a_how_to_request_becomes_one_safe_guide_step() {
+        let p = Plan::from_calls(&[
+            heard(),
+            call("guide", json!({"goal": "  change the wallpaper "})),
+        ])
+        .unwrap();
+        let steps = p.actions().cloned().collect::<Vec<_>>();
+        assert_eq!(steps, vec![Step::Guide("change the wallpaper".into())]);
+        assert_eq!(steps[0].describe(), "Show you how: change the wallpaper");
+        assert!(
+            p.needs_ok().is_empty(),
+            "pointing at things never needs an approval"
+        );
+        assert!(matches!(
+            Plan::from_calls(&[call("guide", json!({}))]),
+            Err(PlanError::Invalid(_))
+        ));
+        assert!(SYSTEM.contains("`guide`"));
     }
 
     #[test]
@@ -1007,6 +1033,7 @@ mod tests {
                 "files",
                 "timer",
                 "lock",
+                "guide",
                 "refuse"
             ]
         );

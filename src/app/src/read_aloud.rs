@@ -358,6 +358,13 @@ fn speak_provider(
     });
 }
 
+/// Reads one Guide step aloud, replacing whatever was being read.
+pub fn narrate(app: &AppHandle, text: &str) {
+    let s = settings(app);
+    let lang = s.ui_lang.clone();
+    speak(app, begin(app), text.to_string(), s, lang);
+}
+
 /// Speaks `text` in a voice for `lang`: the provider's when chosen and available, else Windows
 /// (an explicit Windows voice in the settings wins there).
 fn speak(app: &AppHandle, run: Run, text: String, s: Settings, lang: String) {

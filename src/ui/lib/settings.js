@@ -34,6 +34,8 @@ function fill() {
   $("tts_speed").value = cur.tts_speed ?? 1;
   $("tts-speed-value").textContent = t("set.tts_speed.value", { speed: cur.tts_speed ?? 1 });
   $("read_answers").checked = cur.read_answers ?? false;
+  $("guide_enabled").checked = cur.guide_enabled ?? true;
+  $("guide_voice").checked = cur.guide_voice ?? false;
   $("provider").value = cur.provider;
   $("show").checked = cur.show_pebble;
   $("crash").checked = cur.crash_reports;
@@ -931,6 +933,8 @@ async function main() {
   $("tts_speed").addEventListener("input", (e) => { $("tts-speed-value").textContent = t("set.tts_speed.value", { speed: e.target.value }); });
   $("tts_speed").addEventListener("change", (e) => save({ tts_speed: Number(e.target.value) }));
   $("read_answers").addEventListener("change", (e) => save({ read_answers: e.target.checked }));
+  $("guide_enabled").addEventListener("change", (e) => save({ guide_enabled: e.target.checked }));
+  $("guide_voice").addEventListener("change", (e) => save({ guide_voice: e.target.checked }));
   $("tts-preview").addEventListener("click", () => invoke("preview_speech", { text: t("set.tts_preview.text") }).catch((e) => say(String(e), "oops")));
   $("mic").addEventListener("change", (e) => save({ mic: e.target.value }));
   $("provider").addEventListener("change", (e) => save({ provider: e.target.value, model: "" }));

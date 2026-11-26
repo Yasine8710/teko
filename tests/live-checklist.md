@@ -177,3 +177,10 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Settings > Voice > Read answers aloud ON. Select a long text, press Rewrite or Explain: the voice starts after the first sentences, while the answer is still appearing, and continues without a long gap or a repeat.
 - [ ] Press Esc while it speaks: the voice stops and the rest is not spoken afterwards.
 - [ ] A short answer (one sentence): it is spoken once, from the start, not twice.
+
+## Voice polish (#35)
+- [ ] Hold the shortcut and speak: rings of sound waves pulse beside Pebble while there is sound, and stop in silence.
+- [ ] Select text in Notepad or Word, hold the shortcut and say "fix this text": the bubble opens with the selection quoted and runs Fix. Try "make this shorter" (runs an Ask about it) and, in French, "traduis ce texte".
+- [ ] Say "what is the capital of France" with text selected: a plain question, the selection is not used.
+- [ ] In an app where Teko cannot read the selection (some Electron apps): the sentence is answered as a plain question, nothing breaks.
+- [ ] Release the shortcut, then press Esc while "Listening to what you said…" shows: the wait ends and the bubble stays; a second Esc closes it.

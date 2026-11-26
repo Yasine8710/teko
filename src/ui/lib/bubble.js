@@ -393,8 +393,15 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     e.preventDefault();
     if (e.repeat) return; // holding Esc must not close the bubble
-    // Esc order: stop speech, then empty a follow-up you started typing, then close.
+    // Esc order: stop voice (a spoken request still being written down), then speech, then empty a
+    // follow-up you started typing, then close.
     const field = e.target;
+    if (voiceId) {
+      voiceId = null;
+      $("status").textContent = "";
+      setState("idle", "idle");
+      return;
+    }
     invoke("stop_speech")
       .then((stopped) => {
         if (stopped) return;
@@ -485,7 +492,10 @@ listen("voice://text", ({ payload }) => {
   if (payload.id !== voiceId) return;
   voiceId = null;
   ask.value = payload.text;
-  run("ask", payload.text);
+  // A spoken "fix this" with a selection runs the built-in action (unless the user hid it).
+  const direct = payload.action && session.actions.some((a) => a.id === payload.action);
+  if (direct) run(payload.action);
+  else run("ask", payload.text);
 });
 listen("voice://error", ({ payload }) => {
   if (payload.id !== voiceId) return;

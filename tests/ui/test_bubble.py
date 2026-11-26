@@ -656,6 +656,45 @@ def test_voice_errors_show_plain_words(browser, base):
     b.shot("11-voice-error.png")
 
 
+def test_spoken_request_about_the_selection_runs_the_named_action(browser, base):
+    b = Bubble(browser, base, ask_state(voice=8))
+    # Rust found a selection the sentence points at and sends the open card with it, then the text.
+    b.emit("bubble://open", text_state(voice=8))
+    b.emit("voice://text", {"id": 8, "text": "fix this text", "action": "fix"})
+    run = b.calls("run_action")[-1]
+    assert run["action"] == {"kind": "run", "id": "fix"}
+    assert b.text("#quote") == SELECTION.strip()
+
+
+def test_spoken_request_without_a_known_verb_asks_about_the_selection(browser, base):
+    b = Bubble(browser, base, ask_state(voice=9))
+    b.emit("bubble://open", text_state(voice=9))
+    b.emit("voice://text", {"id": 9, "text": "make this shorter", "action": None})
+    assert b.calls("run_action")[-1]["action"] == {"kind": "ask", "question": "make this shorter"}
+    assert b.text("#quote") == SELECTION.strip()
+
+
+def test_a_hidden_action_falls_back_to_ask(browser, base):
+    shown = [v for v in views() if v["id"] != "fix"]
+    b = Bubble(browser, base, ask_state(voice=10))
+    b.emit("bubble://open", text_state(voice=10, actions=shown))
+    b.emit("voice://text", {"id": 10, "text": "fix this", "action": "fix"})
+    assert b.calls("run_action")[-1]["action"] == {"kind": "ask", "question": "fix this"}
+
+
+def test_esc_stops_the_voice_wait_first_and_a_second_esc_closes(browser, base):
+    b = Bubble(browser, base, ask_state(voice=11))
+    assert b.text("#status") == "Listening to what you said…"
+    b.page.keyboard.press("Escape")
+    b.page.wait_for_timeout(150)
+    assert b.text("#status") == "", "the wait for the transcript is over"
+    assert b.calls("bubble_close") == [], "the first Esc only stopped the voice"
+    b.emit("voice://text", {"id": 11, "text": "late words"})
+    assert b.calls("run_action") == [], "a late transcript of a stopped request is dropped"
+    b.page.keyboard.press("Escape")
+    wait_for(b.page, "__calls.some(c => c[0] === 'bubble_close')")
+
+
 def test_microphone_notices_on_open(browser, base):
     for code, words in [("no_mic", "No microphone found"), ("mic_blocked", "Windows blocks the microphone"),
                         ("voice_provider", "Voice needs Gemini"), ("mic_failed", "did not work")]:

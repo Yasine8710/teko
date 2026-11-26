@@ -15,7 +15,7 @@ from test_bubble import LANG_FAKE, OPEN, OUT, STUB, serve, take_violations, wait
 DEFAULTS = {
     "dock": "bottom_right", "show_pebble": True, "shortcut": "Ctrl+Alt+Space",
     "tts_voice": "", "tts_speed": 1.0, "read_answers": False,
-    "chat_shortcut": "Alt+Q", "speak_shortcut": "Ctrl+Alt+R", "translate_shortcut": "Ctrl+Alt+T", "command_shortcut": "Ctrl+Alt+G", "command_enabled": True, "find_shortcut": "Ctrl+Alt+F", "find_enabled": True, "brook_shortcut": "Ctrl+Alt+J", "brook_folder": "", "brook_connections": 8, "brook_limit_kbps": 0, "brook_watch_clipboard": False,
+    "chat_shortcut": "Alt+Q", "speak_shortcut": "Ctrl+Alt+R", "translate_shortcut": "Ctrl+Alt+T", "command_shortcut": "Ctrl+Alt+G", "command_enabled": True, "find_shortcut": "Ctrl+Alt+F", "find_enabled": True, "dictate_shortcut": "Ctrl+Alt+M", "dictate_enabled": True, "brook_shortcut": "Ctrl+Alt+J", "brook_folder": "", "brook_connections": 8, "brook_limit_kbps": 0, "brook_watch_clipboard": False,
     "voice_engine": "provider", "provider_voice": "", "sfx_enabled": True, "sfx_volume": 60,
     "pebble_mascot": "pebble", "pebble_life": {"personality": "playful", "custom": [], "energy": 6},
     "provider": "gemini", "model": "", "ui_lang": "en", "mic": "", "crash_reports": False, "rewrite_tone": "default", "translate_target": "", "auto_close_secs": 0,
@@ -688,3 +688,12 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+def test_dictation_shortcut_and_switch_are_in_general(browser, base):
+    s = Settings(browser, base)
+    s.tab("general")
+    assert s.text("#dictate_shortcut") == "Ctrl+Alt+M"
+    assert s.page.is_checked("#dictate_enabled")
+    s.page.uncheck("#dictate_enabled")
+    assert s.calls("save_settings")[-1]["new"]["dictate_enabled"] is False

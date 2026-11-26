@@ -6,6 +6,7 @@ mod bubble;
 mod chat;
 mod commands;
 mod crash;
+mod dictate;
 mod finder;
 mod lock;
 #[cfg(test)]

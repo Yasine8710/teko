@@ -71,7 +71,7 @@ pub(crate) fn too_short(wav_len: usize) -> bool {
 }
 
 /// Notice code for a microphone problem (the bubble shows `err.<code>`).
-fn mic_notice(e: &AudioError) -> &'static str {
+pub(crate) fn mic_notice(e: &AudioError) -> &'static str {
     match e {
         AudioError::NoMicrophone => "no_mic",
         AudioError::Blocked => "mic_blocked",
@@ -80,7 +80,7 @@ fn mic_notice(e: &AudioError) -> &'static str {
 }
 
 /// The microphone level as waves beside Pebble: at most about 3 a second, and only for real sound.
-fn meter(app: &AppHandle) -> impl FnMut(f32) + Send + 'static {
+pub(crate) fn meter(app: &AppHandle) -> impl FnMut(f32) + Send + 'static {
     let app = app.clone();
     let mut last = std::time::Instant::now() - std::time::Duration::from_secs(1);
     move |level| {
@@ -208,6 +208,15 @@ fn open_bubble(app: &AppHandle, voice: u64, notice: Option<&'static str>) {
 
 /// Plain-words error for the bubble.
 async fn transcribe(app: &AppHandle, wav: &[u8]) -> Result<String, String> {
+    transcribe_with(app, wav, SYSTEM).await
+}
+
+/// The same, with a prompt of its own (dictation asks for clean written text).
+pub(crate) async fn transcribe_with(
+    app: &AppHandle,
+    wav: &[u8],
+    system: &str,
+) -> Result<String, String> {
     let s = app
         .state::<State>()
         .0
@@ -223,7 +232,7 @@ async fn transcribe(app: &AppHandle, wav: &[u8]) -> Result<String, String> {
         }
     })?;
     let req = ChatRequest {
-        system: Some(SYSTEM.into()),
+        system: Some(system.into()),
         messages: vec![Message {
             role: Role::User,
             content: vec![Part::Audio {

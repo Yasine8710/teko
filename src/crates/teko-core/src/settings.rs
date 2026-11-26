@@ -62,6 +62,9 @@ pub struct Settings {
     pub brook_watch_clipboard: bool,
     /// Brook: opens the card to type or paste a link.
     pub brook_shortcut: String,
+    /// Dictation: hold it, speak, and the words are typed into the app that has the cursor.
+    pub dictate_shortcut: String,
+    pub dictate_enabled: bool,
     /// AI provider: gemini, anthropic, openai or ollama. Its key lives in Credential Manager.
     pub provider: String,
     /// Empty: the provider's default model.
@@ -130,6 +133,8 @@ impl Default for Settings {
             brook_limit_kbps: 0,
             brook_watch_clipboard: false,
             brook_shortcut: "Ctrl+Alt+J".into(),
+            dictate_shortcut: "Ctrl+Alt+M".into(),
+            dictate_enabled: true,
             provider: "gemini".into(),
             model: String::new(),
             ui_lang: "en".into(),
@@ -156,7 +161,7 @@ impl Default for Settings {
 }
 
 impl Settings {
-    pub fn shortcuts(&self) -> [&str; 7] {
+    pub fn shortcuts(&self) -> [&str; 8] {
         [
             &self.shortcut,
             &self.chat_shortcut,
@@ -165,6 +170,7 @@ impl Settings {
             &self.command_shortcut,
             &self.find_shortcut,
             &self.brook_shortcut,
+            &self.dictate_shortcut,
         ]
     }
 }
@@ -318,7 +324,8 @@ mod tests {
                 "Ctrl+Alt+T",
                 "Ctrl+Alt+G",
                 "Ctrl+Alt+F",
-                "Ctrl+Alt+J"
+                "Ctrl+Alt+J",
+                "Ctrl+Alt+M"
             ]
         );
         assert_eq!(s.menu_style, MenuStyle::Ring);

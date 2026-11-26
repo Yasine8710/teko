@@ -33,6 +33,12 @@ fn register(app: &AppHandle, slot: Slot, key: Shortcut) -> Result<(), String> {
         .on_shortcut(key, move |app, _, ev| {
             if slot == Slot::Main {
                 on_event(app, ev.state);
+            } else if slot == Slot::Dictate {
+                // Hold to talk: the words are typed when the keys are let go.
+                match ev.state {
+                    ShortcutState::Pressed => crate::dictate::press(app),
+                    ShortcutState::Released => crate::dictate::release(app),
+                }
             } else if ev.state == ShortcutState::Pressed {
                 let a = app.clone();
                 let _ = app.run_on_main_thread(move || match slot {
@@ -42,7 +48,7 @@ fn register(app: &AppHandle, slot: Slot, key: Shortcut) -> Result<(), String> {
                     Slot::Command => crate::agent::toggle(&a),
                     Slot::Find => crate::finder::toggle(&a),
                     Slot::Download => crate::brook::toggle_entry(&a),
-                    Slot::Main => {}
+                    Slot::Main | Slot::Dictate => {}
                 });
             }
         })

@@ -6,7 +6,7 @@ const { invoke } = window.__TAURI__.core;
 const $ = (id) => document.getElementById(id);
 
 const CHECKS = ["capture", "ocr", "mic", "speaker", "search", "provider", "internet"];
-const SHORTCUTS = ["shortcut", "chat_shortcut", "speak_shortcut", "translate_shortcut", "command_shortcut", "find_shortcut", "brook_shortcut"];
+const SHORTCUTS = ["shortcut", "chat_shortcut", "speak_shortcut", "translate_shortcut", "command_shortcut", "find_shortcut", "brook_shortcut", "dictate_shortcut"];
 const MODIFIER_CODES = /^(Control|Shift|Alt|Meta)(Left|Right)$/;
 
 let cur = null; // the settings in force
@@ -40,6 +40,7 @@ function fill() {
   $("sfx_enabled").checked = cur.sfx_enabled ?? true;
   $("command_enabled").checked = cur.command_enabled ?? true;
   $("find_enabled").checked = cur.find_enabled ?? true;
+  $("dictate_enabled").checked = cur.dictate_enabled ?? true;
   $("screenshot_save").checked = cur.screenshot_save ?? false;
   $("brook_folder").value = cur.brook_folder ?? "";
   $("brook_connections").value = cur.brook_connections ?? 8;
@@ -507,6 +508,7 @@ async function main() {
   $("sfx_enabled").addEventListener("change", (e) => save({ sfx_enabled: e.target.checked }));
   $("command_enabled").addEventListener("change", (e) => save({ command_enabled: e.target.checked }));
   $("find_enabled").addEventListener("change", (e) => save({ find_enabled: e.target.checked }));
+  $("dictate_enabled").addEventListener("change", (e) => save({ dictate_enabled: e.target.checked }));
   $("screenshot_save").addEventListener("change", (e) => save({ screenshot_save: e.target.checked }));
   $("brook_folder").addEventListener("change", (e) => save({ brook_folder: e.target.value.trim() }));
   $("brook_connections").addEventListener("input", (e) => { $("brook-connections-value").textContent = e.target.value; });

@@ -29,7 +29,7 @@ fn settings(app: &AppHandle) -> Settings {
         .clone()
 }
 
-fn notice(app: &AppHandle, code: &'static str) {
+pub(crate) fn notice(app: &AppHandle, code: &'static str) {
     let a = app.clone();
     let s = settings(app);
     let _ = app.run_on_main_thread(move || {

@@ -191,3 +191,11 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Leave Teko and Pebble alone for 10 minutes with the bubble closed: Pebble falls asleep (sleeping face). Press the shortcut: it wakes at once and the bubble opens.
 - [ ] Read aloud: Pebble reacts when the voice starts, back to idle when it ends.
 - [ ] Settings > Pebble > Show Pebble off: no sleeping or reactions appear anywhere.
+
+## Dictation (#41)
+- [ ] Click into Notepad, hold Ctrl+Alt+M, say "um so this is a test", let go: "So this is a test." is typed at the cursor. The clipboard you had before is back after.
+- [ ] Same in Word, Chrome (a text box), VS Code and a chat app. In a French and an Arabic sentence too.
+- [ ] Click a password field (a login page), hold the shortcut: a notice says Teko does not type there and nothing is recorded or typed.
+- [ ] Hold the shortcut over an app running as administrator: a notice says Teko cannot type there.
+- [ ] Settings > General > Dictation off: the shortcut shows "Dictation is off". Change the shortcut: the new keys work, the old ones do not.
+- [ ] A very short tap (under half a second): nothing is typed, no error.

@@ -2,6 +2,7 @@
 pub mod actions;
 pub mod command;
 pub mod crash;
+pub mod dictation;
 pub mod diff;
 pub mod dock;
 pub mod endpoint;

@@ -11,6 +11,13 @@ Owner: Yassine (they/them). Wants short replies, previews before UI work, and ev
 - Not verified live: the voice command with a working microphone (owner's mic is muted in Windows), Guide on two monitors and at 125%/150% scale, Guide narration, dictation and memory in daily use.
 - Known Guide refinements wanted: Pebble can cover a neighbouring control, the tip card can overlap controls, one AI call per click, tutorials that must open a program first are untested.
 
+## Heads-up for everyone (2026-11-27, 0.15.0): the mascot is now Kumo
+- The owner chose **Kumo**, a soft 3D cloud, as Teko's mascot and identity. It is the default mascot and the app icon (blue rounded tile).
+- Every user-facing "Pebble" now says **Kumo** in all five `i18n/*.json` files, the tray menu (`main.rs`) and `agent.html`. New UI strings must say Kumo. Only the picker tile `mascot.pebble` keeps the old name, because Pebble is still one of the five mascots.
+- Code, crates, files and settings keys keep the `pebble` names (`teko-pebble`, `pebble.rs`, `show_pebble`, `pebble_mascot`, `pebble_life`). Do not rename them: saved settings files depend on them.
+- Default `pebble_mascot` is `"kumo"`; an unknown id falls back to Kumo. UI tests expect Kumo (`test_settings.py` tab names and mascot tiles, `test_chat.py` "Kumo is here").
+- Art: `node scripts/gen_mascots.mjs` writes `data/brand/mascots/kumo.{svg,parts}` (it also rewrites the other mascots' parts with LF endings only; `git checkout --` those). App icons: `python scripts/export_brand.py` (Inkscape), then delete the `android/`, `ios/` and `icon.icns` it creates in `src/app/icons`.
+
 ## Layout (Rust workspace in `src/`, Tauri 2 app)
 | Path | What |
 |---|---|

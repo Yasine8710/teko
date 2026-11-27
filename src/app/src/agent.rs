@@ -557,11 +557,15 @@ async fn execute(app: &AppHandle, id: u64, prepared: Prepared) {
         app.clone(),
         run().as_ref().map(|r| (r.token.clone(), r.target)),
     );
-    let Some((token, target)) = token else { return };
+    let Some((token, mut target)) = token else {
+        return;
+    };
     let outcome = tauri::async_runtime::spawn_blocking(move || {
         let mut done: Vec<String> = Vec::new();
         let mut shown = 0usize;
-        for (i, step) in prepared.plan.steps.iter().enumerate() {
+        let mut work = Work::default();
+        let steps = &prepared.plan.steps;
+        for (i, step) in steps.iter().enumerate() {
             if matches!(step, Step::Heard(_) | Step::Refuse(_)) {
                 continue;
             }
@@ -575,7 +579,32 @@ async fn execute(app: &AppHandle, id: u64, prepared: Prepared) {
                 json!({"i": shown, "state": "run"}),
             );
             let mut undo: Vec<Undo> = Vec::new();
-            let result = run_step(&app2, target, step, &prepared.files[i], &mut undo);
+            // The window may have changed since the plan was checked: check where it acts now.
+            let refused = step
+                .touches_screen()
+                .then(|| command::refusal_for(step, &control::context(target)))
+                .flatten();
+            let before = foreground::get();
+            let result = match refused {
+                Some(why) => Err(why),
+                None => run_step(
+                    &app2,
+                    target,
+                    step,
+                    &prepared.files[i],
+                    &mut undo,
+                    &mut work,
+                ),
+            };
+            if result.is_ok()
+                && step.opens_window()
+                && steps[i + 1..].iter().any(Step::touches_screen)
+            {
+                let now = control::wait_new_foreground(before, Duration::from_secs(10));
+                if now != before {
+                    target = now;
+                }
+            }
             if let Some(r) = run().as_mut().filter(|r| r.id == id) {
                 r.undo.extend(undo);
             }
@@ -650,14 +679,46 @@ async fn execute(app: &AppHandle, id: u64, prepared: Prepared) {
     linger(app, id);
 }
 
+/// What one command has made so far: its folder and the files it wrote there.
+#[derive(Default)]
+struct Work {
+    folder: Option<PathBuf>,
+    written: Vec<PathBuf>,
+}
+
 fn run_step(
     app: &AppHandle,
     target: isize,
     step: &Step,
     files: &[String],
     undo: &mut Vec<Undo>,
+    work: &mut Work,
 ) -> Result<String, String> {
+    let folder = work.folder.clone().ok_or("I lost track of the folder.");
     match step {
+        Step::Folder { place, name } => {
+            work.folder = Some(control::make_folder(*place, name)?);
+            Ok(format!("Made the folder {name}"))
+        }
+        Step::WriteFile { name, content } => {
+            let dir = folder?;
+            let again = work.written.contains(&dir.join(name));
+            let path = control::write_file(&dir, name, content, again)?;
+            if !again {
+                work.written.push(path);
+            }
+            Ok(format!("Wrote {name}"))
+        }
+        Step::OpenFolder(opener) => control::open_folder_in(&folder?, *opener),
+        Step::Serve(page) => {
+            let port = crate::serve::serve(&folder?).map_err(|e| {
+                log(&format!("local website failed: {e}"));
+                "I couldn't start the local website."
+            })?;
+            let url = format!("http://127.0.0.1:{port}/{page}");
+            control::open(&url)?;
+            Ok(format!("Opened {url}"))
+        }
         Step::VolumeSet(v) => {
             let (prev, _) = control::volume()?;
             control::set_volume(*v)?;

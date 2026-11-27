@@ -144,7 +144,7 @@ pub fn downloads_folder() -> Option<PathBuf> {
     known_folder(&FOLDERID_Downloads)
 }
 
-fn known_folder(id: &GUID) -> Option<PathBuf> {
+pub(crate) fn known_folder(id: &GUID) -> Option<PathBuf> {
     unsafe {
         let p = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok()?;
         let s = p.to_string().ok();

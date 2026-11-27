@@ -146,6 +146,10 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [x] Timer: "timer 10 seconds" chimes + notification after 10 s.
 - [x] Non-Gemini provider: plain notice. Command switch off in Settings: notice.
 - [x] Measure press-to-done for 3 simple commands (target: 1-3 s after you stop talking).
+- [ ] "Create a folder called calculator, open it in VS Code, make a calculator in HTML, CSS and JS, and open it in a local website": every step ticks (folder on the Desktop, 3 files, VS Code opens the folder, browser opens http://127.0.0.1:port/index.html) and the calculator works.
+- [ ] Same command again: the folder is reused and it stops at the first file with "already exists ... I don't overwrite your files."
+- [ ] "Open Notepad and type hello": hello lands in the new Notepad, not in the window that was in front.
+- [ ] Esc while Pebble is still listening, 10 times in a row: the card says Stopped and Teko never freezes.
 
 ## Finder (Ctrl+Alt+F, or Finder in the ring)
 - [ ] Press Ctrl+Alt+F: Pebble-pill grows at the top of the screen, input is focused, sound plays.

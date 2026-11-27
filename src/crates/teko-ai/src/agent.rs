@@ -15,8 +15,9 @@ use crate::{
     ProviderConfig,
 };
 
-/// A plan is a short answer; wait longer than a chat's first byte, not forever.
-pub const PLAN_TIMEOUT: Duration = Duration::from_secs(25);
+/// A plan can carry whole files (a small website), and the answer only starts once it is all
+/// written: wait well past a chat's first byte, not forever.
+pub const PLAN_TIMEOUT: Duration = Duration::from_secs(90);
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct FunctionCall {

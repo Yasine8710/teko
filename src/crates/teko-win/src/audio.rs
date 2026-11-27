@@ -268,11 +268,12 @@ impl Recorder {
 }
 
 impl Drop for Recorder {
+    /// Tells the capture thread to stop and does not wait for it: the caller may hold a lock the
+    /// level callback needs, and joining there froze the app (voice command cancelled while
+    /// listening). The thread ends on its own within one buffer.
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
-        if let Some(t) = self.thread.take() {
-            let _ = t.join();
-        }
+        drop(self.thread.take());
     }
 }
 

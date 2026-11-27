@@ -8,7 +8,7 @@
 use crate::foreground::{self, hwnd};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-use teko_core::command::{Context, MediaAction, WindowAction};
+use teko_core::command::{Context, MediaAction, Opener, Place, WindowAction};
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
@@ -610,6 +610,82 @@ pub fn open_file(p: &Path) -> Plain<String> {
     })
 }
 
+/// Makes `name` on the Desktop, in Documents or in Downloads (an existing folder is used as is).
+pub fn make_folder(place: Place, name: &str) -> Plain<PathBuf> {
+    use windows::Win32::UI::Shell::{FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads};
+    let id = match place {
+        Place::Desktop => FOLDERID_Desktop,
+        Place::Documents => FOLDERID_Documents,
+        Place::Downloads => FOLDERID_Downloads,
+    };
+    let base = crate::search::known_folder(&id).ok_or("I couldn't find that folder.")?;
+    let dir = base.join(name);
+    std::fs::create_dir_all(&dir).map_err(|_| "Windows wouldn't let me make that folder.")?;
+    Ok(dir)
+}
+
+/// Writes `rel` ("index.html", "css/style.css") inside `folder`. An existing file is only replaced
+/// when `may_replace` (this command wrote it), so nothing the person made is overwritten.
+pub fn write_file(folder: &Path, rel: &str, content: &str, may_replace: bool) -> Plain<PathBuf> {
+    let path = folder.join(rel);
+    if !path.starts_with(folder) || rel.contains("..") {
+        return Err("That file would land outside the folder.".into());
+    }
+    if path.exists() && !may_replace {
+        return Err(format!(
+            "{rel} already exists there, and I don't overwrite your files."
+        ));
+    }
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|_| "Windows wouldn't let me make that folder.")?;
+    }
+    std::fs::write(&path, content).map_err(|_| format!("Windows wouldn't let me write {rel}."))?;
+    Ok(path)
+}
+
+/// VS Code's program, from its usual install places (user and machine installs).
+fn vscode() -> Option<PathBuf> {
+    [
+        ("LOCALAPPDATA", r"Programs\Microsoft VS Code\Code.exe"),
+        ("ProgramFiles", r"Microsoft VS Code\Code.exe"),
+        ("ProgramFiles(x86)", r"Microsoft VS Code\Code.exe"),
+    ]
+    .iter()
+    .filter_map(|(var, rest)| Some(PathBuf::from(std::env::var_os(var)?).join(rest)))
+    .find(|p| p.is_file())
+}
+
+pub fn open_folder_in(folder: &Path, app: Opener) -> Plain<String> {
+    match app {
+        Opener::Explorer => {
+            shell_open(&folder.to_string_lossy(), None).map(|_| "Opened the folder".into())
+        }
+        Opener::VsCode => {
+            let code = vscode().ok_or("I couldn't find VS Code on this PC.")?;
+            shell_open(
+                &code.to_string_lossy(),
+                Some(&format!("\"{}\"", folder.display())),
+            )
+            .map(|_| "Opened it in VS Code".into())
+        }
+    }
+}
+
+/// Waits for a window other than `before` to come to the front (an app that was just opened),
+/// then a moment more so it is ready for keys. `before` when nothing new showed up in time.
+pub fn wait_new_foreground(before: isize, timeout: Duration) -> isize {
+    let end = std::time::Instant::now() + timeout;
+    while std::time::Instant::now() < end {
+        let now = foreground::get();
+        if now != 0 && now != before {
+            std::thread::sleep(Duration::from_millis(600));
+            return foreground::get();
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    before
+}
+
 pub fn reveal(p: &Path) -> Plain<String> {
     shell_open(
         "explorer.exe",
@@ -672,6 +748,23 @@ pub fn recycle(paths: &[PathBuf]) -> Plain<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn files_are_written_inside_the_folder_and_never_over_the_persons_own() {
+        let dir = std::env::temp_dir().join(format!("teko-write-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = write_file(&dir, "css/style.css", "body{}", false).unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "body{}");
+        assert!(write_file(&dir, "css/style.css", "x", false)
+            .unwrap_err()
+            .contains("don't overwrite"));
+        write_file(&dir, "css/style.css", "b{}", true).unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "b{}");
+        assert!(write_file(&dir, "../out.txt", "x", false).is_err());
+        assert!(!dir.parent().unwrap().join("out.txt").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn what_is_opened_is_classified_and_programs_by_path_are_refused() {

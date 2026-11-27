@@ -7,10 +7,12 @@
 use serde_json::{json, Value};
 
 /// A request with more steps than this is refused as probably confused.
-pub const MAX_STEPS: usize = 12;
+pub const MAX_STEPS: usize = 20;
 /// The longest text Pebble will type for the person in one step.
 pub const MAX_TYPE_CHARS: usize = 500;
 const MAX_TIMER_SECS: u32 = 24 * 3600;
+/// The largest file Pebble writes for the person in one step (characters).
+pub const MAX_FILE_CHARS: usize = 100_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MuteMode {
@@ -45,6 +47,21 @@ pub enum FileAction {
     Recycle,
 }
 
+/// Where a new folder goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    Desktop,
+    Documents,
+    Downloads,
+}
+
+/// What opens the command's folder.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Opener {
+    VsCode,
+    Explorer,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Step {
     /// What the AI understood the person said; shown, never acted on.
@@ -72,6 +89,19 @@ pub enum Step {
     Guide(String),
     /// Let the person mark something on screen, then ask about it (Highlight and ask).
     Highlight,
+    /// Make (or reuse) a folder; the file steps after it work inside it.
+    Folder {
+        place: Place,
+        name: String,
+    },
+    /// Write a new file in the command's folder (`name` may hold subfolders, "css/style.css").
+    WriteFile {
+        name: String,
+        content: String,
+    },
+    OpenFolder(Opener),
+    /// Show a page of the command's folder as a website on this PC only (127.0.0.1).
+    Serve(String),
     Refuse(String),
 }
 
@@ -180,6 +210,25 @@ fn text_arg(a: &Value, key: &str, max: usize) -> Result<String, PlanError> {
     Ok(t.to_string())
 }
 
+/// A file or folder name Windows accepts and that cannot climb out of where it is put.
+fn plain_name(n: &str) -> bool {
+    !(n.is_empty()
+        || n.contains(['\\', '/', ':', '*', '?', '"', '<', '>', '|'])
+        || n == "."
+        || n == ".."
+        || n.ends_with(['.', ' ']))
+}
+
+/// "index.html" or "css/style.css": parts that are plain names, at most four deep.
+fn relative_path(a: &Value, key: &str) -> Result<String, PlanError> {
+    let t = text_arg(a, key, 200)?.replace('\\', "/");
+    let parts: Vec<&str> = t.split('/').collect();
+    if parts.len() > 4 || !parts.iter().all(|p| plain_name(p)) {
+        return invalid("that is not a file name inside the folder");
+    }
+    Ok(parts.join("/"))
+}
+
 fn invalid<T>(what: &str) -> Result<T, PlanError> {
     Err(PlanError::Invalid(what.into()))
 }
@@ -244,10 +293,7 @@ impl Step {
                 };
                 let new_name = if action == FileAction::Rename {
                     let n = text_arg(a, "new_name", 150)?;
-                    if n.contains(['\\', '/', ':', '*', '?', '"', '<', '>', '|'])
-                        || n == "."
-                        || n == ".."
-                    {
+                    if !plain_name(&n) {
                         return invalid("that is not a file name");
                     }
                     Some(n)
@@ -278,9 +324,89 @@ impl Step {
             "lock" => Step::Lock,
             "highlight" => Step::Highlight,
             "guide" => Step::Guide(text_arg(a, "goal", 200)?),
+            "folder" => {
+                let name = text_arg(a, "name", 80)?;
+                if !plain_name(&name) {
+                    return invalid("that is not a folder name");
+                }
+                let place = match a["place"].as_str().unwrap_or("desktop") {
+                    "desktop" => Place::Desktop,
+                    "documents" => Place::Documents,
+                    "downloads" => Place::Downloads,
+                    _ => return invalid("folder place"),
+                };
+                Step::Folder { place, name }
+            }
+            "write_file" => {
+                let name = relative_path(a, "name")?;
+                let ext = name
+                    .rsplit_once('.')
+                    .map_or("", |(_, e)| e)
+                    .to_ascii_lowercase();
+                // A .js file is a web page's script; the rest only ever run programs.
+                if ext != "js" && RUNNABLE.contains(&ext.as_str()) {
+                    return invalid("Pebble does not write programs that Windows runs");
+                }
+                let content = a["content"].as_str().unwrap_or_default();
+                if content.trim().is_empty()
+                    || content.chars().count() > MAX_FILE_CHARS
+                    || content
+                        .chars()
+                        .any(|c| c.is_control() && !matches!(c, '\n' | '\t' | '\r'))
+                {
+                    return invalid("`content` is missing or not usable");
+                }
+                Step::WriteFile {
+                    name,
+                    content: content.to_string(),
+                }
+            }
+            "open_folder" => Step::OpenFolder(match a["app"].as_str() {
+                Some("vscode") => Opener::VsCode,
+                Some("explorer") => Opener::Explorer,
+                _ => return invalid("open_folder app"),
+            }),
+            "serve" => {
+                let page = if a["page"].as_str().is_some_and(|p| !p.trim().is_empty()) {
+                    relative_path(a, "page")?
+                } else {
+                    "index.html".into()
+                };
+                if !(page.ends_with(".html") || page.ends_with(".htm")) {
+                    return invalid("serve needs an .html page");
+                }
+                Step::Serve(page)
+            }
             "refuse" => Step::Refuse(text_arg(a, "reason", 300)?),
             other => return Err(PlanError::Invalid(format!("unknown function {other}"))),
         })
+    }
+
+    /// Types, presses or clicks in the window in front.
+    pub fn touches_screen(&self) -> bool {
+        matches!(self, Step::TypeText(_) | Step::Press(_) | Step::Keys(_))
+    }
+
+    /// Brings a new window to the front: the screen steps after it act there.
+    pub fn opens_window(&self) -> bool {
+        matches!(
+            self,
+            Step::Open(_)
+                | Step::OpenFolder(_)
+                | Step::Serve(_)
+                | Step::Files {
+                    action: FileAction::Open | FileAction::Reveal,
+                    ..
+                }
+        )
+    }
+
+    /// Needs the folder a `Folder` step made earlier in the same plan.
+    fn in_folder(&self) -> bool {
+        matches!(
+            self,
+            Step::WriteFile { .. } | Step::OpenFolder(_) | Step::Serve(_)
+        )
     }
 
     /// Does this step need the person's OK, and why.
@@ -366,6 +492,18 @@ impl Step {
             Step::Lock => "Lock the PC".into(),
             Step::Highlight => "Mark something on screen".into(),
             Step::Guide(goal) => format!("Show you how: {goal}"),
+            Step::Folder { place, name } => format!(
+                "Make the folder “{name}” in {}",
+                match place {
+                    Place::Desktop => "Desktop",
+                    Place::Documents => "Documents",
+                    Place::Downloads => "Downloads",
+                }
+            ),
+            Step::WriteFile { name, .. } => format!("Write {name}"),
+            Step::OpenFolder(Opener::VsCode) => "Open the folder in VS Code".into(),
+            Step::OpenFolder(Opener::Explorer) => "Open the folder in File Explorer".into(),
+            Step::Serve(page) => format!("Show {page} as a local website"),
             Step::Refuse(_) => "Can’t do that".into(),
         }
     }
@@ -460,6 +598,16 @@ impl Plan {
         if acting > MAX_STEPS {
             return Err(PlanError::TooManySteps);
         }
+        let first_folder = steps.iter().position(|s| matches!(s, Step::Folder { .. }));
+        if steps
+            .iter()
+            .enumerate()
+            .any(|(i, s)| s.in_folder() && first_folder.is_none_or(|f| f > i))
+        {
+            return Err(PlanError::Invalid(
+                "a file step needs a folder step before it".into(),
+            ));
+        }
         // A step the same as the one before it, three times, is a stuck model.
         if steps
             .windows(3)
@@ -515,8 +663,7 @@ pub struct Context {
 
 /// Why a step must not run here, in plain words; None when it may.
 pub fn refusal_for(step: &Step, ctx: &Context) -> Option<String> {
-    let touches_screen = matches!(step, Step::TypeText(_) | Step::Press(_) | Step::Keys(_));
-    if touches_screen {
+    if step.touches_screen() {
         if ctx.focused_is_password {
             return Some("I don't type into or press things on password fields.".into());
         }
@@ -582,10 +729,13 @@ pub fn prepare(
     }
     let mut files = vec![Vec::new(); plan.steps.len()];
     let mut ask = Vec::new();
+    // After a step that opens a window, screen steps act there: the runner checks them then.
+    let mut opened = false;
     for (i, step) in plan.steps.iter().enumerate() {
-        if let Some(why) = refusal_for(step, ctx) {
+        if let Some(why) = refusal_for(step, ctx).filter(|_| !opened) {
             return Err(why);
         }
+        opened |= step.opens_window();
         let Step::Files { query, action, .. } = step else {
             if step.risk() == Risk::Ask {
                 ask.push(Ask {
@@ -686,6 +836,10 @@ pub fn declarations() -> Value {
         {"name": "timer", "description": "Start a timer.", "parameters": {"type": "object", "properties": {"seconds": {"type": "integer"}, "label": s("what it is for")}, "required": ["seconds"]}},
         {"name": "lock", "description": "Lock the PC.", "parameters": {"type": "object", "properties": {}}},
         {"name": "highlight", "description": "Let the person mark something on their screen with the pointer and then say or pick what to do with it (\"highlight this\", \"let me show you something\", \"mark this on my screen\").", "parameters": {"type": "object", "properties": {}}},
+        {"name": "folder", "description": "Make a new folder (or use the one with that name) on the Desktop, in Documents or in Downloads. Every write_file, open_folder and serve after it works in this folder.", "parameters": {"type": "object", "properties": {"name": s("the folder name"), "place": {"type": "string", "enum": ["desktop", "documents", "downloads"]}}, "required": ["name"]}},
+        {"name": "write_file", "description": "Write one new file in the folder: its full, complete, working content (never a placeholder or a summary). One call per file.", "parameters": {"type": "object", "properties": {"name": s("file name, may include a subfolder, e.g. index.html or css/style.css"), "content": s("the whole file")}, "required": ["name", "content"]}},
+        {"name": "open_folder", "description": "Open the folder in VS Code (a code editor) or in File Explorer.", "parameters": {"type": "object", "properties": {"app": {"type": "string", "enum": ["vscode", "explorer"]}}, "required": ["app"]}},
+        {"name": "serve", "description": "Run the folder as a local website on this PC and open a page of it in the browser (\"open it in a local website\", \"run it on localhost\", \"preview it\").", "parameters": {"type": "object", "properties": {"page": s("the page to open, default index.html")}}},
         {"name": "guide", "description": "Use when the person asks HOW to do something, WHERE something is, or asks to be shown, guided or taught a program or setting (\"show me how to\", \"where do I find\", \"teach me\", \"guide me\"). Teko then points at the controls on their screen step by step. Do not use it when they only want something done for them.", "parameters": {"type": "object", "properties": {"goal": s("what they want to learn to do, in their words")}, "required": ["goal"]}},
         {"name": "refuse", "description": "Use when the request is unsafe or impossible: payments, banking, passwords, administrator windows, running programs by path.", "parameters": {"type": "object", "properties": {"reason": s("one plain sentence for the person")}, "required": ["reason"]}}
     ]}])
@@ -695,6 +849,8 @@ pub fn declarations() -> Value {
 pub const SYSTEM: &str = "You control a Windows PC for the person who is speaking to you. Answer ONLY with function calls, in the order they must run. \
 Always call `heard` first. Work out EVERY separate thing the person asked for and make one call for each; a request with two parts needs two calls. \
 When the person asks how to do something, where something is, or to be shown or taught, call `guide` with their goal instead of doing it. Prefer the simplest function: `open` for apps, sites and settings pages, `volume`/`mute`/`media`/`window` for those, `files` for anything about a file, `press` for a button in the current window. \
+To build something (a website, a small app, a page, a script): call `folder`, then `write_file` once for EVERY file with its complete working content, then `open_folder` and `serve` when asked. Never type code into an editor with `type_text`; write it with `write_file`. \
+Plan the WHOLE request to the end in this one answer: never stop after the first part. After `open`, the next `type_text`, `press` and `keys` act in the window that opened. \
 Never invent file paths, passwords or addresses you do not know. If the request is unsafe or impossible, call `refuse` with a short plain reason.";
 
 #[cfg(test)]
@@ -741,6 +897,112 @@ mod tests {
             Err(PlanError::Invalid(_))
         ));
         assert!(SYSTEM.contains("`guide`"));
+    }
+
+    #[test]
+    fn build_a_calculator_and_show_it_is_one_plan_that_runs_to_the_end_without_asking() {
+        let p = Plan::from_calls(&[
+            heard(),
+            call("folder", json!({"name": "calculator"})),
+            call(
+                "write_file",
+                json!({"name": "index.html", "content": "<!doctype html>"}),
+            ),
+            call(
+                "write_file",
+                json!({"name": "css\\style.css", "content": "body{}"}),
+            ),
+            call(
+                "write_file",
+                json!({"name": "app.js", "content": "let x = 1;\n"}),
+            ),
+            call("open_folder", json!({"app": "vscode"})),
+            call("serve", json!({})),
+        ])
+        .unwrap();
+        let steps: Vec<String> = p.actions().map(Step::describe).collect();
+        assert_eq!(
+            steps,
+            [
+                "Make the folder “calculator” in Desktop",
+                "Write index.html",
+                "Write css/style.css",
+                "Write app.js",
+                "Open the folder in VS Code",
+                "Show index.html as a local website"
+            ]
+        );
+        assert!(
+            p.needs_ok().is_empty(),
+            "new files in a new folder need no yes"
+        );
+        assert!(prepare(p, &ctx(), &|_| vec![]).unwrap().ask.is_empty());
+        assert!(SYSTEM.contains("`write_file`") && SYSTEM.contains("WHOLE request"));
+    }
+
+    #[test]
+    fn file_steps_stay_inside_the_folder_and_never_write_programs() {
+        let folder = || call("folder", json!({"name": "site", "place": "documents"}));
+        let write = |name: &str| call("write_file", json!({"name": name, "content": "x"}));
+        for bad in [
+            vec![write("index.html")],
+            vec![call("serve", json!({})), folder()],
+            vec![call("open_folder", json!({"app": "vscode"}))],
+            vec![folder(), write("../evil.html")],
+            vec![folder(), write("C:\\Windows\\x.html")],
+            vec![folder(), write("run.bat")],
+            vec![folder(), write("tool.EXE")],
+            vec![folder(), write("a/b/c/d/e.txt")],
+            vec![
+                folder(),
+                call("write_file", json!({"name": "a.txt", "content": "  "})),
+            ],
+            vec![folder(), call("write_file", json!({"name": "a.txt"}))],
+            vec![folder(), call("serve", json!({"page": "app.js"}))],
+            vec![folder(), call("open_folder", json!({"app": "cmd"}))],
+            vec![call("folder", json!({"name": ".."}))],
+            vec![call("folder", json!({"name": "a\\b"}))],
+            vec![call("folder", json!({"name": "x", "place": "windows"}))],
+        ] {
+            assert!(
+                matches!(Plan::from_calls(&bad), Err(PlanError::Invalid(_))),
+                "{bad:?}"
+            );
+        }
+        let big = "x".repeat(MAX_FILE_CHARS + 1);
+        assert!(Plan::from_calls(&[
+            folder(),
+            call("write_file", json!({"name": "a.txt", "content": big}))
+        ])
+        .is_err());
+        let ok = Plan::from_calls(&[
+            folder(),
+            write("js/app.js"),
+            call("serve", json!({"page": "about.html"})),
+        ])
+        .unwrap();
+        assert_eq!(ok.steps[2], Step::Serve("about.html".into()));
+        assert_eq!(
+            ok.steps[0],
+            Step::Folder {
+                place: Place::Documents,
+                name: "site".into()
+            }
+        );
+    }
+
+    #[test]
+    fn screen_steps_after_opening_something_act_in_what_opened() {
+        assert!(Step::Open("notepad".into()).opens_window());
+        assert!(Step::OpenFolder(Opener::VsCode).opens_window());
+        assert!(Step::Serve("index.html".into()).opens_window());
+        assert!(!Step::VolumeSet(3).opens_window());
+        assert!(Step::TypeText("hi".into()).touches_screen());
+        assert!(!Step::WriteFile {
+            name: "a".into(),
+            content: "b".into()
+        }
+        .touches_screen());
     }
 
     #[test]
@@ -826,13 +1088,13 @@ mod tests {
 
     #[test]
     fn too_many_steps_or_a_stuck_repeat_is_refused() {
-        let many: Vec<Call> = (0..13).map(|i| call("volume", json!({"set": i}))).collect();
+        let many: Vec<Call> = (0..21).map(|i| call("volume", json!({"set": i}))).collect();
         assert_eq!(
             Plan::from_calls(&many).unwrap_err(),
             PlanError::TooManySteps
         );
-        let twelve: Vec<Call> = (0..12).map(|i| call("volume", json!({"set": i}))).collect();
-        assert!(Plan::from_calls(&twelve).is_ok());
+        let twenty: Vec<Call> = (0..20).map(|i| call("volume", json!({"set": i}))).collect();
+        assert!(Plan::from_calls(&twenty).is_ok());
         let stuck = vec![call("press", json!({"name": "Next"})); 3];
         assert!(matches!(
             Plan::from_calls(&stuck),
@@ -1050,6 +1312,10 @@ mod tests {
                 "timer",
                 "lock",
                 "highlight",
+                "folder",
+                "write_file",
+                "open_folder",
+                "serve",
                 "guide",
                 "refuse"
             ]
@@ -1188,6 +1454,25 @@ mod tests {
                 .unwrap_err()
                 .contains("payment, bank"),
             "even the harmless step does not run"
+        );
+    }
+
+    #[test]
+    fn typing_after_opening_an_app_is_judged_by_that_app_not_the_window_in_front() {
+        let shell = Context {
+            program: "powershell.exe".into(),
+            ..ctx()
+        };
+        let typed_here = Plan::from_calls(&[call("type_text", json!({"text": "hi"}))]).unwrap();
+        assert!(prepare(typed_here, &shell, &|_| vec![]).is_err());
+        let opened_first = Plan::from_calls(&[
+            call("open", json!({"target": "notepad"})),
+            call("type_text", json!({"text": "hi"})),
+        ])
+        .unwrap();
+        assert!(
+            prepare(opened_first, &shell, &|_| vec![]).is_ok(),
+            "the runner checks Notepad when it gets there"
         );
     }
 

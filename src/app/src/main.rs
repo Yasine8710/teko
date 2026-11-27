@@ -18,6 +18,7 @@ mod onboarding;
 mod pebble;
 mod read_aloud;
 mod screen_tools;
+mod serve;
 mod settings_win;
 mod sfx;
 mod shortcut;

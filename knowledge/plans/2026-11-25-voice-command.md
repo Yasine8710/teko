@@ -42,3 +42,11 @@ New sounds: listen start, word tick, plan ready, step done (rising scale), needs
 4. teko-agent: the runner (approval, Esc, undo, audit without content), fake-AI end-to-end tests.
 5. UI: listening ring, transcript, steps, approval card, result and Undo; sounds; settings (shortcut, which lanes, screenshot lane off by default). UI tests.
 6. Real-app check, live checklist, then build and install only on the owner's word.
+
+## Update 2026-11-27: whole tasks in one plan, and the freeze
+- Owner: complex requests stopped at the first part, and Teko sometimes froze (killed in Task Manager).
+- Freeze: `cancel()` held the RUN lock while dropping the Recorder, whose Drop joined the capture thread; that thread's level callback waits for RUN. Recorder's Drop no longer joins.
+- Stopping early: there was no way to make a folder or write files, so the AI returned only `heard` (`plan rejected: Empty` in teko.log). New steps: `folder`, `write_file` (new files only, inside the folder, no programs except .js), `open_folder` (VS Code, Explorer), `serve` (127.0.0.1 only, files of that folder only). MAX_STEPS 20, plan timeout 90 s (files come inside the answer).
+- After an `open`, typing and pressing act in the window that opened (wait up to 10 s for it), and the screen rules are checked against that window when the step runs.
+- Measured: the calculator request, typed, gives 7 calls in 3.2 s on gemini-flash-lite-latest (`cargo run -p teko --example plan -- "<request>"`).
+- Not done: no Undo for made folders and files; one plan per command (no look-and-retry loop).

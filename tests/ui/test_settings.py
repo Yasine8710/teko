@@ -17,7 +17,7 @@ DEFAULTS = {
     "tts_voice": "", "tts_speed": 1.0, "read_answers": False, "guide_enabled": True, "guide_voice": False,
     "chat_shortcut": "Alt+Q", "speak_shortcut": "Ctrl+Alt+R", "translate_shortcut": "Ctrl+Alt+T", "command_shortcut": "Ctrl+Alt+G", "command_enabled": True, "find_shortcut": "Ctrl+Alt+F", "find_enabled": True, "dictate_shortcut": "Ctrl+Alt+M", "dictate_enabled": True, "highlight_shortcut": "Ctrl+Alt+P", "highlight_mouse": "off", "memory_enabled": True, "theme": "system", "actions": {"overrides": {}, "custom": []}, "brook_shortcut": "Ctrl+Alt+J", "brook_folder": "", "brook_connections": 8, "brook_limit_kbps": 0, "brook_watch_clipboard": False,
     "voice_engine": "provider", "provider_voice": "", "sfx_enabled": True, "sfx_volume": 60,
-    "pebble_mascot": "pebble", "pebble_life": {"personality": "playful", "custom": [], "energy": 6},
+    "pebble_mascot": "kumo", "pebble_life": {"personality": "playful", "custom": [], "energy": 6},
     "provider": "gemini", "model": "", "ui_lang": "en", "mic": "", "crash_reports": False, "rewrite_tone": "default", "translate_target": "", "auto_close_secs": 0,
 }
 MODELS = {"default": "gemini-3.8-flash", "models": ["gemini-3.8-flash", "gemini-3.8-pro"], "error": None}
@@ -28,7 +28,7 @@ def _preset(name, on, energy):
 
 MASCOTS = [
     {"id": i, "svg": f'<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="40" fill="{c}"/></svg>'}
-    for i, c in [("pebble", "#b9c6ff"), ("sprout", "#7ddc94"), ("nova", "#ff9142"), ("mochi", "#f3efe2")]
+    for i, c in [("kumo", "#eef2ff"), ("pebble", "#b9c6ff"), ("sprout", "#7ddc94"), ("nova", "#ff9142"), ("mochi", "#f3efe2")]
 ]
 
 LIFE_PRESETS = [
@@ -107,7 +107,7 @@ def no_raw_keys(s):
 
 def test_ten_tabs_and_general(browser, base):
     s = Settings(browser, base)
-    assert s.page.locator("[data-tab]").all_inner_texts() == ["General", "AI", "Voice", "Pebble", "Actions", "Brook", "Memory", "History", "Privacy", "About"]
+    assert s.page.locator("[data-tab]").all_inner_texts() == ["General", "AI", "Voice", "Kumo", "Actions", "Brook", "Memory", "History", "Privacy", "About"]
     assert s.text("#shortcut") == "Ctrl+Alt+Space"
     assert s.page.input_value("#lang") == "en"
     no_raw_keys(s)
@@ -279,8 +279,8 @@ def test_mascot_tiles_show_every_mascot_and_save_the_pick(browser, base):
     s = Settings(browser, base)
     s.tab("pebble")
     ids = s.page.eval_on_selector_all("[data-mascot]", "els => els.map(e => e.dataset.mascot)")
-    assert ids == ["pebble", "sprout", "nova", "mochi"]
-    assert s.page.get_attribute('[data-mascot="pebble"]', "aria-checked") == "true"
+    assert ids == ["kumo", "pebble", "sprout", "nova", "mochi"]
+    assert s.page.get_attribute('[data-mascot="kumo"]', "aria-checked") == "true"
     assert s.page.get_attribute('[data-mascot="mochi"]', "aria-checked") == "false"
     assert s.page.locator('[data-mascot="nova"] svg').count() == 1
     assert s.text('[data-mascot="sprout"]').startswith("Sprout"), "named in words, not keys"

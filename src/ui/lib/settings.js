@@ -792,7 +792,7 @@ let mascots = [];
 /** The mascot choices (their pictures come from Teko, so the page keeps no art of its own). */
 function fillMascots() {
   const box = $("mascots");
-  const now = cur.pebble_mascot ?? "pebble";
+  const now = cur.pebble_mascot ?? "kumo";
   if (!box.children.length) {
     box.replaceChildren(...mascots.map((m) => {
       const b = document.createElement("button");

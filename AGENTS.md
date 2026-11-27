@@ -5,9 +5,9 @@ Read this first. It is the single place for "where are we, how do I work here, w
 Owner: Yassine (they/them). Wants short replies, previews before UI work, and every claim backed by command output.
 
 ## State (2026-11-27)
-- Version 0.14.0, branch `v1`, pushed to `origin/main` with `git push origin v1:main`. Installed build on the owner's PC may lag: check `%LOCALAPPDATA%\Teko\teko.exe` version.
+- Version 0.15.0, branch `v1`, pushed to `origin/main` with `git push origin v1:main`. Installed build on the owner's PC may lag: check `%LOCALAPPDATA%\Teko\teko.exe` version.
 - Open issues: #24 (owner signs off every live-checklist row) and #28 (epic, closes with its children). Everything else is closed. Do not close #24 yourself.
-- Last features: Highlight and ask take two (0.14.0: arrow + dot pointer, picture menu in the ring/arc/dial style with voice at the same time, start from the menu or voice command "highlight"), Guide (voice "show me how", 0.12.0, owner says it works but needs refinement), Highlight and ask (0.13.0, Ctrl+Alt+P), themes, memory, actions tab, history/about, dictation, Brook, Finder, mascots.
+- Last features: Kumo (0.15.0: soft 3D cloud mascot, now the default and the app icon; UI text says Kumo, code and settings keys still say pebble), Highlight and ask take two (0.14.0: arrow + dot pointer, picture menu in the ring/arc/dial style with voice at the same time, start from the menu or voice command "highlight"), Guide (voice "show me how", 0.12.0, owner says it works but needs refinement), Highlight and ask (0.13.0, Ctrl+Alt+P), themes, memory, actions tab, history/about, dictation, Brook, Finder, mascots.
 - Not verified live: the voice command with a working microphone (owner's mic is muted in Windows), Guide on two monitors and at 125%/150% scale, Guide narration, dictation and memory in daily use.
 - Known Guide refinements wanted: Pebble can cover a neighbouring control, the tip card can overlap controls, one AI call per click, tutorials that must open a program first are untested.
 

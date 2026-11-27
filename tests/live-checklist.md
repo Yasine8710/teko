@@ -260,3 +260,9 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Start it from the menu: Ctrl+Alt+Space with nothing selected, pick Highlight.
 - [ ] Start it by voice: Ctrl+Alt+G, say "highlight this".
 - [ ] Live-checked in dev 2026-11-27 (no voice): picker showed arrow + dot, ring opened with the six choices.
+
+## Kumo mascot (0.15.0)
+- [ ] Fresh settings (or Settings > Kumo > pick Kumo): the soft cloud floats in its corner, blinks, looks at the cursor.
+- [ ] Every mood reads: listening waves, thinking drizzle, happy sparkles, oops storm, sleeping moon.
+- [ ] Taskbar, tray and Alt+Tab show the blue tile with the cloud; the 16 px tray icon reads as a cloud.
+- [ ] Settings tab, tray menu ("Show Kumo", "Kumo position"), chat subtitle and onboarding say Kumo; the Pebble tile still says Pebble.

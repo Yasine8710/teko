@@ -1,5 +1,5 @@
 // Writes data/brand/mascots/<id>.svg (master, idle) and <id>.parts (every eye, face and extra) for
-// Sprout, Nova and Mochi. Run: node scripts/gen_mascots.mjs. teko-pebble splices the parts the
+// Sprout, Nova, Mochi and Kumo. Run: node scripts/gen_mascots.mjs. teko-pebble splices the parts the
 // same way it splices Pebble's eyes, so the body never changes and plain SVG is all resvg needs.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -207,10 +207,56 @@ function nova() {
   return { id: "nova", vb: "-0.5 0 22 22", root: ' shape-rendering="crispEdges"', fill: "#62f4ff", body, eyes: map(eyeMaps), extra: ex, faces, blink, eye: [((10 + 0.5) / 22) * 100, (11.4 / 22) * 100], look: [0.34, 1] };
 }
 
+// ---------------------------------------------------------------- Kumo
+// Soft 3D cloud: three puffs (big, medium, small) on a flat base, lit from the top left with a cool
+// blue underside. Its moods are weather: drizzle when it thinks, sparkles when happy, a little
+// storm on an error, a moon when it sleeps.
+function kumo() {
+  const INK = "#20264f", SKY = "#8fc0ff", WAVE = "#7fa8ff", SPARK = "#ffc94a";
+  const SHAPES = `<circle cx="31" cy="59" r="17"/><circle cx="53" cy="44" r="23"/><circle cx="74" cy="57" r="16"/><rect x="14" y="57" width="76" height="27" rx="13.5"/>`;
+  const defs = `<defs><radialGradient id="kumo-body" gradientUnits="userSpaceOnUse" cx="44" cy="40" r="52"><stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#f3f6ff"/><stop offset="1" stop-color="#c9d4ff"/></radialGradient><filter id="kumo-soft" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="4"/></filter><filter id="kumo-shadow" x="-30%" y="-60%" width="160%" height="220%"><feGaussianBlur stdDeviation="2.6"/></filter><clipPath id="kumo-clip">${SHAPES}</clipPath></defs>`;
+  const light = `<ellipse cx="52" cy="92" rx="44" ry="14" fill="#9fb2ff" opacity=".75" filter="url(#kumo-soft)"/><ellipse cx="80" cy="66" rx="9" ry="14" fill="#a9c8ff" opacity=".45" filter="url(#kumo-soft)"/><ellipse cx="45" cy="29" rx="15" ry="7" fill="#fff" opacity=".95" filter="url(#kumo-soft)"/><ellipse cx="25" cy="50" rx="6" ry="3.5" fill="#fff" opacity=".8" filter="url(#kumo-soft)"/>`;
+  const blush = `<ellipse cx="32.5" cy="68" rx="5" ry="3" fill="#ff9ec0" opacity=".55"/><ellipse cx="72.5" cy="68" rx="5" ry="3" fill="#ff9ec0" opacity=".55"/>`;
+  const body = `${defs}<ellipse cx="52" cy="92" rx="32" ry="4.2" fill="#2a3170" opacity=".22" filter="url(#kumo-shadow)"/><g fill="url(#kumo-body)">${SHAPES}</g><g clip-path="url(#kumo-clip)">${light}</g>${blush}`;
+  // Glossy eye: ink oval, a big highlight up right and a small one down left.
+  const eye = (x, y, rx, ry) =>
+    `<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="${INK}"/><circle cx="${r1(x + rx * 0.35)}" cy="${r1(y - ry * 0.4)}" r="${r1(rx * 0.42)}" fill="#fff"/><circle cx="${r1(x - rx * 0.38)}" cy="${r1(y + ry * 0.38)}" r="${r1(rx * 0.2)}" fill="#fff" opacity=".9"/>`;
+  const a = (d, w = 3) => stroke(d, INK, w);
+  const faces = vectorFaces({
+    lx: 40.5, y: 61, ink: INK, sw: 3,
+    open: (x, y) => eye(x, y, 4.4, 5.8),
+    big: (x, y) => eye(x, y, 5.4, 7),
+    half: (x, y) => `<path d="M${x - 4.4} ${y}a4.4 4.4 0 0 0 8.8 0Z" fill="${INK}"/>`,
+  });
+  const mouth = {
+    idle: a("M49.5 68Q52.5 71 55.5 68", 2.6),
+    listening: `<ellipse cx="52.5" cy="70" rx="2.2" ry="2.8" fill="${INK}"/>`,
+    thinking: a("M51.5 70h5", 2.4),
+  };
+  const eyes = {
+    idle: eye(40.5, 61, 4.4, 5.8) + eye(64.5, 61, 4.4, 5.8) + mouth.idle,
+    listening: eye(40.5, 60, 5.4, 7) + eye(64.5, 60, 5.4, 7) + mouth.listening,
+    thinking: eye(42.5, 58, 4.4, 5.8) + eye(66.5, 58, 4.4, 5.8) + a("M61.5 48Q67.5 45 72.5 49", 2.4) + mouth.thinking,
+    happy: a("M35.5 63Q40.5 55 45.5 63") + a("M59.5 63Q64.5 55 69.5 63") + `<path d="M48 67Q52.5 76 57 67Z" fill="${INK}"/><path d="M49.9 71Q52.5 69.4 55.1 71Q52.5 74 49.9 71Z" fill="#ff7fa3"/>`,
+    oops: a("M35.5 57L44.5 61L35.5 65") + a("M69.5 57L60.5 61L69.5 65") + a("M47.5 71q2.5 -3 5 0t5 0", 2.4),
+    sleeping: a("M35.5 61Q40.5 65 45.5 61") + a("M59.5 61Q64.5 65 69.5 61") + a("M50.5 70q2 1.4 4 0", 2.2),
+  };
+  const drop = (x, y, o = 1) => `<path d="M${x} ${y - 4}Q${x + 3.4} ${y + 1} ${x} ${y + 3}Q${x - 3.4} ${y + 1} ${x} ${y - 4}Z" fill="${SKY}"${o < 1 ? ` opacity="${o}"` : ""}/>`;
+  const extra = {
+    listening: stroke("M8 54Q4 62 8 70", WAVE, 2.6) + stroke("M3 49Q-3 62 3 75", WAVE, 2.4, 0.5) + stroke("M96 54Q100 62 96 70", WAVE, 2.6),
+    thinking: drop(36, 91) + drop(52.5, 95, 0.85) + drop(69, 91, 0.7),
+    happy: star(86, 16.4, 6.4, SPARK) + `<g opacity=".8">${star(12, 26.5, 4.5, SPARK)}</g>`,
+    oops: `<path d="M80 82L73 92H79L75 100L86 89H80L84 82Z" fill="#ffd25e" stroke="${INK}" stroke-width="1.3" stroke-linejoin="round"/>` + drop(18, 40),
+    sleeping: `<path d="M88 6A9 9 0 1 0 95 20A7 7 0 1 1 88 6Z" fill="#fff1b0"/>` + stroke("M70 12h6l-6 7h6", WAVE, 2.2) + stroke("M62 22h4l-4 5h4", WAVE, 1.8, 0.7),
+  };
+  const blink = { idle: faces.shut + mouth.idle, listening: faces.shut + mouth.listening, thinking: faces.shut + mouth.thinking };
+  return { id: "kumo", vb: "0 0 100 100", root: "", fill: INK, body, eyes, extra, faces, blink, eye: [52.5, 61], look: [1, 0] };
+}
+
 // ---------------------------------------------------------------- write
 // Master layout mirrors data/brand/pebble.svg so teko-pebble can splice it the same way.
 const r1 = (n) => Math.round(n * 10) / 10;
-for (const m of [sprout(), nova(), mochi()]) {
+for (const m of [sprout(), nova(), mochi(), kumo()]) {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${m.vb}" width="100" height="100"${m.root}>\n  <g id="body">${m.body}</g>\n  <g id="eyes" fill="${m.fill}">\n    ${m.eyes.idle}\n  </g>\n</svg>\n`;
   writeFileSync(join(OUT, `${m.id}.svg`), svg);
   const lines = [`fill\t${m.fill}`, `eye\t${r1(m.eye[0])} ${r1(m.eye[1])}`, `look\t${m.look[0]} ${m.look[1]}`];

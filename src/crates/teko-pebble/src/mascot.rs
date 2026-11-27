@@ -9,15 +9,22 @@ use teko_core::life::Face;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Mascot {
-    #[default]
     Pebble,
     Sprout,
     Nova,
     Mochi,
+    #[default]
+    Kumo,
 }
 
 impl Mascot {
-    pub const ALL: [Mascot; 4] = [Mascot::Pebble, Mascot::Sprout, Mascot::Nova, Mascot::Mochi];
+    pub const ALL: [Mascot; 5] = [
+        Mascot::Kumo,
+        Mascot::Pebble,
+        Mascot::Sprout,
+        Mascot::Nova,
+        Mascot::Mochi,
+    ];
 
     pub fn id(self) -> &'static str {
         match self {
@@ -25,10 +32,11 @@ impl Mascot {
             Mascot::Sprout => "sprout",
             Mascot::Nova => "nova",
             Mascot::Mochi => "mochi",
+            Mascot::Kumo => "kumo",
         }
     }
 
-    /// An unknown id (a hand-edited settings file) is Pebble.
+    /// An unknown id (a hand-edited settings file) is Kumo.
     pub fn from_id(id: &str) -> Mascot {
         Mascot::ALL
             .into_iter()
@@ -50,11 +58,12 @@ impl Mascot {
             Mascot::Sprout => include_str!("../../../../data/brand/mascots/sprout.svg"),
             Mascot::Nova => include_str!("../../../../data/brand/mascots/nova.svg"),
             Mascot::Mochi => include_str!("../../../../data/brand/mascots/mochi.svg"),
+            Mascot::Kumo => include_str!("../../../../data/brand/mascots/kumo.svg"),
         }
     }
 
     fn art(self) -> &'static Art {
-        static ART: [OnceLock<Art>; 3] = [OnceLock::new(), OnceLock::new(), OnceLock::new()];
+        static ART: [OnceLock<Art>; 4] = [const { OnceLock::new() }; 4];
         let (slot, text) = match self {
             Mascot::Sprout => (
                 0,
@@ -65,6 +74,7 @@ impl Mascot {
                 2,
                 include_str!("../../../../data/brand/mascots/mochi.parts"),
             ),
+            Mascot::Kumo => (3, include_str!("../../../../data/brand/mascots/kumo.parts")),
             Mascot::Pebble => unreachable!("Pebble's art is code, see mood.rs"),
         };
         ART[slot].get_or_init(|| Art::parse(text))
@@ -211,12 +221,12 @@ mod tests {
     ];
 
     #[test]
-    fn ids_round_trip_and_unknown_is_pebble() {
+    fn ids_round_trip_and_unknown_is_kumo() {
         for m in Mascot::ALL {
             assert_eq!(Mascot::from_id(m.id()), m);
         }
-        assert_eq!(Mascot::from_id("nope"), Mascot::Pebble);
-        assert_eq!(Mascot::from_id(""), Mascot::Pebble);
+        assert_eq!(Mascot::from_id("nope"), Mascot::Kumo);
+        assert_eq!(Mascot::from_id(""), Mascot::Kumo);
     }
 
     #[test]

@@ -216,7 +216,7 @@ fn main() {
             let show = CheckMenuItem::with_id(
                 app,
                 "show",
-                "Show Pebble",
+                "Show Kumo",
                 true,
                 s.show_pebble,
                 None::<&str>,
@@ -231,7 +231,7 @@ fn main() {
                 .iter()
                 .map(|i| i as &dyn tauri::menu::IsMenuItem<_>)
                 .collect();
-            let dock = Submenu::with_items(app, "Pebble position", true, &corner_refs)?;
+            let dock = Submenu::with_items(app, "Kumo position", true, &corner_refs)?;
             let talk = MenuItem::with_id(app, "chat", "Open chat", true, None::<&str>)?;
             let prefs = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
             let tour = MenuItem::with_id(app, "tutorial", "Replay tutorial", true, None::<&str>)?;

@@ -393,7 +393,7 @@ def test_a_starter_chip_asks_that_question(browser, base):
 
 def test_pebble_in_the_header_thinks_then_is_happy(browser, base):
     c = Chat(browser, base)
-    assert c.page.get_attribute("#avatar", "data-mood") == "idle" and c.text("#sub") == "Pebble is here"
+    assert c.page.get_attribute("#avatar", "data-mood") == "idle" and c.text("#sub") == "Kumo is here"
     c.type_send("hello there")
     assert c.page.get_attribute("#avatar", "data-mood") == "thinking" and c.text("#sub") == "Thinking…"
     run = c.calls("chat_send")[-1]["req"]["run"]

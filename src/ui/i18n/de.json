@@ -260,8 +260,8 @@
   "shot.ask": "Zum Bild fragen",
   "region.hint": "Ziehe über das, was du lesen oder zu dem du fragen willst.",
   "region.size": "{w} × {h}",
-  "region.hint_paint": "Male über das, wonach du fragen willst. Pebble malt mit.",
-  "status.highlight_listening": "Ich höre zu … sag, was damit geschehen soll, oder wähle unten.",
+  "region.hint_paint": "Male über das, wozu du etwas fragen willst.",
+  "status.highlight_listening": "Ich höre zu… sag, was ich damit tun soll, oder wähle.",
   "set.highlight_shortcut": "Tastenkürzel zum Markieren",
   "set.highlight_shortcut.help": "Male mit Pebble über alles auf dem Bildschirm, dann sag oder wähle, was geschehen soll.",
   "set.highlight_mouse": "Mit einer Maustaste markieren",
@@ -566,5 +566,15 @@
   "set.guide_enabled": "Zeig mir, wie (Anleitung)",
   "set.guide_enabled.help": "Wenn du fragst, wie etwas geht, zeigt Teko Schritt für Schritt auf die Bedienelemente deines Bildschirms. Die KI bekommt dein Ziel, den Fenstertitel und die Namen der sichtbaren Schaltflächen und Felder (nie, was du getippt hast, nie Passwortfelder). Jeden Klick machst du selbst.",
   "set.guide_voice": "Schritte der Anleitung vorlesen",
-  "set.guide_voice.help": "Teko spricht jeden Schritt auch laut, mit der oben gewählten Stimme."
+  "set.guide_voice.help": "Teko spricht jeden Schritt auch laut, mit der oben gewählten Stimme.",
+  "action.highlight": "Markieren",
+  "mark.explain": "Erklären",
+  "mark.translate": "Übersetzen",
+  "mark.screentext": "Text kopieren",
+  "mark.summarize": "Zusammenfassen",
+  "mark.screenshot": "Bild speichern",
+  "mark.q.explain": "Erkläre, was das zeigt.",
+  "mark.q.translate": "Übersetze den Text in diesem Bild ins Deutsche.",
+  "mark.q.summarize": "Fasse das in wenigen kurzen Zeilen zusammen.",
+  "mark.copied": "Text kopiert. Füge ihn überall ein."
 }

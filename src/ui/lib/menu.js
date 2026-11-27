@@ -19,6 +19,7 @@ const ICON = {
   screenshot: "M4 8h3l2-3h6l2 3h3v11H4zM12 11a3.5 3.5 0 100 7 3.5 3.5 0 000-7z",
   command: "M12 3a3 3 0 013 3v5a3 3 0 01-6 0V6a3 3 0 013-3zM6 11a6 6 0 0012 0M12 17v4",
   finder: "M10 4a6 6 0 100 12 6 6 0 000-12zM15 15l5 5",
+  highlight: "M4 20h5M6 18l-2-2 9-9 4 4-9 9zM13 7l3-3 4 4-3 3",
   custom: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z",
 };
 const STEP = (38 * Math.PI) / 180; // dial: angle between neighbours
@@ -83,7 +84,7 @@ export function createMenu({ root, invoke, reduced, onPick, onClose }) {
     }
     // arc: a curved list on the side with the most room
     const side = room.right >= 330 ? 1 : room.left >= 330 ? -1 : room.right >= room.left ? 1 : -1;
-    const gap = Math.max(34, Math.min(47, (room.up + room.down - 90) / Math.max(1, n - 1)));
+    const gap = Math.max(33, Math.min(47, (room.up + room.down - 90) / Math.max(1, n - 1)));
     const R = 190;
     const top = (-(n - 1) * gap) / 2;
     const bulge = (y) => R - Math.sqrt(Math.max(R * R - y * y, 0));
@@ -208,7 +209,7 @@ export function createMenu({ root, invoke, reduced, onPick, onClose }) {
   const foldMs = (ms) => (motion() ? ms + items.length * 10 + 20 : 110);
 
   /** Opens around Pebble. `actions` are {id, ...}; `labelOf` names them; Ask is always last. */
-  async function open({ style: wanted, actions, labelOf, askLabel }) {
+  async function open({ style: wanted, actions, labelOf, askLabel, hold = false }) {
     style = ["ring", "arc", "dial"].includes(wanted) ? wanted : "ring";
     live = false;
     armed = false;
@@ -234,7 +235,7 @@ export function createMenu({ root, invoke, reduced, onPick, onClose }) {
     bloom();
     sound("bloom");
     clearTimeout(hideTimer);
-    hideTimer = setTimeout(() => close(), AUTO_HIDE_MS);
+    if (!hold) hideTimer = setTimeout(() => close(), AUTO_HIDE_MS); // held open while the microphone listens
   }
 
   function stop() {
@@ -252,6 +253,16 @@ export function createMenu({ root, invoke, reduced, onPick, onClose }) {
       stage.replaceChildren();
       onClose();
     }, foldMs(180));
+  }
+
+  /** Folds the menu away without closing the bubble (an answer came another way, e.g. by voice). */
+  function dismiss() {
+    if (!live) return;
+    stop();
+    settleDial();
+    fold(-1, 160);
+    say.classList.remove("on");
+    setTimeout(() => stage.replaceChildren(), foldMs(160));
   }
 
   /** The picked item flies into Pebble, the rest fold away, then `onPick` starts the work. */
@@ -326,5 +337,5 @@ export function createMenu({ root, invoke, reduced, onPick, onClose }) {
     { passive: false },
   );
 
-  return { open, key, close, get active() { return live; } };
+  return { open, key, close, dismiss, get active() { return live; } };
 }

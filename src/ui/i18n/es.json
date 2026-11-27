@@ -260,8 +260,8 @@
   "shot.ask": "Preguntar sobre la imagen",
   "region.hint": "Arrastra sobre lo que quieres leer o preguntar.",
   "region.size": "{w} × {h}",
-  "region.hint_paint": "Pinta sobre lo que quieres preguntar. Pebble dibuja contigo.",
-  "status.highlight_listening": "Escuchando… di qué hacer con esto, o elige abajo.",
+  "region.hint_paint": "Pinta sobre lo que quieres preguntar.",
+  "status.highlight_listening": "Escuchando… di qué hacer con ello, o elige.",
   "set.highlight_shortcut": "Atajo de resaltado",
   "set.highlight_shortcut.help": "Pinta sobre cualquier cosa de la pantalla con Pebble, luego di o elige qué hacer.",
   "set.highlight_mouse": "Resaltar con un botón del ratón",
@@ -566,5 +566,15 @@
   "set.guide_enabled": "Enséñame cómo (Guía)",
   "set.guide_enabled.help": "Cuando preguntas cómo hacer algo, Teko señala los controles en tu pantalla, paso a paso. Envía a la IA tu objetivo, el título de la ventana y los nombres de los botones y cuadros visibles (nunca lo que escribiste ni las contraseñas). Tú haces cada clic.",
   "set.guide_voice": "Leer los pasos de la Guía en voz alta",
-  "set.guide_voice.help": "Teko también dice cada paso en voz alta, con la voz elegida arriba."
+  "set.guide_voice.help": "Teko también dice cada paso en voz alta, con la voz elegida arriba.",
+  "action.highlight": "Resaltar",
+  "mark.explain": "Explicar",
+  "mark.translate": "Traducir",
+  "mark.screentext": "Copiar texto",
+  "mark.summarize": "Resumir",
+  "mark.screenshot": "Guardar imagen",
+  "mark.q.explain": "Explica lo que muestra esto.",
+  "mark.q.translate": "Traduce el texto de esta imagen al español.",
+  "mark.q.summarize": "Resume esto en unas pocas líneas cortas.",
+  "mark.copied": "Texto copiado. Pégalo donde quieras."
 }

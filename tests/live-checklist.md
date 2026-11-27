@@ -251,3 +251,12 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] The chosen side button does nothing else while it is on, also after closing Settings and after waking the PC from sleep. Quit Teko: the button works again at once.
 - [ ] Two monitors and 125%/150% scale: the trail lines up with the pointer and the picture is the marked area, not another one.
 - [ ] Without a Gemini key the bubble opens with the actions only (no listening, no error).
+
+## Highlight and ask, take two (0.14.0)
+- [ ] Ctrl+Alt+A (your shortcut): the screen dims, your normal arrow stays with a small pearl dot beside it. Pebble stays in its corner (it is no longer the cursor).
+- [ ] Paint over something and let go: Pebble comes to where you let go and your menu (ring, arc or dial, as in Settings) opens with Explain, Translate, Copy text, Summarize, Save picture, Ask. It does not close by itself while Teko listens.
+- [ ] With the mic unmuted, say "translate it" or any question instead of clicking: the menu folds and the answer comes. "copy the text" copies; "save it" saves the picture.
+- [ ] Copy text and Save picture never send anything to the AI. Explain/Translate/Summarize send the picture only after the choice.
+- [ ] Start it from the menu: Ctrl+Alt+Space with nothing selected, pick Highlight.
+- [ ] Start it by voice: Ctrl+Alt+G, say "highlight this".
+- [ ] Live-checked in dev 2026-11-27 (no voice): picker showed arrow + dot, ring opened with the six choices.

@@ -70,6 +70,8 @@ pub enum Step {
     Lock,
     /// Show the person the way to `goal` on their screen (the Guide feature).
     Guide(String),
+    /// Let the person mark something on screen, then ask about it (Highlight and ask).
+    Highlight,
     Refuse(String),
 }
 
@@ -274,6 +276,7 @@ impl Step {
                 }
             }
             "lock" => Step::Lock,
+            "highlight" => Step::Highlight,
             "guide" => Step::Guide(text_arg(a, "goal", 200)?),
             "refuse" => Step::Refuse(text_arg(a, "reason", 300)?),
             other => return Err(PlanError::Invalid(format!("unknown function {other}"))),
@@ -361,6 +364,7 @@ impl Step {
                 }
             ),
             Step::Lock => "Lock the PC".into(),
+            Step::Highlight => "Mark something on screen".into(),
             Step::Guide(goal) => format!("Show you how: {goal}"),
             Step::Refuse(_) => "Can’t do that".into(),
         }
@@ -681,6 +685,7 @@ pub fn declarations() -> Value {
         {"name": "files", "description": "Work with a file found by name on this PC: open it, show it in its folder, rename it, or move it to the Recycle Bin. Never invent paths.", "parameters": {"type": "object", "properties": {"query": s("part of the file name"), "action": {"type": "string", "enum": ["open", "reveal", "rename", "recycle"]}, "new_name": s("only for rename")}, "required": ["query", "action"]}},
         {"name": "timer", "description": "Start a timer.", "parameters": {"type": "object", "properties": {"seconds": {"type": "integer"}, "label": s("what it is for")}, "required": ["seconds"]}},
         {"name": "lock", "description": "Lock the PC.", "parameters": {"type": "object", "properties": {}}},
+        {"name": "highlight", "description": "Let the person mark something on their screen with the pointer and then say or pick what to do with it (\"highlight this\", \"let me show you something\", \"mark this on my screen\").", "parameters": {"type": "object", "properties": {}}},
         {"name": "guide", "description": "Use when the person asks HOW to do something, WHERE something is, or asks to be shown, guided or taught a program or setting (\"show me how to\", \"where do I find\", \"teach me\", \"guide me\"). Teko then points at the controls on their screen step by step. Do not use it when they only want something done for them.", "parameters": {"type": "object", "properties": {"goal": s("what they want to learn to do, in their words")}, "required": ["goal"]}},
         {"name": "refuse", "description": "Use when the request is unsafe or impossible: payments, banking, passwords, administrator windows, running programs by path.", "parameters": {"type": "object", "properties": {"reason": s("one plain sentence for the person")}, "required": ["reason"]}}
     ]}])
@@ -704,6 +709,17 @@ mod tests {
     }
     fn heard() -> Call {
         call("heard", json!({"text": "do it"}))
+    }
+
+    #[test]
+    fn highlight_this_becomes_one_safe_step() {
+        let p = Plan::from_calls(&[heard(), call("highlight", json!({}))]).unwrap();
+        assert_eq!(
+            p.actions().cloned().collect::<Vec<_>>(),
+            vec![Step::Highlight]
+        );
+        assert!(p.needs_ok().is_empty());
+        assert_eq!(Step::Highlight.describe(), "Mark something on screen");
     }
 
     #[test]
@@ -1033,6 +1049,7 @@ mod tests {
                 "files",
                 "timer",
                 "lock",
+                "highlight",
                 "guide",
                 "refuse"
             ]

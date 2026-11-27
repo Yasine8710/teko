@@ -33,6 +33,8 @@ static SHOT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(
 /// The pick in progress is "highlight and ask": Pebble paints over the screen instead of a box
 /// being dragged, and the bubble listens for what to do with it.
 static HIGHLIGHT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The last marked picture, kept for "Save picture" in the highlight menu.
+static MARKED: Mutex<Option<screen::Bgra>> = Mutex::new(None);
 
 fn picking() -> std::sync::MutexGuard<'static, Option<HashMap<String, (Monitor, f64)>>> {
     PICKING.lock().unwrap_or_else(|e| e.into_inner())
@@ -86,7 +88,38 @@ pub fn highlight(app: &AppHandle) {
     let _ = pick(app.clone(), false, true);
 }
 
-/// Tells a picker page whether to draw a box or let Pebble paint.
+/// Highlight and ask from the menu (the "Highlight" choice).
+#[tauri::command]
+pub fn screen_highlight(app: AppHandle) -> Result<(), String> {
+    pick(app, false, true)
+}
+
+/// "Save picture" in the highlight menu: the marked picture goes to the clipboard, and to
+/// Pictures\Teko when Settings says so. Returns the notice to show.
+#[tauri::command]
+pub fn highlight_save(app: AppHandle) -> Result<&'static str, String> {
+    let img = MARKED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+        .ok_or("Mark something first.")?;
+    let saving = app
+        .state::<State>()
+        .0
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .screenshot_save;
+    let png = screen::encode_png(&img).map_err(|_| "Teko could not make the picture.")?;
+    teko_win::clipboard::set_image(img.width, img.height, &img.data, &png)
+        .map_err(|_| "Teko could not put the picture on the clipboard.")?;
+    Ok(if saving && save_png(&png).is_ok() {
+        "shot_saved"
+    } else {
+        "shot_copied"
+    })
+}
+
+/// Tells a picker page whether to draw a box or let the person paint.
 #[tauri::command]
 pub fn region_mode() -> bool {
     HIGHLIGHT.load(std::sync::atomic::Ordering::Relaxed)
@@ -187,8 +220,9 @@ pub fn region_done(app: AppHandle, window: WebviewWindow, x: f64, y: f64, w: f64
                 if shot_mode {
                     keep_screenshot(&app, &img)
                 } else {
-                    open_result(&app, &img);
+                    open_result(&app, &img, marked);
                     if marked {
+                        *MARKED.lock().unwrap_or_else(|e| e.into_inner()) = Some(img);
                         crate::voice::listen_for_instruction(&app);
                     }
                 }
@@ -221,7 +255,7 @@ fn thumbnail(img: &screen::Bgra) -> Option<String> {
 
 /// Reads the area's text and opens the bubble on it, with the picture kept for "Ask about the
 /// picture". With no text, the bubble offers the picture alone.
-fn open_result(app: &AppHandle, img: &screen::Bgra) {
+fn open_result(app: &AppHandle, img: &screen::Bgra, highlight: bool) {
     let s = app
         .state::<State>()
         .0
@@ -244,7 +278,7 @@ fn open_result(app: &AppHandle, img: &screen::Bgra) {
     let Some(thumb) = thumbnail(img) else {
         return open_notice(app, "screen_failed");
     };
-    let open = bubble::Open::screen(&s, &text, thumb, notice);
+    let open = bubble::Open::screen(&s, &text, thumb, notice, highlight);
     bubble::show(app, open, 0, anchor);
     if let Some(png) = picture(img) {
         bubble::set_picture(png);

@@ -260,8 +260,8 @@
   "shot.ask": "اسأل عن الصورة",
   "region.hint": "اسحب فوق ما تريد قراءته أو السؤال عنه.",
   "region.size": "{w} × {h}",
-  "region.hint_paint": "ارسم فوق ما تريد السؤال عنه. يرسم Pebble معك.",
-  "status.highlight_listening": "أستمع… قل ما تريد فعله به، أو اختر أدناه.",
+  "region.hint_paint": "لوّن فوق ما تريد أن تسأل عنه.",
+  "status.highlight_listening": "أستمع… قل ماذا أفعل به، أو اختر.",
   "set.highlight_shortcut": "اختصار التمييز",
   "set.highlight_shortcut.help": "ارسم فوق أي شيء على الشاشة مع Pebble، ثم قل أو اختر ما تريد فعله.",
   "set.highlight_mouse": "التمييز بزر الفأرة",
@@ -566,5 +566,15 @@
   "set.guide_enabled": "أرني كيف (الإرشاد)",
   "set.guide_enabled.help": "عندما تسأل كيف تفعل شيئًا، يشير Teko إلى عناصر الشاشة خطوة بخطوة. يرسل إلى الذكاء الاصطناعي هدفك وعنوان النافذة وأسماء الأزرار والحقول الظاهرة (لا ما كتبته ولا كلمات المرور). أنت من ينقر في كل خطوة.",
   "set.guide_voice": "قراءة خطوات الإرشاد بصوت عالٍ",
-  "set.guide_voice.help": "يقول Teko كل خطوة بصوت عالٍ أيضًا، بالصوت المختار أعلاه."
+  "set.guide_voice.help": "يقول Teko كل خطوة بصوت عالٍ أيضًا، بالصوت المختار أعلاه.",
+  "action.highlight": "تحديد",
+  "mark.explain": "اشرح",
+  "mark.translate": "ترجم",
+  "mark.screentext": "انسخ النص",
+  "mark.summarize": "لخّص",
+  "mark.screenshot": "احفظ الصورة",
+  "mark.q.explain": "اشرح ما تعرضه هذه الصورة.",
+  "mark.q.translate": "ترجم النص الموجود في هذه الصورة إلى العربية.",
+  "mark.q.summarize": "لخّص هذا في بضعة أسطر قصيرة.",
+  "mark.copied": "تم نسخ النص. الصقه أينما تريد."
 }

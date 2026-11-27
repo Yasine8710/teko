@@ -7,7 +7,7 @@ const { invoke } = window.__TAURI__.core;
 const $ = (id) => document.getElementById(id);
 
 let start = null; // { x, y } where the drag began, in CSS pixels
-let paint = false; // highlight mode: Pebble paints a trail instead of a box being dragged
+let paint = false; // highlight mode: the pointer paints a trail instead of a box being dragged
 let trail = []; // the painted points, in CSS pixels
 const PAD = 18; // the area taken around the trail
 const MIN_TRAIL = 14; // a trail shorter than this is a click

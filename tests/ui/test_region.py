@@ -102,12 +102,13 @@ def test_only_the_left_button_drags(browser, base):
     assert not r.visible("#sel") and r.calls("region_done") == []
 
 
-def test_highlight_mode_shows_pebble_and_takes_the_box_around_the_painted_trail(browser, base):
+def test_highlight_mode_shows_the_arrow_and_dot_and_takes_the_box_around_the_painted_trail(browser, base):
     r = Region(browser, base, scale=2, region_mode=True)
     assert "Paint over what you want to ask about." in r.page.inner_text(".hint")
     assert r.page.evaluate("document.body.classList.contains('paint')")
     r.page.mouse.move(120, 200)
-    assert r.visible("#brush"), "Pebble follows the pointer before any painting"
+    assert r.visible("#brush"), "the ink dot follows the pointer before any painting"
+    assert r.page.evaluate("getComputedStyle(document.body).cursor") == "default", "the normal arrow, not Pebble"
     r.drag(150, 200, 450, 320, release=False)
     assert r.visible("#dim") and not r.visible("#sel"), "no rectangle is dragged in this mode"
     assert r.page.evaluate("document.getElementById('ink').width") == 1800, "the trail is drawn at screen resolution"

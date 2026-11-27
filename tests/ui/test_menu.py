@@ -13,7 +13,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from test_bubble import Bubble, OPEN, OUT, _answered, serve, take_violations, text_state, views, wait_for  # noqa: E402
 
 SIZE = (900, 800)
-LABELS = ["Fix", "Rewrite", "Translate", "Explain", "Summarize", "Simplify", "Examples", "Synonyms", "Screenshot", "Screen text", "Ask"]
+LABELS = ["Fix", "Rewrite", "Translate", "Explain", "Summarize", "Simplify", "Examples", "Synonyms", "Screenshot", "Screen text", "Highlight", "Ask"]
 
 
 def menu(browser, base, style="ring", custom=(), room=None, **kw):
@@ -58,7 +58,7 @@ def test_ring_opens_with_the_best_fit_selected_and_ask_last(browser, base):
     got = items(b)
     assert [i["label"] for i in got] == LABELS
     assert selected(b) == ["Fix"], "Enter on a fresh menu picks the first choice, like Orbit"
-    assert [i["key"] for i in got] == [str(n) for n in range(1, 10)] + ["", ""]
+    assert [i["key"] for i in got] == [str(n) for n in range(1, 10)] + ["", "", ""]
     assert b.page.evaluate("document.body.classList.contains('menu-phase')")
     assert b.page.evaluate("getComputedStyle(document.getElementById('bubble')).visibility") == "hidden"
     assert len(b.calls("bubble_menu_room")) == 1 and len(b.calls("bubble_menu_place")) == 1
@@ -106,7 +106,7 @@ def test_a_resting_pointer_and_a_repeated_pick_stay_silent(browser, base):
 def test_only_the_first_nine_choices_have_numbers(browser, base):
     b = menu(browser, base, custom=[(1, "Tweet"), (2, "Email")])
     got = items(b)
-    assert len(got) == 13 and [i["key"] for i in got][9:] == [""] * 4
+    assert len(got) == 14 and [i["key"] for i in got][9:] == [""] * 5
     b.page.keyboard.press("Digit9")
     wait_for(b.page, "window.__calls.some((c) => c[0] === 'run_action')")
     assert runs(b) == [{"kind": "run", "id": "custom1"}], "9 picks the ninth choice"
@@ -131,7 +131,7 @@ def test_orbit_keys_pick_move_and_close(browser, base):
     b.page.keyboard.press("ArrowUp")
     assert selected(b) == ["Ask"], "up wraps from the first to the last"
     b.page.keyboard.press("ArrowLeft")
-    assert selected(b) == ["Screen text"]
+    assert selected(b) == ["Highlight"]
     b.page.keyboard.press("ArrowRight")
     b.page.keyboard.press("ArrowRight")
     assert selected(b) == ["Fix"], "down wraps from the last to the first"
@@ -153,7 +153,7 @@ def test_keys_orbit_does_not_have_do_nothing_in_the_menu(browser, base):
         b.page.keyboard.press(key)
     b.page.wait_for_timeout(300)
     assert runs(b) == [] and b.calls("bubble_close") == [] and b.calls("bubble_replace") == []
-    assert selected(b) == ["Fix"] and len(items(b)) == 11
+    assert selected(b) == ["Fix"] and len(items(b)) == 12
 
 
 def test_digits_follow_the_physical_key_so_azerty_works(browser, base):
@@ -222,14 +222,14 @@ def test_arc_opens_toward_the_room_and_stays_inside_the_window(browser, base):
 def test_arc_squeezes_to_a_short_screen(browser, base):
     b = menu(browser, base, "arc", custom=[(n, f"Custom {n}") for n in range(1, 4)], room={"left": 400, "right": 400, "up": 260, "down": 260, "half": 32})
     ys = sorted(i["cy"] for i in items(b))
-    assert ys[-1] - ys[0] + 46 <= 260 * 2, "all fourteen fit the height they were given"
-    assert all(b2 - a2 >= 33 for a2, b2 in zip(ys, ys[1:]))
+    assert ys[-1] - ys[0] + 46 <= 260 * 2, "all fifteen fit the height they were given"
+    assert all(b2 - a2 >= 32.5 for a2, b2 in zip(ys, ys[1:])), "one pixel tighter since Highlight joined the menu"
 
 
 def test_dial_shows_five_turns_with_arrows_and_wheel(browser, base):
     b = menu(browser, base, "dial")
     visible = lambda: [i["label"] for i in items(b) if float(i["scale"] or 0) > 0.01]
-    assert sorted(visible()) == sorted(["Screen text", "Ask", "Fix", "Rewrite", "Translate"]), "two each side of the notch"
+    assert sorted(visible()) == sorted(["Highlight", "Ask", "Fix", "Rewrite", "Translate"]), "two each side of the notch"
     assert selected(b) == ["Fix"]
     b.page.keyboard.press("ArrowRight")
     b.page.wait_for_timeout(500)
@@ -246,7 +246,7 @@ def test_dial_shows_five_turns_with_arrows_and_wheel(browser, base):
     b.page.mouse.wheel(0, -120)
     b.page.wait_for_timeout(500)
     assert selected(b) == ["Fix"]
-    assert "Rewrite" not in [x for x in visible() if x not in ("Ask", "Fix", "Rewrite", "Translate", "Screen text")]
+    assert "Rewrite" not in [x for x in visible() if x not in ("Ask", "Fix", "Rewrite", "Translate", "Highlight")]
     b.shot("72-menu-dial.png")
     b.page.keyboard.press("5")
     wait_for(b.page, "window.__calls.some((c) => c[0] === 'run_action')")

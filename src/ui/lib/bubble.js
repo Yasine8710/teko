@@ -47,18 +47,67 @@ function startMenu(s) {
   $("menu").focus();
   menu.open({
     style: s.menu_style,
-    actions: [...s.actions, ...(s.finder ? [{ id: "finder" }] : []), ...(fileLink(s.selection) ? [{ id: "download" }] : []), { id: "screenshot" }, { id: "screentext" }],
+    actions: [...s.actions, ...(s.finder ? [{ id: "finder" }] : []), ...(fileLink(s.selection) ? [{ id: "download" }] : []), { id: "screenshot" }, { id: "screentext" }, { id: "highlight" }],
     labelOf: (a) => a.label ?? t(`action.${a.id}`),
     askLabel: t("action.ask"),
   });
 }
 
-/** The menu is done: the card takes the window and grows out where Pebble is, then the pick runs. */
-function leaveMenu(id) {
+/** What Highlight and ask offers for the marked picture, in this order; Ask is added last. */
+const MARK_ACTIONS = ["explain", "translate", "screentext", "summarize", "screenshot"];
+/** Spoken words that mean a local choice; anything else is a question about the picture. */
+const SAID_COPY = /\b(copy|copie[rz]?|copia[r]?|kopier\w*)\b|انسخ/i;
+const SAID_SAVE = /\b(save|screenshot|enregistre\w*|guarda\w*|speicher\w*)\b|احفظ/i;
+
+/** Highlight and ask: the menu (ring, arc or dial) offers what to do with the marked picture.
+ *  It stays open while the microphone listens; whichever answer comes first wins. */
+function startMarkMenu(s) {
+  menuPhase = true;
+  document.body.classList.add("menu-phase");
+  document.activeElement?.blur?.();
+  $("menu").focus();
+  menu.open({
+    style: s.menu_style,
+    actions: MARK_ACTIONS.map((id) => ({ id })),
+    labelOf: (a) => t(`mark.${a.id}`),
+    askLabel: t("action.ask"),
+    hold: true,
+  });
+}
+
+function showCard() {
   menuPhase = false;
   document.body.classList.remove("menu-phase");
   bubble.classList.remove("shown");
   fit().finally(() => requestAnimationFrame(() => bubble.classList.add("shown")));
+}
+
+/** A choice for the marked picture. Copy and Save stay on this PC; the rest send the picture. */
+function markChoice(id) {
+  if (id === "screentext") {
+    const text = session.selection.trim();
+    if (!text) return notice("err.no_text");
+    invoke("copy_text", { text }).then(() => notice("mark.copied", "ok")).catch((e) => noticeText(String(e)));
+    return;
+  }
+  if (id === "screenshot") {
+    invoke("highlight_save").then((k) => notice(`err.${k}`, "ok")).catch((e) => noticeText(String(e)));
+    return;
+  }
+  if (id === "ask") return ask.focus();
+  const q = t(`mark.q.${id}`);
+  ask.value = "";
+  run("ask_picture", q);
+}
+
+/** The menu is done: the card takes the window and grows out where Pebble is, then the pick runs. */
+function leaveMenu(id) {
+  showCard();
+  if (session.highlight) return markChoice(id);
+  if (id === "highlight") {
+    invoke("screen_highlight").catch((e) => noticeText(String(e)));
+    return;
+  }
   if (id === "finder") {
     invoke("finder_open").catch((e) => noticeText(String(e)));
     return;
@@ -250,6 +299,7 @@ function open(s) {
   bubble.classList.remove("shown");
   menuPhase = false;
   document.body.classList.remove("menu-phase");
+  if (s.highlight && !s.voice) return startMarkMenu(s);
   // The ring opens with or without a selection; with none it offers what needs no text.
   if (!s.voice && (text || (!s.shot && !s.notice))) return startMenu(s);
   requestAnimationFrame(() => bubble.classList.add("shown"));
@@ -544,7 +594,13 @@ listen("highlight://listening", () => {
 listen("highlight://spoken", ({ payload }) => {
   if (current || session?.source !== "screen") return;
   $("status").textContent = "";
-  if (!payload) return;
+  if (!payload) return; // silence: the menu stays
+  if (menuPhase) {
+    menu.dismiss();
+    showCard();
+  }
+  if (SAID_COPY.test(payload)) return markChoice("screentext");
+  if (SAID_SAVE.test(payload)) return markChoice("screenshot");
   ask.value = payload;
   run("ask_picture", payload);
 });

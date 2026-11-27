@@ -44,6 +44,9 @@ pub struct Open {
     pub shot: Option<String>,
     /// "ring", "arc" or "dial": how the choice menu is laid out (Settings > Pebble).
     pub menu_style: &'static str,
+    /// Highlight and ask: the menu offers what to do with the marked picture, and the
+    /// microphone listens for it at the same time.
+    pub highlight: bool,
 }
 
 fn menu_style_name(s: &Settings) -> &'static str {
@@ -73,6 +76,7 @@ impl Open {
             source: "ask",
             shot: None,
             menu_style: menu_style_name(s),
+            highlight: false,
         }
     }
 
@@ -83,6 +87,7 @@ impl Open {
         text: &str,
         shot: String,
         notice: Option<&'static str>,
+        highlight: bool,
     ) -> Self {
         let has_text = !text.trim().is_empty();
         Open {
@@ -91,6 +96,7 @@ impl Open {
             selection: text.to_string(),
             source: "screen",
             shot: Some(shot),
+            highlight,
             ..Open::ask(s, notice, None)
         }
     }
@@ -458,6 +464,7 @@ pub fn open_from_capture(app: &AppHandle, res: Result<Captured, CaptureError>) {
         source: "selection",
         shot: None,
         menu_style: menu_style_name(&s),
+        highlight: false,
     };
     show(app, open, hwnd, anchor);
 }

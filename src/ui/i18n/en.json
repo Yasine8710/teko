@@ -260,8 +260,8 @@
   "shot.ask": "Ask about the picture",
   "region.hint": "Drag over what you want to read or ask about.",
   "region.size": "{w} × {h}",
-  "region.hint_paint": "Paint over what you want to ask about. Pebble draws as you go.",
-  "status.highlight_listening": "Listening… say what to do with it, or pick below.",
+  "region.hint_paint": "Paint over what you want to ask about.",
+  "status.highlight_listening": "Listening… say what to do with it, or pick one.",
   "set.highlight_shortcut": "Highlight shortcut",
   "set.highlight_shortcut.help": "Paint over anything on screen with Pebble, then say or pick what to do.",
   "set.highlight_mouse": "Highlight with a mouse button",
@@ -566,5 +566,15 @@
   "set.guide_enabled": "Show me how (Guide)",
   "set.guide_enabled.help": "When you ask how to do something, Teko points at the controls on your screen, step by step. It sends the AI your goal, the window title and the names of the visible buttons and boxes (never what you typed, never password fields). You do every click yourself.",
   "set.guide_voice": "Read Guide steps aloud",
-  "set.guide_voice.help": "Teko also says each step out loud, with the voice chosen above."
+  "set.guide_voice.help": "Teko also says each step out loud, with the voice chosen above.",
+  "action.highlight": "Highlight",
+  "mark.explain": "Explain",
+  "mark.translate": "Translate",
+  "mark.screentext": "Copy text",
+  "mark.summarize": "Summarize",
+  "mark.screenshot": "Save picture",
+  "mark.q.explain": "Explain what this shows.",
+  "mark.q.translate": "Translate the text in this picture into English.",
+  "mark.q.summarize": "Summarize this in a few short lines.",
+  "mark.copied": "Text copied. Paste it anywhere."
 }

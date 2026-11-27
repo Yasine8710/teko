@@ -755,6 +755,10 @@ fn run_step(
             Ok(step.describe())
         }
         Step::Lock => control::lock().map(|_| "Locked the PC".into()),
+        Step::Highlight => {
+            crate::screen_tools::highlight(app);
+            Ok("Mark it on screen".into())
+        }
         Step::Guide(goal) => {
             crate::guide::begin(app, target, goal.clone());
             Ok("Showing you how".into())

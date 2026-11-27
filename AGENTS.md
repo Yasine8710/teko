@@ -1,0 +1,55 @@
+# Teko: agent handoff
+
+Read this first. It is the single place for "where are we, how do I work here, what bites". Rules for commits and edits are in [CLAUDE.md](CLAUDE.md). Product spec: [knowledge/spec.md](knowledge/spec.md). Plans: `knowledge/plans/` (one file per feature, newest date last). Live checks: [tests/live-checklist.md](tests/live-checklist.md).
+
+Owner: Yassine (they/them). Wants short replies, previews before UI work, and every claim backed by command output.
+
+## State (2026-11-27)
+- Version 0.13.0, branch `v1`, pushed to `origin/main` with `git push origin v1:main`. Installed build on the owner's PC may lag: check `%LOCALAPPDATA%\Teko\teko.exe` version.
+- Open issues: #24 (owner signs off every live-checklist row) and #28 (epic, closes with its children). Everything else is closed. Do not close #24 yourself.
+- Last features: Guide (voice "show me how", 0.12.0, owner says it works but needs refinement), Highlight and ask (0.13.0, Ctrl+Alt+P), themes, memory, actions tab, history/about, dictation, Brook, Finder, mascots.
+- Not verified live: the voice command with a working microphone (owner's mic is muted in Windows), Guide on two monitors and at 125%/150% scale, Guide narration, dictation and memory in daily use.
+- Known Guide refinements wanted: Pebble can cover a neighbouring control, the tip card can overlap controls, one AI call per click, tutorials that must open a program first are untested.
+
+## Layout (Rust workspace in `src/`, Tauri 2 app)
+| Path | What |
+|---|---|
+| `src/crates/teko-core` | Pure logic, no Windows calls: settings, command plan (`command.rs`), guide (`guide.rs`), actions, memory, dictation, endpoint, i18n helpers. Test here first. |
+| `src/crates/teko-ai` | Providers (Gemini, Anthropic, OpenAI, Ollama), streaming, function calling, voices. |
+| `src/crates/teko-win` | Windows layer: audio, UIA (`uia.rs`), input, clipboard, screen, OCR, foreground. |
+| `src/crates/teko-pebble` | The mascot window, animation, mood and activity state machine. |
+| `src/crates/teko-fetch` | Brook download engine. |
+| `src/app/src` | Tauri app: one file per feature (`agent.rs` voice command, `guide.rs`, `bubble.rs`, `chat.rs`, `brook.rs`, `finder.rs`, `dictate.rs`, `screen_tools.rs`, `read_aloud.rs`, ...). `main.rs` registers commands and windows. |
+| `src/ui` | Plain HTML/CSS/JS windows (no framework). `theme.css` tokens, `i18n/*.json` (en, fr, es, de, ar), `lib/*.js` per window. |
+| `tests/ui` | Playwright (Python) per window. `tests/live-checklist.md` is for the owner. |
+| `knowledge/` | spec, plans, brand. `scripts/check.ps1` is the gate. |
+
+Voice command pipeline: shortcut Ctrl+Alt+G -> `agent.rs` record + endpoint -> `ai::plan` (function calling, `command::declarations()`) -> `Plan::from_calls` -> approval for risky steps -> `run_step`. New voice abilities are a new `Step` variant plus a declaration in `command.rs`.
+
+Shortcuts: Ctrl+Alt+Space ask, Ctrl+Alt+G voice command, Alt+Q chat (toggle), Ctrl+Alt+R read aloud, Ctrl+Alt+T translate, Ctrl+Alt+F Finder, Ctrl+Alt+M dictate, Ctrl+Alt+J Brook, Ctrl+Alt+P highlight and ask.
+
+## Build, run, test (run in `src/` unless noted)
+- Fast check: `cargo clippy --workspace --all-targets -- -D warnings` then `cargo test --workspace --no-fail-fast`.
+- UI: `python tests/ui/test_<name>.py` from the repo root, one file at a time (13 files). Gate = `powershell -File scripts/check.ps1`, but run its steps separately if you redirect output (PowerShell 5.1 turns cargo stderr into errors).
+- Quick exe: `cd src/app && npx --yes @tauri-apps/cli@2 build --no-bundle` (a plain `cargo build --release` does not embed the UI).
+- Installer: bump the version in `src/Cargo.toml` and `src/app/tauri.conf.json`, `build --bundles nsis`, kill `teko.exe`, then `Start-Process <setup.exe> -ArgumentList "/S" -Wait` (killing it before the installer ends aborts the install), then start `%LOCALAPPDATA%\Teko\teko.exe`.
+- Live test without touching the desktop: set `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333 --remote-allow-origins=*`, start `teko.exe`, start it a second time (opens Settings), then Playwright `connect_over_cdp("http://127.0.0.1:9333")` and call commands with `window.__TAURI__.core.invoke`. Windows created after you connect only show after you reconnect. `guide_start(goal)` starts a guide without voice.
+
+## Hard rules and traps
+- Never send input to the owner's live desktop. Never `git add -A`, `commit -a`, `reset`, `stash`, or delete another session's branch or worktree. Stage exact paths, run `git status` first. Another agent works in this repo.
+- A sync `#[tauri::command]` runs on the main thread inside a WebView2 callback: building a window there hangs the app. Use `crate::lock::off_callback(...)` or build windows on a thread (see `screen_tools.rs`, `brook.rs`, `guide.rs`).
+- Log calls (`log(&format!(..))`) must not name user content: the test `log_audit` fails on words like text, answer, reply, title, prompt, key in the call. No goals, names, transcripts or keys in `teko.log` (`%APPDATA%\Teko\teko.log`).
+- UI tests: define tests above `main()` or they never run. The harness CSP forbids `wait_for_function` with strings and `add_style_tag`; use `wait_for(page, "js")` from `test_bubble.py`.
+- teko-win desktop-focus tests (screen, uia, capture) fail now and then when the desktop is in use; rerun when idle.
+- Edit files with the Edit tool or Python, never PowerShell `Set-Content` (BOM, UTF-8 damage). Heredocs with backslashes or quotes in Bash break Python snippets: write a script file instead.
+- Light theme text must keep 4.5:1 contrast (`test_theme.py` checks it). Every new window links `theme.css` and `lib/theme.js` and gets added to `PAGES` in `test_theme.py`.
+- Every new UI string goes in all five `i18n/*.json` files (`test_i18n.py` checks parity and placeholders).
+- New settings field: add it to `crates/teko-core/src/settings.rs` (struct and Default), `tests/ui/test_settings.py` `DEFAULTS`, and the Settings page.
+- Microphone silent or "I didn't hear": Windows mute. `audio.rs` detects it and says so; never unmute it for the owner.
+- Commits: one line, past tense, `<Action>: <What> (<Metrics>). <Details>.` No co-author trailer. Run the gate before each commit.
+
+## Branches and worktrees (do not delete)
+`v1` is the working branch. Side worktrees exist under `.wt/` and `../teko-wt-screen` (branches `v1-find`, `v1-veil2`, `feat/teko-mascots`, `v1-screen`); they hold old experiments and belong to earlier sessions. Ask the owner before removing any.
+
+## When you finish a piece of work
+Update this file's State section, add live-check rows to `tests/live-checklist.md`, add or update the plan in `knowledge/plans/`, commit with exact paths, push `v1:main`.

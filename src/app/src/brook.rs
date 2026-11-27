@@ -1,11 +1,15 @@
 //! Brook: fast downloads in parts. A small badge (Pebble inside a progress ring) in a screen corner;
-//! click it for a card with the downloads. The engine is `teko-fetch`.
+//! click it for a card with the downloads. The engine is `prism-engine` (MIT, see THIRD_PARTY.md).
 
 use crate::{log, State};
+use prism_engine::{
+    Completed, DownloadHandle, DownloadRequest, DownloadState, Engine, EngineConfig, EngineError,
+    ProgressSnapshot, ResumeState, Url,
+};
 use serde::Serialize;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
-use std::sync::{Arc, Mutex};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
@@ -13,7 +17,6 @@ use tauri::{
 };
 use teko_core::settings::Corner;
 use teko_core::sfx::Sfx;
-use teko_fetch::{Options, Outcome, Shared};
 use teko_pebble::window::primary_work_area;
 
 const LABEL: &str = "brook";
@@ -21,6 +24,8 @@ const LABEL: &str = "brook";
 const MARGIN: f64 = 14.0;
 /// How long the badge stays after the last download ended and the card is closed.
 const LINGER: Duration = Duration::from_secs(12);
+/// How often a running download writes its resume file, so a restart of Teko loses little.
+const CHECKPOINT: Duration = Duration::from_secs(3);
 /// Links to these kinds of file are offered when copied.
 const FILE_EXTS: &[&str] = &[
     "zip", "7z", "rar", "tar", "gz", "xz", "iso", "img", "exe", "msi", "msix", "dmg", "pkg", "deb",
@@ -43,11 +48,9 @@ struct Job {
     url: String,
     name: String,
     state: St,
-    shared: Arc<Shared>,
+    /// The engine job of the latest launch; `None` before the first one.
+    handle: Option<DownloadHandle>,
     path: Option<PathBuf>,
-    speed: f64,
-    last_bytes: u64,
-    last_at: Instant,
     finished_at: Option<Instant>,
 }
 
@@ -82,8 +85,20 @@ fn views() -> Vec<JobView> {
         .iter()
         .rev()
         .map(|j| {
-            let p = &j.shared.progress;
-            let (total, done) = (p.total.load(Relaxed), p.done.load(Relaxed));
+            let snap = j.handle.as_ref().map(DownloadHandle::snapshot);
+            let (total, done, speed, conns, note) = snap.as_ref().map_or_else(
+                || (0, 0, 0.0, 0, String::new()),
+                |s| {
+                    let total = s.total.unwrap_or(0);
+                    (
+                        total,
+                        s.downloaded,
+                        s.speed as f64,
+                        s.active_connections,
+                        note(s),
+                    )
+                },
+            );
             let (state, error) = match &j.state {
                 St::Run => ("run", String::new()),
                 St::Paused => ("paused", String::new()),
@@ -93,7 +108,9 @@ fn views() -> Vec<JobView> {
             };
             JobView {
                 id: j.id,
-                name: j.name.clone(),
+                name: snap
+                    .and_then(|s| s.file_name)
+                    .unwrap_or_else(|| j.name.clone()),
                 state,
                 error,
                 percent: if j.state == St::Done {
@@ -105,12 +122,84 @@ fn views() -> Vec<JobView> {
                 },
                 total,
                 done,
-                speed: if j.state == St::Run { j.speed } else { 0.0 },
-                conns: p.conns.load(Relaxed),
-                note: p.note.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+                speed: if j.state == St::Run { speed } else { 0.0 },
+                conns,
+                note,
             }
         })
         .collect()
+}
+
+/// The line under the name while a download runs (the same words as the old engine).
+fn note(s: &ProgressSnapshot) -> String {
+    match s.state {
+        DownloadState::Probing => "Asking the server",
+        DownloadState::Finalizing => "Checking the file",
+        DownloadState::Downloading if !s.resumable => "This server sends one stream only",
+        _ => "",
+    }
+    .into()
+}
+
+fn engine() -> &'static Engine {
+    static ENGINE: OnceLock<Engine> = OnceLock::new();
+    ENGINE.get_or_init(|| {
+        Engine::new(EngineConfig {
+            user_agent: "Teko-Brook/2".into(),
+            temp_suffix: ".part".into(),
+            ..EngineConfig::default()
+        })
+    })
+}
+
+/// What Brook asks the engine for: `conns` parts (clamped to the engine's cap) and a speed limit.
+fn request(url: &Url, dir: &Path, conns: u32, limit_kbps: u64) -> DownloadRequest {
+    let mut req = DownloadRequest::new(url.clone(), dir);
+    let cap = u32::from(engine().config().max_connections_cap);
+    req.connections = conns.clamp(1, cap) as u8;
+    req.speed_limit = limit_kbps.saturating_mul(1024);
+    req
+}
+
+/// The resume file beside the download, named from the link so a later launch finds it.
+fn resume_file(dir: &Path, url: &str) -> PathBuf {
+    dir.join(format!("{}.brook", name_from_url(url)))
+}
+
+/// A saved resume state for this exact link, if there is one.
+fn load_resume(file: &Path, url: &Url) -> Option<ResumeState> {
+    let s = ResumeState::from_json(&std::fs::read_to_string(file).ok()?).ok()?;
+    (s.url == *url).then_some(s)
+}
+
+fn save_resume(file: &Path, s: &ResumeState) {
+    let _ = std::fs::write(file, s.to_json());
+}
+
+/// Waits for an engine job, saving a durable resume file every few seconds; removes it once the
+/// file is complete or cancelled.
+async fn drive(h: &DownloadHandle, file: &Path) -> Result<Completed, EngineError> {
+    let result = loop {
+        match tokio::time::timeout(CHECKPOINT, h.wait()).await {
+            Ok(r) => break r,
+            Err(_) => {
+                if let Some(s) = h.checkpoint().await {
+                    save_resume(file, &s);
+                }
+            }
+        }
+    };
+    match &result {
+        Ok(_) | Err(EngineError::Cancelled) => {
+            let _ = std::fs::remove_file(file);
+        }
+        Err(_) => {
+            if let Some(s) = h.resume_state() {
+                save_resume(file, &s);
+            }
+        }
+    }
+    result
 }
 
 fn settings(app: &AppHandle) -> teko_core::settings::Settings {
@@ -154,11 +243,8 @@ fn add_job(app: &AppHandle, url: String, state: St) -> u32 {
         url,
         name,
         state,
-        shared: Arc::new(Shared::default()),
+        handle: None,
         path: None,
-        speed: 0.0,
-        last_bytes: 0,
-        last_at: Instant::now(),
         finished_at: None,
     });
     show(app);
@@ -169,69 +255,68 @@ fn add_job(app: &AppHandle, url: String, state: St) -> u32 {
 /// Starts (or resumes) job `id` on the async runtime.
 fn launch(app: &AppHandle, id: u32) {
     let s = settings(app);
-    let (url, sh) = {
-        let mut all = jobs();
-        let Some(j) = all.iter_mut().find(|j| j.id == id) else {
-            return;
-        };
-        j.state = St::Run;
-        j.finished_at = None;
-        j.shared = Arc::new(Shared::default());
-        (j.url.clone(), j.shared.clone())
-    };
-    sh.control.set_limit_kbps(s.brook_limit_kbps);
     let dir = if s.brook_folder.trim().is_empty() {
         teko_win::search::downloads_folder().unwrap_or_else(|| PathBuf::from("."))
     } else {
         PathBuf::from(s.brook_folder.trim())
     };
-    let opt = Options {
-        connections: s.brook_connections.clamp(1, teko_fetch::MAX_CONNECTIONS),
-        ..Options::default()
+    let (h, file) = {
+        let mut all = jobs();
+        let Some(j) = all.iter_mut().find(|j| j.id == id) else {
+            return;
+        };
+        let Ok(url) = Url::parse(&j.url) else {
+            return; // `check_url` already parsed it
+        };
+        let file = resume_file(&dir, &j.url);
+        let req = request(&url, &dir, s.brook_connections, s.brook_limit_kbps);
+        // `Engine::start` spawns on the current Tokio runtime.
+        let rt = tauri::async_runtime::handle();
+        let _in_rt = rt.inner().enter();
+        let h = engine().start(req, load_resume(&file, &url), vec![]);
+        j.state = St::Run;
+        j.finished_at = None;
+        j.handle = Some(h.clone());
+        (h, file)
     };
     push(app);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let result = match teko_fetch::client() {
-            Ok(c) => teko_fetch::download(&c, &url, &dir, &opt, &sh).await,
-            Err(e) => Err(teko_fetch::Error::from(e)),
-        };
-        finish(&app, id, &sh, result);
+        let result = drive(&h, &file).await;
+        finish(&app, id, &h, result);
     });
 }
 
-fn finish(app: &AppHandle, id: u32, sh: &Arc<Shared>, result: Result<Outcome, teko_fetch::Error>) {
+fn finish(app: &AppHandle, id: u32, h: &DownloadHandle, result: Result<Completed, EngineError>) {
     {
         let mut all = jobs();
         let Some(i) = all.iter().position(|j| j.id == id) else {
             return;
         };
         // A newer launch replaced this one (pause then resume): its result is stale.
-        if !Arc::ptr_eq(&all[i].shared, sh) {
+        if all[i].handle.as_ref().map(DownloadHandle::id) != Some(h.id()) {
             return;
         }
-        let name = sh
-            .progress
-            .name
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
-        if !name.is_empty() {
+        if let Some(name) = h.snapshot().file_name {
             all[i].name = name;
         }
         match result {
-            Ok(Outcome::Done(p)) => {
+            Ok(done) => {
                 all[i].state = St::Done;
-                all[i].path = Some(p);
+                all[i].path = Some(done.path);
                 all[i].finished_at = Some(Instant::now());
             }
-            Ok(Outcome::Paused) => all[i].state = St::Paused,
-            Ok(Outcome::Cancelled) => {
+            Err(EngineError::Paused) => all[i].state = St::Paused,
+            Err(EngineError::Cancelled) => {
                 all.remove(i);
             }
             Err(e) => {
-                log(&format!("brook: {e}"));
-                all[i].state = St::Failed(e.to_string());
+                // Network messages can carry the link; keep it out of teko.log.
+                match &e {
+                    EngineError::Network { .. } => log("brook: network error"),
+                    e => log(&format!("brook: {e}")),
+                }
+                all[i].state = St::Failed(e.user_message());
                 all[i].finished_at = Some(Instant::now());
             }
         }
@@ -253,22 +338,10 @@ fn ensure_ticker(app: &AppHandle) {
     });
 }
 
-/// Updates speeds, pushes the state, hides the badge when nothing is left. True when the ticker can stop.
+/// Pushes the state, hides the badge when nothing is left. True when the ticker can stop.
 fn tick(app: &AppHandle) -> bool {
     let (empty, linger_over) = {
-        let mut all = jobs();
-        for j in all.iter_mut().filter(|j| j.state == St::Run) {
-            let done = j.shared.progress.done.load(Relaxed);
-            let dt = j.last_at.elapsed().as_secs_f64().max(0.001);
-            let now = done.saturating_sub(j.last_bytes) as f64 / dt;
-            j.speed = if j.speed == 0.0 {
-                now
-            } else {
-                j.speed * 0.6 + now * 0.4
-            };
-            j.last_bytes = done;
-            j.last_at = Instant::now();
-        }
+        let all = jobs();
         let live = all
             .iter()
             .any(|j| matches!(j.state, St::Run | St::Paused | St::Offer));
@@ -380,8 +453,12 @@ pub fn brook_accept(app: AppHandle, id: u32) {
 
 #[tauri::command]
 pub fn brook_pause(id: u32) {
-    if let Some(j) = jobs().iter().find(|j| j.id == id && j.state == St::Run) {
-        j.shared.control.pause();
+    if let Some(h) = jobs()
+        .iter()
+        .find(|j| j.id == id && j.state == St::Run)
+        .and_then(|j| j.handle.as_ref())
+    {
+        h.request_pause();
     }
 }
 
@@ -403,8 +480,8 @@ pub fn brook_cancel(app: AppHandle, id: u32) {
         let Some(i) = all.iter().position(|j| j.id == id) else {
             return;
         };
-        if all[i].state == St::Run {
-            all[i].shared.control.cancel();
+        if let (St::Run, Some(h)) = (&all[i].state, &all[i].handle) {
+            h.cancel(true);
             return; // `finish` removes it once the engine has cleaned up
         }
         all.remove(i);
@@ -538,5 +615,56 @@ mod tests {
     fn guessed_names() {
         assert_eq!(name_from_url("https://x.org/dir/file.7z?a=1"), "file.7z");
         assert_eq!(name_from_url("https://x.org/"), "download");
+    }
+
+    /// Parts, pause, a "restart" from the resume file only, then bytes and SHA-256 checked.
+    #[test]
+    fn downloads_in_parts_and_resumes_from_the_file() {
+        use prism_engine::{ChecksumAlgo, ExpectedChecksum};
+        use prism_testserver::{expected_bytes, expected_sha256, TestServer};
+        const SIZE: u64 = 16 << 20;
+        tauri::async_runtime::block_on(async {
+            let srv = TestServer::start(Default::default()).await.unwrap();
+            let link = srv.url(&format!("/file/big.bin?size={SIZE}&seed=5&throttle=2M"));
+            let url = Url::parse(&link).unwrap();
+            let dir = std::env::temp_dir().join(format!("teko-brook-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let file = resume_file(&dir, &link);
+            let mut req = request(&url, &dir, 4, 0);
+            assert_eq!(
+                request(&url, &dir, 500, 0).connections,
+                32,
+                "clamped to the cap"
+            );
+            req.checksum = Some(ExpectedChecksum {
+                algo: ChecksumAlgo::Sha256,
+                hex: expected_sha256(5, SIZE),
+            });
+
+            let h = engine().start(req.clone(), None, vec![]);
+            let mut parts = 0;
+            while h.snapshot().downloaded < SIZE / 4 {
+                parts = parts.max(h.snapshot().active_connections);
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            h.request_pause();
+            assert!(matches!(drive(&h, &file).await, Err(EngineError::Paused)));
+            assert!(parts > 1, "used {parts} connections");
+
+            let saved = load_resume(&file, &url).expect("resume file written on pause");
+            assert!(saved.downloaded() > 0);
+            let h = engine().start(req, Some(saved), vec![]);
+            let done = drive(&h, &file).await.unwrap();
+            assert_eq!(done.checksum_ok, Some(true));
+            assert_eq!(done.size, SIZE);
+            assert!(done.transferred < SIZE, "resumed, not restarted");
+            assert_eq!(
+                std::fs::read(&done.path).unwrap(),
+                expected_bytes(5, 0..SIZE)
+            );
+            assert!(!file.exists(), "resume file removed when done");
+            let _ = std::fs::remove_dir_all(&dir);
+        });
     }
 }

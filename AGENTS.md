@@ -9,6 +9,7 @@ Owner: Yassine (they/them). Wants short replies, previews before UI work, and ev
 - Open issues: #24 (owner signs off every live-checklist row) and #28 (epic, closes with its children). Everything else is closed. Do not close #24 yourself.
 - 0.16.0 (2026-11-27): voice command builds whole tasks (folder, write_file, open_folder VS Code/Explorer, serve on 127.0.0.1, typing follows the window that opened) and the listening-cancel freeze fix in Recorder Drop. Plan: voice-command.md update section. Live rows unchecked.
 - Last features: Kumo (0.15.0: soft 3D cloud mascot, now the default and the app icon; UI text says Kumo, code and settings keys still say pebble), Highlight and ask take two (0.14.0: arrow + dot pointer, picture menu in the ring/arc/dial style with voice at the same time, start from the menu or voice command "highlight"), Guide (voice "show me how", 0.12.0, owner says it works but needs refinement), Highlight and ask (0.13.0, Ctrl+Alt+P), themes, memory, actions tab, history/about, dictation, Brook, Finder, mascots.
+- Branch `feat/brook-prism-engine` (worktree `.wt/brook-prism`, not pushed, not merged): Brook runs on `prism-engine` instead of the deleted `teko-fetch`; live rows in the checklist ("Prism engine") are open.
 - Not verified live: the voice command with a working microphone (owner's mic is muted in Windows), Guide on two monitors and at 125%/150% scale, Guide narration, dictation and memory in daily use.
 - Known Guide refinements wanted: Pebble can cover a neighbouring control, the tip card can overlap controls, one AI call per click, tutorials that must open a program first are untested.
 
@@ -26,8 +27,7 @@ Owner: Yassine (they/them). Wants short replies, previews before UI work, and ev
 | `src/crates/teko-ai` | Providers (Gemini, Anthropic, OpenAI, Ollama), streaming, function calling, voices. |
 | `src/crates/teko-win` | Windows layer: audio, UIA (`uia.rs`), input, clipboard, screen, OCR, foreground. |
 | `src/crates/teko-pebble` | The mascot window, animation, mood and activity state machine. |
-| `src/crates/teko-fetch` | Brook download engine. |
-| `src/app/src` | Tauri app: one file per feature (`agent.rs` voice command, `guide.rs`, `bubble.rs`, `chat.rs`, `brook.rs`, `finder.rs`, `dictate.rs`, `screen_tools.rs`, `read_aloud.rs`, ...). `main.rs` registers commands and windows. |
+| `src/app/src` | Tauri app: one file per feature (`agent.rs` voice command, `guide.rs`, `bubble.rs`, `chat.rs`, `brook.rs` (Brook runs on the `prism-engine` git crate, pinned in `app/Cargo.toml`, license in `THIRD_PARTY.md`), `finder.rs`, `dictate.rs`, `screen_tools.rs`, `read_aloud.rs`, ...). `main.rs` registers commands and windows. |
 | `src/ui` | Plain HTML/CSS/JS windows (no framework). `theme.css` tokens, `i18n/*.json` (en, fr, es, de, ar), `lib/*.js` per window. |
 | `tests/ui` | Playwright (Python) per window. `tests/live-checklist.md` is for the owner. |
 | `knowledge/` | spec, plans, brand. `scripts/check.ps1` is the gate. |

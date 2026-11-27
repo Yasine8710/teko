@@ -15,6 +15,10 @@ serde.workspace = true
 serde_json.workspace = true
 teko-ai = { path = "../crates/teko-ai" }
 teko-core = { path = "../crates/teko-core" }
-teko-fetch = { path = "../crates/teko-fetch" }
+prism-engine = { git = "https://github.com/FortoGraphy/prism-download-manager", rev = "419d4c95c72046b8003c650f17d5fd775b553df9" }
 teko-pebble = { path = "../crates/teko-pebble" }
 teko-win = { path = "../crates/teko-win" }
+tokio = { version = "1", features = ["time"] }
+
+[dev-dependencies]
+prism-testserver = { git = "https://github.com/FortoGraphy/prism-download-manager", rev = "419d4c95c72046b8003c650f17d5fd775b553df9" }

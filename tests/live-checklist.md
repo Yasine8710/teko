@@ -176,6 +176,12 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Badge sits in the bottom corner away from Pebble (move Pebble to the other side, start a download: it follows).
 - [ ] Pause, then quit Teko mid-download, start it again, paste the same link: it resumes and the final file opens.
 - [ ] Download folder and speed limit in Settings > Brook are used by the next download.
+- [ ] Prism engine (2026-11-27): a big file (500 MB or more) shows several parts in the card and finishes; the file opens.
+- [ ] Prism engine: pause, wait, resume: it continues where it stopped (the percent does not drop to 0).
+- [ ] Prism engine: pause (or quit mid-download), quit Teko, start it again, paste the same link: it continues from the saved point; `<name>.brook` is gone after Done.
+- [ ] Prism engine: hash check: the finished file's SHA-256 (`Get-FileHash`) equals the hash the site publishes.
+- [ ] Prism engine: a server without range support (no `Accept-Ranges`): one part, the card says "This server sends one stream only", the file finishes.
+- [ ] Prism engine: Settings > About lists "Brook downloads powered by Prism (MIT)".
 
 ## Read answers while they stream (#50)
 - [ ] Settings > Voice > Read answers aloud ON. Select a long text, press Rewrite or Explain: the voice starts after the first sentences, while the answer is still appearing, and continues without a long gap or a repeat.

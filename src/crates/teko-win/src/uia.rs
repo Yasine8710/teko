@@ -304,31 +304,47 @@ unsafe fn act(e: &IUIAutomationElement) -> Result<Option<&'static str>> {
     ))
 }
 
-/// Presses the control at screen point (x, y) without moving the mouse, but only when it (or one
-/// of its 3 nearest parents, for a label inside a button) is enabled and its name starts with `wanted`.
-/// Anything else, including a password field, is NotFound: better no press than the wrong one.
-pub fn press_at(x: i32, y: i32, wanted: &str) -> Result<Pressed> {
+/// Presses the control of window `h` that covers screen point (x, y) and whose name starts with
+/// `wanted`, without moving the mouse: the smallest such control that has an action (a label
+/// inside a button falls through to the button). It reads the window's own tree, so a window on
+/// top (the guide overlay) cannot get in the way. Anything else, including a password field, is
+/// NotFound: better no press than the wrong one. Reads at most 3000 controls.
+pub fn press_at(h: isize, x: i32, y: i32, wanted: &str) -> Result<Pressed> {
     with_uia(|uia| unsafe {
         let walker = uia.ControlViewWalker()?;
-        let mut e = uia.ElementFromPoint(POINT { x, y })?;
-        for _ in 0..4 {
-            let named = e
-                .CurrentName()
-                .is_ok_and(|n| name_score(&n.to_string(), wanted) >= 2); // 2: the guide cuts long names
-            if named
+        let mut stack = vec![uia.ElementFromHandle(hwnd(h))?];
+        let mut hits: Vec<(i64, IUIAutomationElement)> = Vec::new();
+        let mut visited = 0usize;
+        while let Some(e) = stack.pop() {
+            visited += 1;
+            if visited > 3000 {
+                break;
+            }
+            let r = e.CurrentBoundingRectangle().unwrap_or_default();
+            let over = (r.left..=r.right).contains(&x) && (r.top..=r.bottom).contains(&y);
+            if over
+                && e
+                    .CurrentName()
+                    .is_ok_and(|n| name_score(&n.to_string(), wanted) >= 2) // 2: the guide cuts long names
                 && e.CurrentIsEnabled().is_ok_and(|b| b.as_bool())
                 && !e.CurrentIsPassword().is_ok_and(|b| b.as_bool())
             {
-                if let Some(how) = act(&e)? {
-                    return Ok(Pressed::Done {
-                        name: wanted.to_string(),
-                        how,
-                    });
-                }
+                let area = i64::from(r.right - r.left) * i64::from(r.bottom - r.top);
+                hits.push((area, e.clone()));
             }
-            match walker.GetParentElement(&e) {
-                Ok(p) => e = p,
-                Err(_) => break,
+            let mut child = walker.GetFirstChildElement(&e).ok();
+            while let Some(c) = child {
+                child = walker.GetNextSiblingElement(&c).ok();
+                stack.push(c);
+            }
+        }
+        hits.sort_by_key(|(area, _)| *area);
+        for (_, e) in &hits {
+            if let Some(how) = act(e)? {
+                return Ok(Pressed::Done {
+                    name: wanted.to_string(),
+                    how,
+                });
             }
         }
         Ok(Pressed::NotFound { seen: Vec::new() })

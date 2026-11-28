@@ -50,6 +50,8 @@ struct Job {
     state: St,
     /// The engine job of the latest launch; `None` before the first one.
     handle: Option<DownloadHandle>,
+    /// (total, done) saved when this launch resumed, shown until the engine has asked the server.
+    before: (u64, u64),
     path: Option<PathBuf>,
     finished_at: Option<Instant>,
 }
@@ -86,18 +88,13 @@ fn views() -> Vec<JobView> {
         .rev()
         .map(|j| {
             let snap = j.handle.as_ref().map(DownloadHandle::snapshot);
-            let (total, done, speed, conns, note) = snap.as_ref().map_or_else(
-                || (0, 0, 0.0, 0, String::new()),
-                |s| {
-                    let total = s.total.unwrap_or(0);
-                    (
-                        total,
-                        s.downloaded,
-                        s.speed as f64,
-                        s.active_connections,
-                        note(s),
-                    )
-                },
+            let (total, done) = match snap.as_ref().and_then(|s| Some((s.total?, s.downloaded))) {
+                Some(p) => p,
+                None => j.before,
+            };
+            let (speed, conns, note) = snap.as_ref().map_or_else(
+                || (0.0, 0, String::new()),
+                |s| (s.speed as f64, s.active_connections, note(s)),
             );
             let (state, error) = match &j.state {
                 St::Run => ("run", String::new()),
@@ -135,6 +132,10 @@ fn note(s: &ProgressSnapshot) -> String {
     match s.state {
         DownloadState::Probing => "Asking the server",
         DownloadState::Finalizing => "Checking the file",
+        // The engine keeps retrying a server that stopped answering; say so instead of a silent 0 B/s.
+        DownloadState::Downloading if s.active_connections == 0 && s.speed == 0 => {
+            "Waiting for the server"
+        }
         DownloadState::Downloading if !s.resumable => "This server sends one stream only",
         _ => "",
     }
@@ -244,6 +245,7 @@ fn add_job(app: &AppHandle, url: String, state: St) -> u32 {
         name,
         state,
         handle: None,
+        before: (0, 0),
         path: None,
         finished_at: None,
     });
@@ -273,7 +275,11 @@ fn launch(app: &AppHandle, id: u32) {
         // `Engine::start` spawns on the current Tokio runtime.
         let rt = tauri::async_runtime::handle();
         let _in_rt = rt.inner().enter();
-        let h = engine().start(req, load_resume(&file, &url), vec![]);
+        let resume = load_resume(&file, &url);
+        j.before = resume
+            .as_ref()
+            .map_or((0, 0), |r| (r.total_size.unwrap_or(0), r.downloaded()));
+        let h = engine().start(req, resume, vec![]);
         j.state = St::Run;
         j.finished_at = None;
         j.handle = Some(h.clone());
@@ -615,6 +621,66 @@ mod tests {
     fn guessed_names() {
         assert_eq!(name_from_url("https://x.org/dir/file.7z?a=1"), "file.7z");
         assert_eq!(name_from_url("https://x.org/"), "download");
+    }
+
+    #[test]
+    fn notes_say_what_the_engine_is_doing() {
+        let snap = |state, active, speed, resumable| ProgressSnapshot {
+            state,
+            downloaded: 0,
+            total: None,
+            speed,
+            eta: None,
+            active_connections: active,
+            target_connections: 0,
+            resumable,
+            file_name: None,
+            path: None,
+            final_url: None,
+            elapsed: Duration::ZERO,
+            segments: Vec::new(),
+        };
+        use DownloadState::*;
+        assert_eq!(note(&snap(Probing, 0, 0, true)), "Asking the server");
+        assert_eq!(
+            note(&snap(Downloading, 0, 0, true)),
+            "Waiting for the server"
+        );
+        assert_eq!(note(&snap(Downloading, 4, 9, true)), "");
+        assert_eq!(
+            note(&snap(Downloading, 1, 9, false)),
+            "This server sends one stream only"
+        );
+        assert_eq!(note(&snap(Finalizing, 0, 0, true)), "Checking the file");
+    }
+
+    /// Real HTTPS through the same engine and TLS setup as the app (needs internet: `--ignored`).
+    #[test]
+    #[ignore]
+    fn real_https_download() {
+        use prism_engine::{ChecksumAlgo, ExpectedChecksum};
+        tauri::async_runtime::block_on(async {
+            let link = "https://nodejs.org/dist/v22.11.0/node-v22.11.0-x64.msi";
+            let url = Url::parse(link).unwrap();
+            let dir = std::env::temp_dir().join(format!("teko-brook-net-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let mut req = request(&url, &dir, 16, 0);
+            req.checksum = Some(ExpectedChecksum {
+                algo: ChecksumAlgo::Sha256,
+                hex: "9eea480bd30c98ae11a97cb89a9278235cbbbd03c171ee5e5198bd86b7965b4b".into(),
+            });
+            let h = engine().start(req, None, vec![]);
+            let r = drive(&h, &resume_file(&dir, link)).await;
+            let s = h.snapshot();
+            eprintln!(
+                "result {r:?} parts {} state {:?}",
+                s.segments.len(),
+                s.state
+            );
+            let done = r.unwrap();
+            assert_eq!(done.checksum_ok, Some(true));
+            let _ = std::fs::remove_dir_all(&dir);
+        });
     }
 
     /// Parts, pause, a "restart" from the resume file only, then bytes and SHA-256 checked.

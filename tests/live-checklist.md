@@ -177,8 +177,8 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Pause, then quit Teko mid-download, start it again, paste the same link: it resumes and the final file opens.
 - [ ] Download folder and speed limit in Settings > Brook are used by the next download.
 - [x] (CDP 2026-11-28, thinkbroadband 1 GB, 16 parts) Prism engine (2026-11-27): a big file (500 MB or more) shows several parts in the card and finishes; the file opens.
-- [ ] Prism engine: pause, wait, resume: it continues where it stopped (the percent does not drop to 0).
-- [ ] Prism engine: pause (or quit mid-download), quit Teko, start it again, paste the same link: it continues from the saved point; `<name>.brook` is gone after Done.
+- [x] (CDP 2026-11-28) Prism engine: pause, wait, resume: it continues where it stopped (the percent does not drop to 0).
+- [x] (CDP 2026-11-28, resumed at 8.1 % after a restart) Prism engine: pause (or quit mid-download), quit Teko, start it again, paste the same link: it continues from the saved point; `<name>.brook` is gone after Done.
 - [x] (CDP 2026-11-28, Node 22.11.0 msi) Prism engine: hash check: the finished file's SHA-256 (`Get-FileHash`) equals the hash the site publishes.
 - [x] (CDP 2026-11-28, GitHub archive zip) Prism engine: a server without range support (no `Accept-Ranges`): one part, the card says "This server sends one stream only", the file finishes.
 - [x] (CDP 2026-11-28) Prism engine: Settings > About lists "Brook downloads powered by Prism (MIT)".

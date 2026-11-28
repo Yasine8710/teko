@@ -88,9 +88,12 @@ fn views() -> Vec<JobView> {
         .rev()
         .map(|j| {
             let snap = j.handle.as_ref().map(DownloadHandle::snapshot);
-            let (total, done) = match snap.as_ref().and_then(|s| Some((s.total?, s.downloaded))) {
-                Some(p) => p,
-                None => j.before,
+            // While probing, the engine knows the total but reports 0 bytes done.
+            let (total, done) = match &snap {
+                Some(s) if s.state != DownloadState::Probing => {
+                    (s.total.unwrap_or(0), s.downloaded)
+                }
+                _ => j.before,
             };
             let (speed, conns, note) = snap.as_ref().map_or_else(
                 || (0.0, 0, String::new()),
@@ -191,7 +194,22 @@ async fn drive(h: &DownloadHandle, file: &Path) -> Result<Completed, EngineError
         }
     };
     match &result {
-        Ok(_) | Err(EngineError::Cancelled) => {
+        Ok(_) => {
+            let _ = std::fs::remove_file(file);
+        }
+        Err(EngineError::Cancelled) => {
+            // The engine deletes the part file only once data flows; a resumed job cancelled
+            // while it still asks the server keeps it, so remove the one the resume file names.
+            if let Some(s) = std::fs::read_to_string(file)
+                .ok()
+                .and_then(|j| ResumeState::from_json(&j).ok())
+            {
+                if s.part_path.extension().is_some_and(|e| e == "part")
+                    && s.part_path.parent() == file.parent()
+                {
+                    let _ = std::fs::remove_file(&s.part_path);
+                }
+            }
             let _ = std::fs::remove_file(file);
         }
         Err(_) => {
@@ -730,6 +748,40 @@ mod tests {
                 expected_bytes(5, 0..SIZE)
             );
             assert!(!file.exists(), "resume file removed when done");
+            let _ = std::fs::remove_dir_all(&dir);
+        });
+    }
+
+    /// Cancel right after resuming (engine still asking the server) leaves no files behind.
+    #[test]
+    fn cancel_while_resuming_removes_the_part_file() {
+        use prism_testserver::TestServer;
+        tauri::async_runtime::block_on(async {
+            let srv = TestServer::start(Default::default()).await.unwrap();
+            let link = srv.url("/file/c.bin?size=8M&seed=2&throttle=1M&ttfb_ms=400");
+            let url = Url::parse(&link).unwrap();
+            let dir = std::env::temp_dir().join(format!("teko-brook-c-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let file = resume_file(&dir, &link);
+            let h = engine().start(request(&url, &dir, 4, 0), None, vec![]);
+            while h.snapshot().downloaded < 1 << 20 {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            h.request_pause();
+            assert!(matches!(drive(&h, &file).await, Err(EngineError::Paused)));
+            let saved = load_resume(&file, &url).unwrap();
+            let part = saved.part_path.clone();
+            assert!(part.exists());
+
+            let h = engine().start(request(&url, &dir, 4, 0), Some(saved), vec![]);
+            h.cancel(true);
+            assert!(matches!(
+                drive(&h, &file).await,
+                Err(EngineError::Cancelled)
+            ));
+            assert!(!part.exists(), "part file removed");
+            assert!(!file.exists(), "resume file removed");
             let _ = std::fs::remove_dir_all(&dir);
         });
     }

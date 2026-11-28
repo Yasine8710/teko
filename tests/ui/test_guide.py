@@ -118,9 +118,60 @@ def test_the_overlay_is_translated_and_has_no_raw_keys(browser, base):
     assert not re.findall(r"\bguide\.[a-z_.]+\b", g.page.inner_text("body"))
 
 
-def test_it_never_asks_for_the_keyboard_or_mouse(browser, base):
+def test_only_the_choice_screen_takes_clicks(browser, base):
     html = (pathlib.Path(__file__).parent.parent.parent / "src" / "ui" / "guide.html").read_text(encoding="utf-8")
-    assert not re.search(r"<(input|button|a|textarea|select)\b", html), "the overlay is click-through and unfocusable"
+    outside = re.sub(r'<div class="choose".*?\n  </div>\n', "", html, flags=re.S)
+    assert "pick-teko" in html and "pick-teko" not in outside
+    assert not re.search(r"<(input|button|a|textarea|select)\b", outside), "the rest of the overlay is drawn, never clicked"
+
+
+def test_the_choice_deals_two_cards_and_sends_the_pick(browser, base):
+    g = Guide(browser, base)
+    g.emit("guide://choose", {"goal": "change my wallpaper"})
+    wait_for(g.page, "document.querySelector('#choose').classList.contains('on')")
+    assert g.on("#dim")
+    g.page.wait_for_timeout(900)  # let the cards land (hidden text reads as empty)
+    assert g.page.inner_text("#choose-q") == "How do you want to do it?"
+    assert "change my wallpaper" in g.page.inner_text("#goal")
+    assert "Show me" in g.page.inner_text("#pick-click") and "Do it for me" in g.page.inner_text("#pick-teko")
+    g.page.screenshot(path=str(OUT / "97-guide-choose.png"))
+    g.page.click("#always")
+    g.page.click("#pick-teko")
+    calls = [a for c, a in g.page.evaluate("__calls") if c == "guide_choice"]
+    assert calls[0] == {"mode": "", "always": True}, calls
+    assert calls[-1] == {"mode": "teko", "always": True}, calls
+
+
+def test_the_pick_animates_and_the_choice_goes_away(browser, base):
+    g = Guide(browser, base)
+    g.emit("guide://choose", {"goal": "x"})
+    wait_for(g.page, "document.querySelector('#choose').classList.contains('on')")
+    g.emit("guide://picked", {"mode": "click"})
+    assert g.page.evaluate("document.querySelector('#pick-click').classList.contains('picked')")
+    assert g.page.evaluate("document.querySelector('#pick-teko').classList.contains('gone')")
+    wait_for(g.page, "!document.querySelector('#choose').classList.contains('on') && !document.querySelector('#dim').classList.contains('on')")
+
+
+def test_a_late_page_shows_the_choice(browser, base):
+    g = Guide(browser, base, state={"event": "guide://choose", "payload": {"goal": "x"}})
+    wait_for(g.page, "document.querySelector('#choose').classList.contains('on')")
+
+
+def test_teko_steps_show_a_badge_with_a_filling_bar_and_a_tap(browser, base):
+    g = Guide(browser, base)
+    g.emit("guide://show", {**SHOW, "by": "teko", "read": 1500})
+    wait_for(g.page, "document.querySelector('#tip').classList.contains('on')")
+    assert g.page.inner_text("#badge-text") == "Teko clicks"
+    assert g.page.evaluate("document.querySelector('#bar').classList.contains('run')")
+    assert g.page.evaluate("document.querySelector('#bar').style.getPropertyValue('--read')") == "1500ms"
+    g.emit("guide://tap", {})
+    assert g.page.evaluate("document.querySelector('#ring').classList.contains('tap')")
+    g.emit("guide://show", {**SHOW, "by": "yours"})
+    assert g.page.inner_text("#badge-text") == "Your turn"
+    assert g.page.evaluate("document.querySelector('#badge').classList.contains('yours')")
+    assert not g.page.evaluate("document.querySelector('#bar').classList.contains('run')")
+    g.emit("guide://show", SHOW)
+    assert not g.on("#badge"), "Show me steps have no badge"
 
 
 def main():

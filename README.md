@@ -3,7 +3,7 @@
 Windows AI companion. Pebble, a small character on your desktop, helps in any app.
 
 - Select text, press `Ctrl+Alt+Space`: fix, rewrite, translate, explain or ask.
-- Voice command (`Ctrl+Alt+G`): speak to open apps, change volume, press keys, find files, or ask "show me how" and Teko points at the controls step by step (Guide).
+- Voice command (`Ctrl+Alt+G`): speak to open apps, change volume, press keys, find files, or ask "show me how" and Teko points at the controls step by step, or clicks the safe ones for you while you watch (Guide).
 - Chat (`Alt+Q`), dictation (`Ctrl+Alt+M`), read aloud, screen tools (area OCR, ask about a region, highlight and ask), Finder (`Ctrl+Alt+F`), Brook split downloads (`Ctrl+Alt+J`, engine: Prism `prism-engine`, MIT, see [THIRD_PARTY.md](THIRD_PARTY.md)), memory, custom actions, Light/Dark themes, 5 UI languages (EN, FR, AR, ES, DE).
 - Bring your own AI key (Gemini, Anthropic, OpenAI) or run Ollama. No Teko backend.
 

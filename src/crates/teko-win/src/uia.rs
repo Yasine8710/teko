@@ -270,9 +270,17 @@ pub fn press(h: isize, wanted: &str) -> Result<Pressed> {
         if e.CurrentIsPassword().is_ok_and(|b| b.as_bool()) {
             return Ok(Pressed::Password);
         }
-        let how = if let Ok(p) =
-            e.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)
-        {
+        Ok(match act(&e)? {
+            Some(how) => Pressed::Done { name, how },
+            None => Pressed::NotFound { seen },
+        })
+    })
+}
+
+/// Uses the control's own Invoke, Toggle, Select or Expand action. None when it has none.
+unsafe fn act(e: &IUIAutomationElement) -> Result<Option<&'static str>> {
+    Ok(Some(
+        if let Ok(p) = e.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId) {
             p.Invoke()?;
             "pressed"
         } else if let Ok(p) =
@@ -291,8 +299,38 @@ pub fn press(h: isize, wanted: &str) -> Result<Pressed> {
             p.Expand()?;
             "opened"
         } else {
-            return Ok(Pressed::NotFound { seen });
-        };
-        Ok(Pressed::Done { name, how })
+            return Ok(None);
+        },
+    ))
+}
+
+/// Presses the control at screen point (x, y) without moving the mouse, but only when it (or one
+/// of its 3 nearest parents, for a label inside a button) is enabled and its name starts with `wanted`.
+/// Anything else, including a password field, is NotFound: better no press than the wrong one.
+pub fn press_at(x: i32, y: i32, wanted: &str) -> Result<Pressed> {
+    with_uia(|uia| unsafe {
+        let walker = uia.ControlViewWalker()?;
+        let mut e = uia.ElementFromPoint(POINT { x, y })?;
+        for _ in 0..4 {
+            let named = e
+                .CurrentName()
+                .is_ok_and(|n| name_score(&n.to_string(), wanted) >= 2); // 2: the guide cuts long names
+            if named
+                && e.CurrentIsEnabled().is_ok_and(|b| b.as_bool())
+                && !e.CurrentIsPassword().is_ok_and(|b| b.as_bool())
+            {
+                if let Some(how) = act(&e)? {
+                    return Ok(Pressed::Done {
+                        name: wanted.to_string(),
+                        how,
+                    });
+                }
+            }
+            match walker.GetParentElement(&e) {
+                Ok(p) => e = p,
+                Err(_) => break,
+            }
+        }
+        Ok(Pressed::NotFound { seen: Vec::new() })
     })
 }

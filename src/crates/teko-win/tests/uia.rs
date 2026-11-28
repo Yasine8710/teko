@@ -272,6 +272,71 @@ fn press_finds_a_button_by_name_in_any_case_and_clicks_it_without_the_mouse() {
     ));
 }
 
+/// A topmost click-through window over the whole screen, like the guide overlay, with its own
+/// message loop so UIA can talk to it.
+fn veil() -> Win {
+    let (tx, rx) = mpsc::channel();
+    let join = thread::spawn(move || unsafe {
+        let h = CreateWindowExW(
+            WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+            w!("STATIC"),
+            w!("Teko veil test"),
+            WS_POPUP,
+            0,
+            0,
+            GetSystemMetrics(SM_CXSCREEN),
+            GetSystemMetrics(SM_CYSCREEN),
+            None,
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        let _ =
+            SetLayeredWindowAttributes(h, windows::Win32::Foundation::COLORREF(0), 1, LWA_ALPHA);
+        let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
+        tx.send((h.0 as isize, GetCurrentThreadId())).unwrap();
+        let mut msg = MSG::default();
+        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+            DispatchMessageW(&msg);
+        }
+        let _ = DestroyWindow(h);
+    });
+    let (hwnd, tid) = rx.recv().unwrap();
+    thread::sleep(Duration::from_millis(200));
+    Win {
+        hwnd,
+        button: 0,
+        edit: 0,
+        password: 0,
+        tid,
+        join: Some(join),
+    }
+}
+
+#[test]
+fn press_at_reaches_the_control_under_the_guide_overlay() {
+    let _s = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let w = win();
+    let _v = veil();
+    let mut r = RECT::default();
+    unsafe { GetWindowRect(HWND(w.button as *mut _), &mut r) }.unwrap();
+    let before = CLICKS.load(Ordering::SeqCst);
+    let got = uia::press_at(
+        w.hwnd,
+        (r.left + r.right) / 2,
+        (r.top + r.bottom) / 2,
+        "Send",
+    )
+    .unwrap();
+    assert!(matches!(got, uia::Pressed::Done { .. }), "{got:?}");
+    thread::sleep(Duration::from_millis(150));
+    assert_eq!(CLICKS.load(Ordering::SeqCst), before + 1);
+    // the right name somewhere else in the window is not this control: no press
+    let far = uia::press_at(w.hwnd, r.left - 500, r.top - 500, "Send").unwrap();
+    assert!(matches!(far, uia::Pressed::NotFound { .. }), "{far:?}");
+}
+
 #[test]
 fn press_says_what_it_did_find_when_the_name_is_not_there() {
     let _s = SERIAL.lock().unwrap_or_else(|e| e.into_inner());

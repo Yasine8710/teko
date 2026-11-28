@@ -33,6 +33,8 @@ const LINGER: Duration = Duration::from_millis(3200);
 const SLACK: i32 = 6;
 /// Pebble's size in pixels, as far as placing it beside a control needs.
 const PEBBLE: i32 = 96;
+/// In Do it for me, how long a step shows before Teko presses it.
+const TEKO_BEAT: Duration = Duration::from_millis(900);
 /// Let Teko's press take effect before the screen is read again.
 const AFTER_PRESS: Duration = Duration::from_millis(700);
 
@@ -151,6 +153,11 @@ fn run(app: &AppHandle, id: u64, target: isize, goal: &str) -> End {
     let Ok(cfg) = ai_config(&s) else {
         return End::Notice("Guide needs an AI key. Add one in Settings > AI.".into());
     };
+    // The first look runs while the voice card settles and the choice screen is up.
+    let first = {
+        let (cfg, goal, lang) = (cfg.clone(), goal.to_string(), s.ui_lang.clone());
+        std::thread::spawn(move || look(target, &cfg, &goal, &lang, &[]))
+    };
     std::thread::sleep(SETTLE);
     let mode = match Mode::from_setting(&s.guide_mode) {
         Mode::Ask => match choose(app, id, goal) {
@@ -160,36 +167,25 @@ fn run(app: &AppHandle, id: u64, target: isize, goal: &str) -> End {
         m => m,
     };
     let mut shown: Vec<String> = Vec::new();
+    let mut first = Some(first);
     for _ in 0..guide::MAX_ROUNDS {
         if !live(id) {
             return End::Superseded;
         }
-        let h = match foreground::get() {
-            0 => target,
-            h => h,
+        let looked = match first.take() {
+            Some(t) => t
+                .join()
+                .unwrap_or_else(|_| Err("I couldn't read the window.".into())),
+            None => {
+                let h = match foreground::get() {
+                    0 => target,
+                    h => h,
+                };
+                look(h, &cfg, goal, &s.ui_lang, &shown)
+            }
         };
-        let nodes = uia::snapshot(h, NODES).unwrap_or_else(|e| {
-            log(&format!("guide: could not read the window: {e}"));
-            Vec::new()
-        });
-        let title = nodes.first().map(|n| n.name.clone()).unwrap_or_default();
-        let raw: Vec<Raw> = nodes
-            .iter()
-            .map(|n| Raw {
-                name: n.name.clone(),
-                kind: n.control_type.to_string(),
-                x: n.rect.x,
-                y: n.rect.y,
-                w: n.rect.w,
-                h: n.rect.h,
-                password: n.is_password,
-                enabled: n.is_enabled,
-            })
-            .collect();
-        let els = guide::select(&raw);
-        let prompt = guide::prompt(goal, &s.ui_lang, &title, &shown, &els);
-        let reply = match ask(&cfg, &prompt, &els) {
-            Ok(r) => r,
+        let (h, title, els, reply) = match looked {
+            Ok(l) => l,
             Err(m) => return End::Notice(m),
         };
         for step in &reply.steps {
@@ -205,7 +201,16 @@ fn run(app: &AppHandle, id: u64, target: isize, goal: &str) -> End {
                 (Some(_), Mode::Teko) => By::Yours,
                 _ => By::Person,
             };
-            match point_at(app, id, &s, shown.len() as u32 + 1, step, el.as_ref(), by) {
+            match point_at(
+                app,
+                id,
+                &s,
+                h,
+                shown.len() as u32 + 1,
+                step,
+                el.as_ref(),
+                by,
+            ) {
                 Wait::Next | Wait::Due => {}
                 Wait::Stop => return End::Stopped,
                 Wait::TimedOut => {
@@ -224,6 +229,39 @@ fn run(app: &AppHandle, id: u64, target: isize, goal: &str) -> End {
         std::thread::sleep(Duration::from_millis(500));
     }
     End::Notice("That took more steps than I can follow. Try a smaller goal.".into())
+}
+
+/// Reads window `h` and asks the AI for the next steps: the window, its title, the controls
+/// the AI may name, and the reply.
+fn look(
+    h: isize,
+    cfg: &teko_ai::ProviderConfig,
+    goal: &str,
+    lang: &str,
+    shown: &[String],
+) -> Result<(isize, String, Vec<Element>, Reply), String> {
+    let nodes = uia::snapshot(h, NODES).unwrap_or_else(|e| {
+        log(&format!("guide: could not read the window: {e}"));
+        Vec::new()
+    });
+    let title = nodes.first().map(|n| n.name.clone()).unwrap_or_default();
+    let raw: Vec<Raw> = nodes
+        .iter()
+        .map(|n| Raw {
+            name: n.name.clone(),
+            kind: n.control_type.to_string(),
+            x: n.rect.x,
+            y: n.rect.y,
+            w: n.rect.w,
+            h: n.rect.h,
+            password: n.is_password,
+            enabled: n.is_enabled,
+        })
+        .collect();
+    let els = guide::select(&raw);
+    let prompt = guide::prompt(goal, lang, &title, shown, &els);
+    let reply = ask(cfg, &prompt, &els)?;
+    Ok((h, title, els, reply))
 }
 
 /// Asks the AI for the next steps; one more try when the answer cannot be read.
@@ -395,10 +433,12 @@ fn overlay(app: &AppHandle) -> tauri::Result<WebviewWindow> {
 /// Shows one step (on the screen the control is on), then waits: for the person's click on the
 /// control, or, when Teko presses it, a moment to read before the press. A step without a control
 /// waits for a click anywhere or enough time to read it.
+#[allow(clippy::too_many_arguments)] // all of it is one step's context
 fn point_at(
     app: &AppHandle,
     id: u64,
     s: &Settings,
+    h: isize,
     n: u32,
     step: &Step,
     el: Option<&Element>,
@@ -411,7 +451,11 @@ fn point_at(
     };
     let _ = win.set_ignore_cursor_events(true);
     let _ = win.show();
-    let read = Duration::from_millis((1400 + 35 * step.say.chars().count() as u64).min(4000));
+    let read = if by == By::Teko {
+        TEKO_BEAT // the person asked Teko to do it: just long enough to see what it presses
+    } else {
+        Duration::from_millis((1400 + 35 * step.say.chars().count() as u64).min(4000))
+    };
     let rel = |x: i32, y: i32| json!({"x": x - origin.x, "y": y - origin.y});
     let show = |by: By| {
         emit(
@@ -459,7 +503,7 @@ fn point_at(
         other => return other, // the person clicking it first counts too
     }
     emit(app, "guide://tap", json!({}));
-    match uia::press_at(e.x + e.w / 2, e.y + e.h / 2, &e.name) {
+    match uia::press_at(h, e.x + e.w / 2, e.y + e.h / 2, &e.name) {
         Ok(uia::Pressed::Done { .. }) => {
             std::thread::sleep(AFTER_PRESS);
             Wait::Next

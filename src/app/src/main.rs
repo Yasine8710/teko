@@ -152,6 +152,7 @@ fn main() {
             finder::finder_act,
             guide::guide_state,
             guide::guide_stop,
+            guide::guide_choice,
             screen_tools::screen_highlight,
             screen_tools::highlight_save,
             guide::guide_start,

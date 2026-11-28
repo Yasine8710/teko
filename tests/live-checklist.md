@@ -253,6 +253,13 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Reduced motion (Windows: animation effects off): the line appears at once, the ring does not pulse.
 - [ ] Known live check done in dev (2026-11-26, no voice): from Settings, goal "switch Teko to the dark theme" ringed the Dark button.
 
+## Guide: Show me, or Do it for me (2026-11-27)
+- [ ] Ask "show me how to change the wallpaper": the screen dims, Pebble flies above the middle, two cards slide out. Click "Show me": it runs as before, you click each step.
+- [ ] Ask again and click "Do it for me": each step shows a "Teko clicks" badge with a filling bar, then the ring taps and the control is pressed. Your mouse does not move.
+- [ ] The cards answer real mouse clicks (the overlay never takes focus). Keys 1 and 2 pick too; Esc cancels.
+- [ ] In "Do it for me", a text box, a Send/Delete/Pay button, or a bank or sign-in window gets a green "Your turn" badge and waits for your click.
+- [ ] Turn on "Always do this" before picking: next time there is no question. Settings > Voice > How Guide runs shows the saved choice; "Ask each time" brings the question back.
+
 ## Highlight and ask (0.13.0, issue #54)
 - [ ] Press Ctrl+Alt+P: the screen dims a little, the cursor disappears and Pebble follows your mouse. Hold the left button and move: a glowing trail follows Pebble. Let go: the marked area opens in the bubble with its text and picture.
 - [ ] Say what you want right after letting go (Gemini + mic on): "Listening..." shows, then the answer is about the marked area. Say nothing for 6 s: the bubble just stays with its normal actions (Explain, Translate, ...), pick one.

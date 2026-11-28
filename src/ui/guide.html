@@ -17,8 +17,21 @@
     <circle id="comet" class="comet" r="5"/>
     <rect id="ring" class="ring" rx="10"/>
   </svg>
+  <div class="dim" id="dim"></div>
+  <div class="choose" id="choose" role="dialog" aria-labelledby="choose-q">
+    <div class="q"><span id="choose-q" data-i18n="guide.choose.q"></span><small id="goal"></small></div>
+    <div class="cards">
+      <button class="choice" id="pick-click" data-mode="click"><kbd>1</kbd>
+        <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 11V5a2 2 0 0 1 4 0v5"/><path d="M13 10V8a2 2 0 0 1 4 0v4a7 7 0 0 1-7 7h-.5A5.5 5.5 0 0 1 5 15.5V13a2 2 0 0 1 4 0"/></svg></span>
+        <b data-i18n="guide.choose.click"></b><span class="help" data-i18n="guide.choose.click.help"></span></button>
+      <button class="choice" id="pick-teko" data-mode="teko"><kbd>2</kbd>
+        <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></span>
+        <b data-i18n="guide.choose.teko"></b><span class="help" data-i18n="guide.choose.teko.help"></span></button>
+    </div>
+    <div class="foot"><label><input type="checkbox" id="always"><span data-i18n="guide.choose.always"></span></label><span><kbd>Esc</kbd><span data-i18n="guide.cancel"></span></span></div>
+  </div>
   <div class="tip" id="tip" role="status" aria-live="polite">
-    <div class="meta"><b id="num"></b><span class="esc"><kbd>Esc</kbd><span data-i18n="guide.stop"></span></span></div>
+    <div class="meta"><b id="num"></b><span class="badge" id="badge"><span id="badge-text"></span><span class="bar" id="bar"></span></span><span class="esc"><kbd>Esc</kbd><span data-i18n="guide.stop"></span></span></div>
     <p id="say"></p>
   </div>
   <div class="end" id="end" role="status" aria-live="polite"><span id="end-text"></span></div>

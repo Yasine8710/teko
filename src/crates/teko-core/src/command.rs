@@ -159,6 +159,21 @@ const RISKY_WORDS: [&str; 22] = [
     "publish",
 ];
 
+/// A button or menu name whose click cannot be taken back or reaches someone.
+pub fn risky_name(name: &str) -> bool {
+    let n = name.to_lowercase();
+    RISKY_WORDS.iter().any(|w| {
+        n.split(|c: char| !c.is_alphanumeric() && c != ' ')
+            .any(|part| part.contains(w))
+    })
+}
+
+/// A window title that means money or credentials are involved.
+pub fn protected_title(title: &str) -> bool {
+    let t = title.to_lowercase();
+    PROTECTED_TITLES.iter().any(|w| t.contains(w))
+}
+
 /// Page or window titles that mean money or credentials are involved: nothing is typed or pressed there.
 const PROTECTED_TITLES: [&str; 14] = [
     "bank",
@@ -417,17 +432,7 @@ impl Step {
                 ..
             } => Risk::Ask,
             Step::Window(WindowAction::Close) => Risk::Ask,
-            Step::Press(name) => {
-                let n = name.to_lowercase();
-                if RISKY_WORDS.iter().any(|w| {
-                    n.split(|c: char| !c.is_alphanumeric() && c != ' ')
-                        .any(|part| part.contains(w))
-                }) {
-                    Risk::Ask
-                } else {
-                    Risk::Safe
-                }
-            }
+            Step::Press(name) if risky_name(name) => Risk::Ask,
             // Typed text goes wherever the cursor is, possibly to another person.
             Step::TypeText(t) if t.chars().count() > 200 => Risk::Ask,
             Step::Keys(k) if k.ends_with("enter") || k.contains("delete") => Risk::Ask,
@@ -676,8 +681,7 @@ pub fn refusal_for(step: &Step, ctx: &Context) -> Option<String> {
         if SHELLS.contains(&program.as_str()) {
             return Some("That is a command line or system tool. Typing there is the same as running programs, so I don't.".into());
         }
-        let title = ctx.window_title.to_lowercase();
-        if PROTECTED_TITLES.iter().any(|w| title.contains(w)) {
+        if protected_title(&ctx.window_title) {
             return Some(
                 "That looks like a payment, bank or sign-in page. I don't touch those; you do."
                     .into(),

@@ -36,6 +36,11 @@ function fill() {
   $("read_answers").checked = cur.read_answers ?? false;
   $("guide_enabled").checked = cur.guide_enabled ?? true;
   $("guide_voice").checked = cur.guide_voice ?? false;
+  for (const b of document.querySelectorAll("#guide_mode [data-mode]")) {
+    const on = b.dataset.mode === (cur.guide_mode ?? "ask");
+    b.classList.toggle("primary", on);
+    b.setAttribute("aria-pressed", String(on));
+  }
   $("provider").value = cur.provider;
   $("show").checked = cur.show_pebble;
   $("crash").checked = cur.crash_reports;
@@ -936,6 +941,7 @@ async function main() {
   $("read_answers").addEventListener("change", (e) => save({ read_answers: e.target.checked }));
   $("guide_enabled").addEventListener("change", (e) => save({ guide_enabled: e.target.checked }));
   $("guide_voice").addEventListener("change", (e) => save({ guide_voice: e.target.checked }));
+  for (const b of document.querySelectorAll("#guide_mode [data-mode]")) b.addEventListener("click", () => save({ guide_mode: b.dataset.mode }));
   $("tts-preview").addEventListener("click", () => invoke("preview_speech", { text: t("set.tts_preview.text") }).catch((e) => say(String(e), "oops")));
   $("mic").addEventListener("change", (e) => save({ mic: e.target.value }));
   $("provider").addEventListener("change", (e) => save({ provider: e.target.value, model: "" }));

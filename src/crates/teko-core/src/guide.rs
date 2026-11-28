@@ -128,6 +128,36 @@ pub fn prompt(goal: &str, lang: &str, title: &str, shown: &[String], els: &[Elem
     s
 }
 
+/// How a guide runs: the person clicks each step, or Teko presses the safe ones while they watch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// Ask the person each time.
+    Ask,
+    /// Teko points, the person clicks.
+    Click,
+    /// Teko presses, the person watches.
+    Teko,
+}
+
+impl Mode {
+    /// The `guide_mode` setting; anything unknown asks.
+    pub fn from_setting(s: &str) -> Self {
+        match s {
+            "click" => Self::Click,
+            "teko" => Self::Teko,
+            _ => Self::Ask,
+        }
+    }
+}
+
+/// May Teko press this control itself? Never a text box (Teko does not type), never a button whose
+/// click cannot be taken back (Send, Delete, Pay...), never anything in a bank or sign-in window.
+pub fn teko_may_press(el: &Element, title: &str) -> bool {
+    el.kind != "Edit"
+        && !crate::command::risky_name(&el.name)
+        && !crate::command::protected_title(title)
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Step {
     pub say: String,
@@ -187,6 +217,47 @@ pub fn parse(reply: &str, els: &[Element]) -> Result<Reply, ParseError> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn mode_reads_the_setting_and_unknown_asks() {
+        use super::Mode;
+        assert_eq!(Mode::from_setting("click"), Mode::Click);
+        assert_eq!(Mode::from_setting("teko"), Mode::Teko);
+        assert_eq!(Mode::from_setting("ask"), Mode::Ask);
+        assert_eq!(Mode::from_setting(""), Mode::Ask);
+    }
+
+    #[test]
+    fn teko_presses_only_safe_controls() {
+        use super::{teko_may_press, Element};
+        let el = |name: &str, kind: &str| Element {
+            id: 1,
+            name: name.into(),
+            kind: kind.into(),
+            x: 0,
+            y: 0,
+            w: 40,
+            h: 20,
+        };
+        assert!(teko_may_press(
+            &el("Personalization", "ListItem"),
+            "Settings"
+        ));
+        assert!(teko_may_press(&el("Background", "Button"), "Settings"));
+        assert!(
+            !teko_may_press(&el("Search", "Edit"), "Settings"),
+            "never types"
+        );
+        assert!(!teko_may_press(&el("Send", "Button"), "Mail"), "risky name");
+        assert!(!teko_may_press(
+            &el("Delete account", "Hyperlink"),
+            "Settings"
+        ));
+        assert!(
+            !teko_may_press(&el("Next", "Button"), "PayPal - Log in"),
+            "protected window"
+        );
+    }
+
     use super::*;
 
     fn raw(name: &str, kind: &str, x: i32) -> Raw {

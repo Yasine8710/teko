@@ -1,5 +1,6 @@
-// The Guide overlay: draws what Rust tells it (guide://show, guide://end). Rust coordinates are
-// physical pixels from this window's top-left corner; the page divides by devicePixelRatio.
+// The Guide overlay: draws what Rust tells it (guide://choose, guide://picked, guide://show,
+// guide://tap, guide://end). Rust coordinates are physical pixels from this window's top-left
+// corner; the page divides by devicePixelRatio.
 import { init, t, apply } from "../i18n.js";
 
 const { invoke } = window.__TAURI__.core;
@@ -16,7 +17,50 @@ function clear() {
   timers.forEach(clearTimeout);
   timers = [];
   cancelAnimationFrame(raf);
-  for (const id of ["curve", "glow-path", "comet", "ring", "tip", "end"]) $(id).classList.remove("on", "flow");
+  for (const id of ["curve", "glow-path", "comet", "ring", "tip", "end", "dim", "choose"]) $(id).classList.remove("on", "flow", "tap", "closing");
+  for (const c of document.querySelectorAll(".choice")) c.classList.remove("picked", "gone");
+  $("badge").classList.remove("on", "yours");
+  $("bar").classList.remove("run");
+}
+
+/** The choice screen: Show me or Do it for me. Rust answers with guide://picked. */
+function choose(p) {
+  clear();
+  $("goal").textContent = p.goal ? `“${p.goal}”` : "";
+  $("always").checked = false;
+  $("dim").classList.add("on");
+  requestAnimationFrame(() => $("choose").classList.add("on"));
+}
+
+function picked(p) {
+  const card = $(p.mode === "teko" ? "pick-teko" : "pick-click");
+  for (const c of document.querySelectorAll(".choice")) c.classList.add(c === card ? "picked" : "gone");
+  $("choose").classList.add("closing");
+  timers.push(setTimeout(() => {
+    $("choose").classList.remove("on");
+    $("dim").classList.remove("on");
+  }, REDUCED ? 0 : 450));
+}
+
+/** Who presses: "teko" (the bar fills until Teko presses), "yours", or nobody named. */
+function badge(by, read) {
+  const b = $("badge");
+  b.classList.toggle("on", !!by);
+  b.classList.toggle("yours", by === "yours");
+  $("badge-text").textContent = by ? t(by === "teko" ? "guide.badge.teko" : "guide.badge.yours") : "";
+  const bar = $("bar");
+  bar.classList.remove("run");
+  if (by !== "teko") return;
+  bar.style.setProperty("--read", `${read || 1600}ms`);
+  void bar.offsetWidth; // restart the fill
+  bar.classList.add("run");
+}
+
+function tap() {
+  const ring = $("ring");
+  ring.classList.remove("on", "tap");
+  void ring.getBoundingClientRect();
+  ring.classList.add("tap");
 }
 
 const css = (v) => v / (window.devicePixelRatio || 1);
@@ -106,6 +150,7 @@ function show(p) {
   clear();
   $("num").textContent = t("guide.step", { n: p.n });
   $("say").textContent = p.say;
+  badge(p.by, p.read);
   const r = p.to && { x: css(p.to.x), y: css(p.to.y), w: css(p.to.w), h: css(p.to.h) };
   placeTip(r);
   requestAnimationFrame(() => $("tip").classList.add("on"));
@@ -133,10 +178,18 @@ function replay(msg) {
   if (!msg) return;
   if (msg.event === "guide://show") show(msg.payload);
   else if (msg.event === "guide://end") finish(msg.payload);
+  else if (msg.event === "guide://choose") choose(msg.payload);
 }
 
+listen("guide://choose", ({ payload }) => choose(payload));
+listen("guide://picked", ({ payload }) => picked(payload));
 listen("guide://show", ({ payload }) => show(payload));
+listen("guide://tap", () => tap());
 listen("guide://end", ({ payload }) => finish(payload));
+for (const c of document.querySelectorAll(".choice")) {
+  c.addEventListener("click", () => invoke("guide_choice", { mode: c.dataset.mode, always: $("always").checked }));
+}
+$("always").addEventListener("change", (e) => invoke("guide_choice", { mode: "", always: e.target.checked }));
 
 const s = await invoke("get_settings");
 await init(s.ui_lang);

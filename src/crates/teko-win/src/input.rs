@@ -42,6 +42,12 @@ pub fn escape_down() -> bool {
     unsafe { GetAsyncKeyState(VK_ESCAPE.0 as i32) as u16 & 0x8000 != 0 }
 }
 
+/// Read-only: whether the digit key `d` (top row or number pad) is held. For the Guide choice.
+pub fn digit_down(d: u8) -> bool {
+    let (top, pad) = (0x30 + i32::from(d), 0x60 + i32::from(d));
+    unsafe { (GetAsyncKeyState(top) | GetAsyncKeyState(pad)) as u16 & 0x8000 != 0 }
+}
+
 /// True while any of Ctrl, Shift, Alt or Win is physically down.
 pub fn modifiers_down() -> bool {
     MODIFIERS

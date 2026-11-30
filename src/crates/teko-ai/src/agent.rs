@@ -27,8 +27,9 @@ pub struct FunctionCall {
 
 pub enum Input<'a> {
     Text(&'a str),
-    /// A WAV recording of the person speaking.
-    Audio(&'a [u8]),
+    /// A WAV recording of the person speaking, and what Teko knows around it (the window in
+    /// front, the apps on this PC), which helps the AI hear names right. May be empty.
+    Audio(&'a [u8], &'a str),
 }
 
 /// What the AI is asked to do with the audio, which an earlier trial showed it must be told
@@ -48,11 +49,43 @@ pub async fn plan(
 fn parts(input: &Input<'_>) -> Value {
     match input {
         Input::Text(t) => json!([{"text": t}]),
-        Input::Audio(wav) => json!([
+        Input::Audio(wav, context) => json!([
             {"inlineData": {"mimeType": "audio/wav", "data": base64::engine::general_purpose::STANDARD.encode(wav)}},
-            {"text": AUDIO_NOTE}
+            {"text": if context.is_empty() { AUDIO_NOTE.to_string() } else { format!("{AUDIO_NOTE}
+
+{context}") }}
         ]),
     }
+}
+
+/// What the live transcript is asked for: the words only, so a cut-off recording still reads.
+const WORDS: &str = "Write down exactly what the person has said so far, in the language they speak, as plain text with no punctuation fixes or comments. The recording may stop mid-word: leave that word out. If there is no speech, output nothing.";
+
+/// The words in a recording that is still going on, for the card while the person speaks.
+/// `on_text` gets the transcript so far as it streams in. Planning does not depend on it.
+pub async fn words(
+    cfg: &ProviderConfig,
+    wav: &[u8],
+    cancel: &CancellationToken,
+    mut on_text: impl FnMut(&str) + Send,
+) -> Result<String, AiError> {
+    let req = crate::ChatRequest {
+        system: Some(WORDS.into()),
+        messages: vec![crate::Message {
+            role: crate::Role::User,
+            content: vec![crate::Part::Audio {
+                mime: "audio/wav".into(),
+                data_b64: base64::engine::general_purpose::STANDARD.encode(wav),
+            }],
+        }],
+    };
+    let mut acc = String::new();
+    let a = crate::stream_resilient(cfg, &req, cancel, |d: &str| {
+        acc.push_str(d);
+        on_text(acc.trim());
+    })
+    .await?;
+    Ok(a.text.trim().to_string())
 }
 
 pub(crate) async fn plan_with(

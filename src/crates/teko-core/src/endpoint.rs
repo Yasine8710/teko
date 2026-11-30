@@ -6,8 +6,11 @@
 
 /// Levels arrive about every 50 ms.
 pub const TICK_MS: u32 = 50;
+/// The card's live transcript asks again once this much new speech has come in (and the last
+/// request has answered).
+pub const LIVE_EVERY_MS: u32 = 700;
 /// Quiet this long after speech means the sentence is over.
-const END_QUIET_MS: u32 = 1100;
+const END_QUIET_MS: u32 = 800;
 /// Speech must last this long to count (a cough or a click is not a command).
 const MIN_SPEECH_MS: u32 = 250;
 /// No speech at all by now: give up.
@@ -133,7 +136,7 @@ mod tests {
     }
 
     #[test]
-    fn a_sentence_followed_by_a_pause_ends_after_about_a_second() {
+    fn a_sentence_followed_by_a_pause_ends_after_under_a_second() {
         let mut e = Endpoint::new();
         assert!(!has(&feed(&mut e, 0.006, 400), Event::Done));
         let talk = feed(&mut e, 0.15, 1800);
@@ -141,7 +144,7 @@ mod tests {
         let quiet = feed(&mut e, 0.006, 1500);
         let at = quiet.iter().position(|x| *x == Event::Done).expect("ended");
         let ms = (at as u32 + 1) * TICK_MS;
-        assert!((1000..=1200).contains(&ms), "ended after {ms} ms of quiet");
+        assert!((750..=850).contains(&ms), "ended after {ms} ms of quiet");
         assert!(
             feed(&mut e, 0.2, 500)
                 .iter()

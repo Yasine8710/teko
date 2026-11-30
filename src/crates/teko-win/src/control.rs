@@ -496,7 +496,7 @@ pub fn match_score(name: &str, wanted: &str) -> u8 {
     }
 }
 
-fn start_menu_shortcuts() -> Vec<(String, PathBuf)> {
+pub fn start_menu_shortcuts() -> Vec<(String, PathBuf)> {
     let mut roots = Vec::new();
     for var in ["ProgramData", "APPDATA"] {
         if let Some(base) = std::env::var_os(var) {

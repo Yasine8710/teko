@@ -666,6 +666,46 @@ pub struct Context {
     pub focused_is_password: bool,
 }
 
+/// At most this many app names go with a spoken command.
+pub const MAX_APPS: usize = 200;
+
+/// What Teko tells the AI along with a recording so it hears names right: the window in front,
+/// the person's language, and the app names on this PC. Never logged.
+pub fn context_note(ctx: &Context, lang: &str, apps: &[String]) -> String {
+    let cut = |s: &str, n: usize| s.chars().take(n).collect::<String>();
+    let mut out = String::new();
+    if !ctx.program.is_empty() || !ctx.window_title.is_empty() {
+        out.push_str(&format!(
+            "Window in front: {} - {}
+",
+            cut(&ctx.program, 60),
+            cut(&ctx.window_title, 120)
+        ));
+    }
+    if !lang.is_empty() {
+        out.push_str(&format!(
+            "The person's app language: {lang}
+"
+        ));
+    }
+    let mut names: Vec<String> = apps
+        .iter()
+        .map(|a| cut(a.trim(), 40))
+        .filter(|a| !a.is_empty())
+        .collect();
+    names.sort_by_key(|a| a.to_lowercase());
+    names.dedup_by_key(|a| a.to_lowercase());
+    names.truncate(MAX_APPS);
+    if !names.is_empty() {
+        out.push_str(&format!(
+            "Apps on this PC (write app names like this): {}
+",
+            names.join(", ")
+        ));
+    }
+    out.trim_end().to_string()
+}
+
 /// Why a step must not run here, in plain words; None when it may.
 pub fn refusal_for(step: &Step, ctx: &Context) -> Option<String> {
     if step.touches_screen() {
@@ -1502,5 +1542,34 @@ mod tests {
             prepare(safe, &ctx(), &|_| vec![]).unwrap().ask.is_empty(),
             "a plan with nothing risky just runs"
         );
+    }
+}
+
+#[cfg(test)]
+mod note_tests {
+    use super::*;
+
+    #[test]
+    fn the_context_note_names_the_window_language_and_apps_once_each() {
+        let ctx = Context {
+            window_title: "Untitled - Notepad".into(),
+            program: "notepad.exe".into(),
+            ..Context::default()
+        };
+        let apps: Vec<String> = ["Spotify", "spotify", " VS Code ", ""]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let n = context_note(&ctx, "fr", &apps);
+        assert_eq!(
+            n,
+            "Window in front: notepad.exe - Untitled - Notepad
+The person's app language: fr
+Apps on this PC (write app names like this): Spotify, VS Code"
+        );
+        assert_eq!(context_note(&Context::default(), "", &[]), "");
+        let many: Vec<String> = (0..500).map(|i| format!("App {i:03}")).collect();
+        let n = context_note(&Context::default(), "", &many);
+        assert_eq!(n.matches(", ").count(), MAX_APPS - 1, "capped");
     }
 }

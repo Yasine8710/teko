@@ -191,6 +191,48 @@ def test_a_new_command_clears_the_old_one(browser, base):
     assert a.page.locator("#steps .step").count() == 0 and a.text("#said") == "" and not a.visible("#result") and not a.visible("#undo")
 
 
+def test_live_words_type_onto_the_card_while_the_person_speaks(browser, base):
+    a = Agent(browser, base)
+    a.listen()
+    a.emit("partial", {"text": "Open"})
+    wait_for(a.page, "document.querySelectorAll('#said .w').length === 1")
+    a.page.evaluate("document.querySelector('#said .w').dataset.first = '1'")
+    a.emit("partial", {"text": "open Spotify and then"})
+    wait_for(a.page, "document.querySelectorAll('#said .w').length === 4")
+    first = a.page.evaluate("(() => { const w = document.querySelector('#said .w'); return [w.textContent, w.dataset.first || '']; })()")
+    assert first == ["open", "1"], "a word already shown stays and only takes the new capital"
+    caret = a.page.evaluate("getComputedStyle(document.getElementById('said'), '::after').content")
+    assert a.page.is_visible("#said.live") and caret != "none", "muted live words with a caret"
+    a.emit("partial", {"text": "open Spotify and then turn the volume"})
+    wait_for(a.page, "document.querySelectorAll('#said .w').length === 7")
+    a.shot("agent-live-words.png")
+    a.emit("state", {"state": "thinking", "text": ""})
+    assert not a.page.is_visible("#said.live"), "the caret goes when listening ends"
+    a.plan("Open Spotify and then turn the volume", [("Opens Spotify", False), ("Turns the volume down", False)])
+    assert a.page.locator("#said .w").count() == 7, "same words: the typed ones stay"
+    assert a.text("#said").strip() == "Open Spotify and then turn the volume"
+    assert not a.errors, a.errors
+
+
+def test_the_plan_corrects_live_words_and_late_ones_are_ignored(browser, base):
+    a = Agent(browser, base)
+    a.listen()
+    a.emit("partial", {"text": "open spot if I"})
+    wait_for(a.page, "document.querySelectorAll('#said .w').length === 4")
+    a.emit("state", {"state": "thinking", "text": ""})
+    a.emit("partial", {"text": "open spot if I and pause"})
+    wait_for(a.page, "document.querySelectorAll('#said .w').length === 6")
+    assert not a.page.is_visible("#said.live"), "words after listening still arrive, without the caret"
+    a.plan("Open Spotify and pause", [("Opens Spotify", False)])
+    assert a.text("#said").strip() == "Open Spotify and pause"
+    a.emit("partial", {"text": "something late"})
+    a.page.wait_for_timeout(200)
+    assert a.text("#said").strip() == "Open Spotify and pause", "the plan's words win"
+    a.listen()
+    assert a.text("#said") == "" and not a.page.is_visible("#said.live")
+    assert not a.errors, a.errors
+
+
 def test_the_card_sits_above_pebble_and_inside_the_window(browser, base):
     a = Agent(browser, base)
     a.listen()

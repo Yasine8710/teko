@@ -1,0 +1,103 @@
+//! Updates from Teko's GitHub releases (spec section 6): a check soon after start and every 6 h,
+//! a notification and a tray item when one is found, and nothing installs until that item is
+//! clicked. While the releases are not public the check fails quietly (only logged).
+
+use crate::log;
+use std::sync::Mutex;
+use std::time::Duration;
+use tauri::menu::MenuItem;
+use tauri::{AppHandle, Manager};
+use tauri_plugin_notification::NotificationExt;
+use tauri_plugin_updater::{Update, UpdaterExt};
+
+const FIRST_CHECK: Duration = Duration::from_secs(60);
+const EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+pub const CHECK_LABEL: &str = "Check for updates";
+
+/// The tray item that checks, then offers the found version.
+pub struct UpdateItem(pub MenuItem<tauri::Wry>);
+
+static FOUND: Mutex<Option<Update>> = Mutex::new(None);
+
+pub fn start(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(FIRST_CHECK).await;
+        loop {
+            check(&app, false).await;
+            tokio::time::sleep(EVERY).await;
+        }
+    });
+}
+
+/// Tray click: installs the update already found, else checks now and says the result.
+pub fn on_click(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let found = FOUND.lock().unwrap_or_else(|e| e.into_inner()).take();
+        match found {
+            Some(u) => install(&app, u).await,
+            None => check(&app, true).await,
+        }
+    });
+}
+
+async fn check(app: &AppHandle, asked: bool) {
+    let result = match app.updater() {
+        Ok(u) => u.check().await,
+        Err(e) => Err(e),
+    };
+    match result {
+        Ok(Some(u)) => {
+            let version = u.version.clone();
+            let offer = format!("Update to {version}");
+            set_item(app, &offer, true);
+            let before = FOUND
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .replace(u)
+                .map(|old| old.version);
+            if asked || before.as_deref() != Some(version.as_str()) {
+                notify(
+                    app,
+                    &format!("Teko {version} is ready. In the tray menu, choose {offer}."),
+                );
+            }
+        }
+        Ok(None) if asked => notify(app, "Teko is up to date."),
+        Ok(None) => {}
+        Err(e) => {
+            log(&format!("update check failed: {e}"));
+            if asked {
+                notify(app, "Teko could not check for updates. Try again later.");
+            }
+        }
+    }
+}
+
+async fn install(app: &AppHandle, u: Update) {
+    set_item(app, "Updating Teko…", false);
+    // On Windows the installer closes Teko itself; restart covers the other case.
+    match u.download_and_install(|_, _| {}, || {}).await {
+        Ok(()) => app.restart(),
+        Err(e) => {
+            log(&format!("update install failed: {e}"));
+            notify(
+                app,
+                "The update did not install. Teko keeps the current version.",
+            );
+            set_item(app, &format!("Update to {}", u.version), true);
+            *FOUND.lock().unwrap_or_else(|e| e.into_inner()) = Some(u);
+        }
+    }
+}
+
+fn set_item(app: &AppHandle, label: &str, enabled: bool) {
+    if let Some(item) = app.try_state::<UpdateItem>() {
+        let _ = item.0.set_text(label);
+        let _ = item.0.set_enabled(enabled);
+    }
+}
+
+fn notify(app: &AppHandle, body: &str) {
+    let _ = app.notification().builder().title("Teko").body(body).show();
+}

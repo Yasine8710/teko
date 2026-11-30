@@ -295,3 +295,10 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 ## Freeze watchdog dump (issue #89)
 - [ ] Freeze a test build (developer build with a test freeze): within about 45 s teko.log says "dump Ok", %APPDATA%\Teko\hang.dmp is larger than 1 MB, and Teko starts again.
 - [ ] No console window or second Teko flashes while the dump is written.
+
+## Auto-update (issue #87)
+- [ ] With the repo still private: one minute after start, nothing pops up; teko.log has one "update check failed" line and Teko keeps working.
+- [ ] Tray > Check for updates with no newer release: a notification says "Teko is up to date".
+- [ ] Publish a newer signed release (installer, .sig, latest.json). Within a minute of a restart a notification says it is ready and the tray item reads "Update to X.Y.Z". Nothing installs by itself.
+- [ ] Click "Update to X.Y.Z": the installer runs without questions, Teko starts again on the new version, settings, chats and keys are kept.
+- [ ] A latest.json with a wrong signature is refused: "The update did not install", the old version keeps running.

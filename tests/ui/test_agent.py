@@ -214,6 +214,31 @@ def test_live_words_type_onto_the_card_while_the_person_speaks(browser, base):
     assert not a.errors, a.errors
 
 
+def test_a_burst_of_live_words_flows_in_one_by_one(browser, base):
+    a = Agent(browser, base)
+    a.listen()
+    count = "document.querySelectorAll('#said .w').length"
+    a.page.evaluate(f"window.__n = []; const tick = () => {{ window.__n.push({count}); if (window.__n.length < 90) requestAnimationFrame(tick); }}; requestAnimationFrame(tick);")
+    a.emit("partial", {"text": "open notepad then make a new folder"})
+    wait_for(a.page, f"{count} === 7")
+    n = a.page.evaluate("window.__n")
+    grew = [b - x for x, b in zip(n, n[1:]) if b > x]
+    assert max(grew) == 1, f"words must come one at a time, not in a burst: {n}"
+
+
+def test_a_corrected_word_changes_in_place_without_retyping_the_rest(browser, base):
+    a = Agent(browser, base)
+    a.listen()
+    a.emit("partial", {"text": "make a folder called project on my"})
+    wait_for(a.page, "document.querySelectorAll('#said .w').length === 7")
+    a.page.evaluate("document.querySelectorAll('#said .w').forEach((w, i) => w.dataset.i = i)")
+    a.emit("partial", {"text": "make a folder called projects on my desktop"})
+    wait_for(a.page, "document.querySelectorAll('#said .w').length === 8")
+    ids = a.page.evaluate("[...document.querySelectorAll('#said .w')].map(w => w.dataset.i || '')")
+    assert ids[:7] == [str(i) for i in range(7)], f"the words after the fix were typed again: {ids}"
+    assert a.text("#said").split() == "make a folder called projects on my desktop".split()
+
+
 def test_the_plan_corrects_live_words_and_late_ones_are_ignored(browser, base):
     a = Agent(browser, base)
     a.listen()

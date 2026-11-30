@@ -291,3 +291,7 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 ## Provider voice rests after quota (issue #88)
 - [ ] With the Gemini voice out of quota: the first read aloud falls back to Windows as before; the next ones in the same hour start with the Windows voice at once (no wait), and teko.log has no new "failed at piece" line.
 - [ ] An hour later (or after a Teko restart) the provider voice is tried again.
+
+## Freeze watchdog dump (issue #89)
+- [ ] Freeze a test build (developer build with a test freeze): within about 45 s teko.log says "dump Ok", %APPDATA%\Teko\hang.dmp is larger than 1 MB, and Teko starts again.
+- [ ] No console window or second Teko flashes while the dump is written.

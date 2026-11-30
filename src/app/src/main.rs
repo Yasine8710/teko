@@ -90,6 +90,10 @@ fn second_launch(app: &tauri::AppHandle) {
 }
 
 fn main() {
+    // The freeze watchdog starts a copy of Teko only to dump the frozen one: no app, no window.
+    if let Some(code) = teko_win::hang::helper_main(std::env::args()) {
+        std::process::exit(code);
+    }
     crash::install_hook();
     tauri::Builder::default()
         .on_permission_request(lock::deny_permission)

@@ -150,6 +150,10 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Same command again: the folder is reused and it stops at the first file with "already exists ... I don't overwrite your files."
 - [ ] "Open Notepad and type hello": hello lands in the new Notepad, not in the window that was in front.
 - [ ] Esc while Pebble is still listening, 10 times in a row: the card says Stopped and Teko never freezes.
+- [ ] Live words: say "open Spotify and then turn the volume down to thirty percent" slowly. Muted words with a caret appear on the card while you speak (about a second behind), the caret goes when you stop, the plan's words replace them if they differ.
+- [ ] End of speech: a normal pause between words does not end it; it ends about 0.8 s after you stop.
+- [ ] Say an app name that is hard to hear (e.g. "open Brook" or a non-English app name): the right app opens (the Start menu names go with the audio).
+- [ ] French: "ouvre le bloc-notes et écris bonjour": live words in French, both steps run.
 
 ## Finder (Ctrl+Alt+F, or Finder in the ring)
 - [ ] Press Ctrl+Alt+F: Pebble-pill grows at the top of the screen, input is focused, sound plays.

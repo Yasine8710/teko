@@ -9,6 +9,7 @@ const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const ICON = "\u2022";
 
 let steps = [];
+let heardFinal = false;
 let level = 0;
 let waveOn = false;
 let anchor = { x: 370, y: 430 };
@@ -66,8 +67,9 @@ function place() {
 /* ---------- the card ---------- */
 function reset() {
   steps = [];
+  heardFinal = false;
   $("said").textContent = "";
-  $("said").classList.remove("bad");
+  $("said").classList.remove("bad", "live");
   $("steps").replaceChildren();
   $("ask").hidden = true;
   $("result").hidden = true;
@@ -83,6 +85,7 @@ function setState(state, text) {
   $("dot").classList.toggle("pulse", ["listening", "thinking", "working"].includes(state));
   $("st").textContent = t(`agent.state.${state}`);
   ring(state === "listening");
+  if (state !== "listening") $("said").classList.remove("live");
   if (state === "notice" || state === "stopped") {
     $("said").textContent = text;
     $("said").classList.add("bad");
@@ -92,8 +95,47 @@ function setState(state, text) {
   }
 }
 
+/* ---------- live words: typed onto the card while the person speaks ---------- */
+const norm = (w) => w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+
+function showPartial({ text }) {
+  const said = $("said");
+  if (heardFinal || said.classList.contains("bad")) return;
+  if ($("cmd").dataset.state === "listening") said.classList.add("live");
+  const words = text.split(/\s+/).filter(Boolean);
+  const spans = [...said.querySelectorAll(".w")];
+  // Words already shown stay (a capital or a comma may change); only new words fade in.
+  let keep = 0;
+  while (keep < spans.length && keep < words.length && norm(spans[keep].textContent) === norm(words[keep])) {
+    spans[keep].textContent = words[keep];
+    keep++;
+  }
+  for (const s of spans.slice(keep)) {
+    if (s.nextSibling?.nodeType === Node.TEXT_NODE) s.nextSibling.remove();
+    s.remove();
+  }
+  words.slice(keep).forEach((w, i) => {
+    const span = document.createElement("span");
+    span.className = "w";
+    span.textContent = w;
+    span.style.animationDelay = `${REDUCED ? 0 : i * 70}ms`;
+    said.append(span, " ");
+  });
+}
+
 function showPlan({ heard, steps: list }) {
-  if (heard) $("said").textContent = heard;
+  if (heard) {
+    heardFinal = true;
+    const said = $("said");
+    said.classList.remove("live");
+    // The live words stay when they already say it (taking the plan's capitals and commas);
+    // otherwise the plan's words replace them.
+    const words = heard.split(/\s+/).filter(Boolean);
+    const spans = said.querySelectorAll(".w");
+    if (spans.length === words.length && words.every((w, i) => norm(w) === norm(spans[i].textContent))) {
+      words.forEach((w, i) => (spans[i].textContent = w));
+    } else said.textContent = heard;
+  }
   $("steps").replaceChildren();
   steps = list.map((s, i) => {
     const row = document.createElement("div");
@@ -156,13 +198,15 @@ function apply_(event, p) {
     if (["notice", "refused", "stopped"].includes(p.state)) {
       $("steps").replaceChildren();
     }
-  } else if (event === "agent://plan") showPlan(p);
+  } else if (event === "agent://partial") showPartial(p);
+  else if (event === "agent://plan") showPlan(p);
   else if (event === "agent://step") stepEvent(p);
   else if (event === "agent://ask") showAsk(p);
   else if (event === "agent://result") showResult(p);
 }
 
 listen("agent://state", ({ payload }) => apply_("agent://state", payload));
+listen("agent://partial", ({ payload }) => apply_("agent://partial", payload));
 listen("agent://plan", ({ payload }) => apply_("agent://plan", payload));
 listen("agent://step", ({ payload }) => apply_("agent://step", payload));
 listen("agent://ask", ({ payload }) => apply_("agent://ask", payload));

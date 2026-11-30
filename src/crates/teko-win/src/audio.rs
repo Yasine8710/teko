@@ -105,7 +105,7 @@ struct Meter<F> {
     on_level: F,
 }
 
-impl<F: FnMut(f32)> Meter<F> {
+impl<F: FnMut(f32, &[i16])> Meter<F> {
     fn new(on_level: F) -> Self {
         Self {
             buf: Vec::with_capacity(MAX_SAMPLES),
@@ -122,7 +122,7 @@ impl<F: FnMut(f32)> Meter<F> {
         self.since += s.len();
         while self.since >= LEVEL_SAMPLES {
             let end = self.buf.len() - (self.since - LEVEL_SAMPLES);
-            (self.on_level)(rms(&self.buf[end - LEVEL_SAMPLES..end]));
+            (self.on_level)(rms(&self.buf[end - LEVEL_SAMPLES..end]), &self.buf[..end]);
             self.since -= LEVEL_SAMPLES;
         }
     }
@@ -227,7 +227,16 @@ impl Recorder {
     /// Returns once the microphone is open, so "no mic" fails here and not at `stop()`.
     pub fn start(
         device: Option<String>,
-        on_level: impl FnMut(f32) + Send + 'static,
+        mut on_level: impl FnMut(f32) + Send + 'static,
+    ) -> Result<Self, AudioError> {
+        Self::start_with(device, move |l, _| on_level(l))
+    }
+
+    /// Like `start`, and each tick also gets every sample recorded so far (16 kHz mono), for
+    /// work that needs the audio while the person is still speaking (the live transcript).
+    pub fn start_with(
+        device: Option<String>,
+        on_level: impl FnMut(f32, &[i16]) + Send + 'static,
     ) -> Result<Self, AudioError> {
         if input_muted(device.as_deref()) == Some(true) {
             return Err(AudioError::Muted);
@@ -313,7 +322,7 @@ unsafe fn open(
 
 unsafe fn drain(
     cap: &IAudioCaptureClient,
-    meter: &mut Meter<impl FnMut(f32)>,
+    meter: &mut Meter<impl FnMut(f32, &[i16])>,
 ) -> windows::core::Result<()> {
     while !meter.full() && cap.GetNextPacketSize()? > 0 {
         let (mut data, mut frames, mut flags) = (std::ptr::null_mut(), 0u32, 0u32);
@@ -334,7 +343,7 @@ unsafe fn drain(
 unsafe fn capture(
     device: Option<String>,
     stop: &AtomicBool,
-    mut meter: Meter<impl FnMut(f32)>,
+    mut meter: Meter<impl FnMut(f32, &[i16])>,
     ready: &mpsc::Sender<Result<(), AudioError>>,
 ) -> Result<Vec<i16>, AudioError> {
     let (client, cap) = match open(device) {
@@ -433,13 +442,21 @@ mod tests {
 
     #[test]
     fn meter_emits_20_hz_across_packet_boundaries() {
-        let mut levels = Vec::new();
-        let mut m = Meter::new(|l| levels.push(l));
+        let (mut levels, mut sofar) = (Vec::new(), Vec::new());
+        let mut m = Meter::new(|l, s: &[i16]| {
+            levels.push(l);
+            sofar.push(s.len());
+        });
         m.feed(&[0; 799]);
         m.feed(&[i16::MIN; 1]); // completes the first 800
         m.feed(&[i16::MIN; 1700]); // two more, 100 left over
         drop(m);
         assert_eq!(levels.len(), 3);
+        assert_eq!(
+            sofar,
+            [800, 1600, 2400],
+            "each tick sees the audio up to its end"
+        );
         assert!(levels[0] > 0.0 && levels[0] < 0.1);
         assert!((levels[1] - 1.0).abs() < 1e-6);
     }
@@ -447,7 +464,7 @@ mod tests {
     #[test]
     fn meter_caps_at_60_seconds() {
         let mut n = 0;
-        let mut m = Meter::new(|_| n += 1);
+        let mut m = Meter::new(|_, _: &[i16]| n += 1);
         m.feed(&vec![0; MAX_SAMPLES - 10]);
         assert!(!m.full());
         m.feed(&[0; 50]);

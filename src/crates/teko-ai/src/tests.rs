@@ -1251,9 +1251,12 @@ async fn a_spoken_request_goes_to_gemini_as_audio_with_the_functions_and_comes_b
         ("volume", serde_json::json!({"set": 30})),
     ]);
     let (base, req) = mock("200 OK", vec![reply], false).await;
-    let calls = ask(&gemini_cfg(&base), agent::Input::Audio(b"RIFFfakeWAVE"))
-        .await
-        .unwrap();
+    let calls = ask(
+        &gemini_cfg(&base),
+        agent::Input::Audio(b"RIFFfakeWAVE", "Window in front: notepad"),
+    )
+    .await
+    .unwrap();
     assert_eq!(calls.len(), 2);
     assert_eq!(
         (calls[0].name.as_str(), calls[1].name.as_str()),
@@ -1286,6 +1289,13 @@ async fn a_spoken_request_goes_to_gemini_as_audio_with_the_functions_and_comes_b
             .unwrap()
             .contains("EVERY separate thing"),
         "the audio is told to find every part"
+    );
+    assert!(
+        body["contents"][0]["parts"][1]["text"]
+            .as_str()
+            .unwrap()
+            .ends_with("Window in front: notepad"),
+        "what Teko knows rides along with the audio"
     );
     assert_eq!(body["toolConfig"]["functionCallingConfig"]["mode"], "ANY");
     assert_eq!(

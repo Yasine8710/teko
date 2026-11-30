@@ -24,7 +24,13 @@ header { display: flex; align-items: center; gap: 8px; font-size: 12px; color: v
 .dot.pulse { animation: breathe 1.4s ease-in-out infinite; }
 @keyframes breathe { 50% { box-shadow: 0 0 0 6px rgba(185, 198, 255, 0.45); } }
 .st { margin-inline-start: auto; font: 500 11px var(--mono); color: var(--muted); }
-.said { font-size: 16px; font-weight: 600; line-height: 1.35; min-height: 22px; word-break: break-word; }
+.said { font-size: 16px; font-weight: 600; line-height: 1.35; min-height: 22px; word-break: break-word; transition: color 0.3s; }
+/* Live words while the person speaks: muted, each word fades in, a caret follows them. */
+.said.live { color: var(--muted); }
+.said .w { display: inline-block; opacity: 0; transform: translateY(3px); filter: blur(2px); animation: word 0.28s var(--ease) forwards; }
+@keyframes word { to { opacity: 1; transform: none; filter: none; } }
+.said.live::after { content: ""; display: inline-block; width: 2px; height: 1.05em; vertical-align: -0.15em; margin-inline-start: 0.2em; background: var(--accent); border-radius: 1px; animation: blink 0.9s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
 .said:empty { display: none; }
 .said.bad { color: var(--oops); font-size: 14px; font-weight: 600; }
 
@@ -60,5 +66,6 @@ header { display: flex; align-items: center; gap: 8px; font-size: 12px; color: v
 
 @media (prefers-reduced-motion: reduce) {
   .cmd, .step { transition: opacity 0.15s !important; transform: none !important; }
-  .dot.pulse, .step.run .ic { animation: none !important; }
+  .dot.pulse, .step.run .ic, .said.live::after { animation: none !important; }
+  .said .w { animation: none !important; opacity: 1; transform: none; filter: none; }
 }

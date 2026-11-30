@@ -9,22 +9,23 @@ use crate::{bubble, log, pebble, State};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::path::PathBuf;
-use std::sync::{mpsc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::time::Duration;
 use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder,
 };
 use teko_ai::agent as ai;
-use teko_ai::CancellationToken;
+use teko_ai::{CancellationToken, ProviderConfig};
 use teko_core::command::{self, Call, FileAction, MuteMode, Plan, Prepared, Step};
 use teko_core::dock::{menu_window, Rect};
-use teko_core::endpoint::{Endpoint, Event as Heard};
+use teko_core::endpoint::{Endpoint, Event as Heard, LIVE_EVERY_MS};
 use teko_core::life::TekoEvent;
 use teko_core::sfx::Sfx;
 use teko_pebble::window::work_area_at;
 use teko_pebble::Mood;
-use teko_win::audio::Recorder;
+use teko_win::audio::{Recorder, SAMPLE_RATE};
 use teko_win::control::{self, Undo};
 use teko_win::{foreground, input, uia};
 
@@ -79,7 +80,8 @@ fn settings(app: &AppHandle) -> teko_core::settings::Settings {
 
 fn emit(app: &AppHandle, id: u64, event: &str, payload: Value) {
     if let Some(r) = run().as_mut().filter(|r| r.id == id) {
-        if event != "agent://level" {
+        // The level and the live words are redrawn many times a second: not worth replaying.
+        if !matches!(event, "agent://level" | "agent://partial") {
             r.log.push((event.to_string(), payload.clone()));
         }
     }
@@ -97,6 +99,26 @@ fn state(app: &AppHandle, id: u64, state: &str, text: &str) {
 
 fn current(id: u64) -> bool {
     run().as_ref().is_some_and(|r| r.id == id)
+}
+
+/// Still hearing the person (or about to plan): the card may show live words.
+fn hearing(id: u64) -> bool {
+    run()
+        .as_ref()
+        .is_some_and(|r| r.id == id && matches!(r.phase, Phase::Listening | Phase::Thinking))
+}
+
+/// The Start menu's app names, sent with each command so the AI spells them the way `open`
+/// finds them.
+/// shortcut: read once per run of Teko, apps installed later count after a restart.
+fn apps() -> &'static [String] {
+    static APPS: OnceLock<Vec<String>> = OnceLock::new();
+    APPS.get_or_init(|| {
+        control::start_menu_shortcuts()
+            .into_iter()
+            .map(|(n, _)| n)
+            .collect()
+    })
 }
 
 fn set_phase(id: u64, p: Phase) -> bool {
@@ -251,19 +273,26 @@ fn start(app: &AppHandle) {
             Sfx::Oops,
         );
     }
-    if let Err(code) = bubble::ai_config(&s) {
-        let msg = if code == "no_key" {
-            "Add your Gemini key in Settings first."
-        } else {
-            "Teko couldn't read your key."
-        };
-        return notice(app, id, msg, Sfx::Oops);
-    }
+    let cfg = match bubble::ai_config(&s) {
+        Ok(c) => c,
+        Err(code) => {
+            let msg = if code == "no_key" {
+                "Add your Gemini key in Settings first."
+            } else {
+                "Teko couldn't read your key."
+            };
+            return notice(app, id, msg, Sfx::Oops);
+        }
+    };
+    // Read the app names while the person speaks, so planning does not wait for them.
+    std::thread::spawn(|| {
+        apps();
+    });
     let device = (!s.mic.is_empty()).then(|| s.mic.clone());
-    let started =
-        Recorder::start(device.clone(), level_callback(app, id)).or_else(|e| match (&device, &e) {
+    let started = Recorder::start_with(device.clone(), level_callback(app, id, cfg.clone()))
+        .or_else(|e| match (&device, &e) {
             (Some(_), teko_win::audio::AudioError::NoMicrophone) => {
-                Recorder::start(None, level_callback(app, id))
+                Recorder::start_with(None, level_callback(app, id, cfg.clone()))
             }
             _ => Err(e),
         });
@@ -285,14 +314,29 @@ fn start(app: &AppHandle) {
     }
 }
 
-/// Called about 20 times a second with the microphone level: moves the ring, and says when the
-/// person has finished talking.
-fn level_callback(app: &AppHandle, id: u64) -> impl FnMut(f32) + Send + 'static {
+/// Called about 20 times a second with the microphone level and the audio so far: moves the
+/// ring, keeps the live words coming, and says when the person has finished talking.
+fn level_callback(
+    app: &AppHandle,
+    id: u64,
+    cfg: ProviderConfig,
+) -> impl FnMut(f32, &[i16]) + Send + 'static {
     let a = app.clone();
     let mut endpoint = Endpoint::new();
-    move |level: f32| {
+    let (mut spoke, mut sent) = (false, 0usize);
+    let busy = Arc::new(AtomicBool::new(false));
+    let every = (LIVE_EVERY_MS * SAMPLE_RATE / 1000) as usize;
+    move |level: f32, samples: &[i16]| {
         emit(&a, id, "agent://level", json!({"v": level}));
-        let done = match endpoint.push(level) {
+        let heard = endpoint.push(level);
+        spoke |= heard == Heard::Speaking;
+        // One live request at a time, on everything said so far.
+        if spoke && samples.len() >= sent + every && !busy.swap(true, Ordering::AcqRel) {
+            sent = samples.len();
+            let wav = teko_win::audio::wav(samples, SAMPLE_RATE);
+            live_words(&a, id, &cfg, wav, busy.clone());
+        }
+        let done = match heard {
             Heard::Done => Some(false),
             Heard::NoSpeech => Some(true),
             Heard::Speaking | Heard::Listening => None,
@@ -303,6 +347,34 @@ fn level_callback(app: &AppHandle, id: u64) -> impl FnMut(f32) + Send + 'static 
             std::thread::spawn(move || finish_listening(&a, id, silent));
         }
     }
+}
+
+/// The words said so far, typed onto the card while the person speaks (`agent://partial`).
+/// Only for the eye: the plan is made from the recording itself.
+fn live_words(app: &AppHandle, id: u64, cfg: &ProviderConfig, wav: Vec<u8>, busy: Arc<AtomicBool>) {
+    let Some(token) = run()
+        .as_ref()
+        .filter(|r| r.id == id)
+        .map(|r| r.token.clone())
+    else {
+        busy.store(false, Ordering::Release);
+        return;
+    };
+    let (app, cfg) = (app.clone(), cfg.clone());
+    tauri::async_runtime::spawn(async move {
+        let a = app.clone();
+        let r = ai::words(&cfg, &wav, &token, move |words| {
+            if !words.is_empty() && hearing(id) {
+                emit(&a, id, "agent://partial", json!({"text": words}));
+            }
+        })
+        .await;
+        match r {
+            Ok(_) | Err(teko_ai::AiError::Cancelled) => {}
+            Err(e) => log(&format!("live words failed: {e:?}")),
+        }
+        busy.store(false, Ordering::Release);
+    });
 }
 
 /// Esc anywhere stops the command: the kill switch.
@@ -363,6 +435,16 @@ fn finish_listening(app: &AppHandle, id: u64, silent: bool) {
     tauri::async_runtime::spawn(async move { plan_and_run(&app, id, wav).await });
 }
 
+fn to_calls(calls: Vec<ai::FunctionCall>) -> Vec<Call> {
+    calls
+        .into_iter()
+        .map(|c| Call {
+            name: c.name,
+            args: c.args,
+        })
+        .collect()
+}
+
 fn plain_error(e: &teko_ai::AiError, lang: &str) -> String {
     e.user_message(lang)
 }
@@ -376,11 +458,19 @@ async fn plan_and_run(app: &AppHandle, id: u64, wav: Vec<u8>) {
         Some(r) => r.token.clone(),
         None => return,
     };
+    // The window in front and the app names help the AI hear names right.
+    let target = run().as_ref().map_or(0, |r| r.target);
+    let ctx = tauri::async_runtime::spawn_blocking(move || (control::context(target), apps()))
+        .await
+        .ok();
+    let note = ctx
+        .map(|(c, a)| command::context_note(&c, &s.ui_lang, a))
+        .unwrap_or_default();
     let calls = match ai::plan(
         &cfg,
         command::SYSTEM,
         &command::declarations(),
-        ai::Input::Audio(&wav),
+        ai::Input::Audio(&wav, &note),
         &token,
     )
     .await
@@ -392,24 +482,55 @@ async fn plan_and_run(app: &AppHandle, id: u64, wav: Vec<u8>) {
             return notice(app, id, &plain_error(&e, &s.ui_lang), Sfx::Oops);
         }
     };
-    let calls: Vec<Call> = calls
-        .into_iter()
-        .map(|c| Call {
-            name: c.name,
-            args: c.args,
-        })
-        .collect();
+    let mut calls = to_calls(calls);
     let plan = match Plan::from_calls(&calls) {
-        Ok(p) => p,
+        Ok(p) => Some(p),
         Err(e) => {
             log(&format!("command plan rejected: {e:?}"));
-            return notice(
-                app,
-                id,
-                "I didn't understand that. Try saying it another way.",
-                Sfx::Oops,
-            );
+            // One more try from the words that were heard, told what was wrong, on the
+            // stronger model (a typed plan takes well under a second).
+            let heard = calls
+                .iter()
+                .find(|c| c.name == "heard")
+                .and_then(|c| c.args["text"].as_str())
+                .unwrap_or("")
+                .to_string();
+            if heard.trim().is_empty() {
+                None
+            } else {
+                let mut strong = cfg.clone();
+                strong.model = "gemini-flash-latest".into();
+                let again = format!(
+                    "{heard}\n\n{note}\n\n(The last answer was not usable: {e:?}. Answer again.)"
+                );
+                match ai::plan(
+                    &strong,
+                    command::SYSTEM,
+                    &command::declarations(),
+                    ai::Input::Text(&again),
+                    &token,
+                )
+                .await
+                {
+                    Ok(c) => {
+                        calls = to_calls(c);
+                        Plan::from_calls(&calls).ok()
+                    }
+                    Err(_) => None,
+                }
+            }
         }
+    };
+    if !current(id) {
+        return;
+    }
+    let Some(plan) = plan else {
+        return notice(
+            app,
+            id,
+            "I didn't understand that. Try saying it another way.",
+            Sfx::Oops,
+        );
     };
     let (target, a) = (run().as_ref().map_or(0, |r| r.target), app.clone());
     // Resolving files and the screen's context touches Windows: off the async thread.

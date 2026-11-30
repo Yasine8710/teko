@@ -287,3 +287,7 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Every mood reads: listening waves, thinking drizzle, happy sparkles, oops storm, sleeping moon.
 - [ ] Taskbar, tray and Alt+Tab show the blue tile with the cloud; the 16 px tray icon reads as a cloud.
 - [ ] Settings tab, tray menu ("Show Kumo", "Kumo position"), chat subtitle and onboarding say Kumo; the Pebble tile still says Pebble.
+
+## Provider voice rests after quota (issue #88)
+- [ ] With the Gemini voice out of quota: the first read aloud falls back to Windows as before; the next ones in the same hour start with the Windows voice at once (no wait), and teko.log has no new "failed at piece" line.
+- [ ] An hour later (or after a Teko restart) the provider voice is tried again.

@@ -1,5 +1,29 @@
 //! Bounded excerpts for automatic speech; limits count Unicode characters, not bytes.
+use std::time::{Duration, Instant};
+
 const LIMIT: usize = 800;
+
+/// After the provider voice runs out of quota, Windows reads for this long without asking again.
+/// shortcut: one fixed rest for daily and per-minute limits; read the provider's retry delay if users notice.
+pub const QUOTA_REST: Duration = Duration::from_secs(60 * 60);
+
+/// Remembers the last quota error so every read aloud does not wait for the same refusal.
+#[derive(Default)]
+pub struct QuotaRest(Option<Instant>);
+
+impl QuotaRest {
+    pub const fn new() -> Self {
+        Self(None)
+    }
+
+    pub fn hit(&mut self, now: Instant) {
+        self.0 = Some(now);
+    }
+
+    pub fn allows(&self, now: Instant) -> bool {
+        self.0.is_none_or(|t| now.duration_since(t) >= QUOTA_REST)
+    }
+}
 
 pub fn speak_excerpt(answer: &str) -> String {
     let answer = answer.trim();
@@ -136,6 +160,21 @@ pub fn pieces(text: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn provider_voice_rests_for_an_hour_after_quota() {
+        let t0 = std::time::Instant::now();
+        let mut gate = QuotaRest::default();
+        assert!(gate.allows(t0), "a fresh start asks the provider");
+        gate.hit(t0);
+        assert!(!gate.allows(t0 + Duration::from_secs(59 * 60)));
+        assert!(gate.allows(t0 + QUOTA_REST));
+        gate.hit(t0 + QUOTA_REST);
+        assert!(
+            !gate.allows(t0 + QUOTA_REST + Duration::from_secs(1)),
+            "a new quota error rests again"
+        );
+    }
 
     #[test]
     fn early_prefix_waits_for_a_complete_sentence_group() {

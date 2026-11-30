@@ -20,6 +20,7 @@ struct Run {
 }
 static ACTIVE: Mutex<Option<Run>> = Mutex::new(None);
 static NEXT: AtomicU64 = AtomicU64::new(1);
+static QUOTA: Mutex<teko_core::speech::QuotaRest> = Mutex::new(teko_core::speech::QuotaRest::new());
 
 fn settings(app: &AppHandle) -> Settings {
     app.state::<State>()
@@ -302,6 +303,9 @@ fn speak_provider(
             }
             if let Err(e) = result {
                 log(&format!("provider voice failed at piece {i}: {e:?}"));
+                if matches!(e, teko_ai::AiError::Quota) {
+                    QUOTA.lock().unwrap().hit(std::time::Instant::now());
+                }
                 voice_fallback_notice(&app, &e);
                 // What was not yet heard: everything if nothing played, else the pieces after this one.
                 let rest = if heard_some || player.is_some() {
@@ -371,8 +375,11 @@ fn speak(app: &AppHandle, run: Run, text: String, s: Settings, lang: String) {
     if run.speech.cancelled() {
         return;
     }
+    let rested = QUOTA.lock().unwrap().allows(std::time::Instant::now());
     match provider_voice(&s) {
-        Some(cfg) if !text.trim().is_empty() => speak_provider(app, run, text, s, cfg, lang),
+        Some(cfg) if rested && !text.trim().is_empty() => {
+            speak_provider(app, run, text, s, cfg, lang)
+        }
         _ => speak_windows(app, run, text, s, lang),
     }
 }

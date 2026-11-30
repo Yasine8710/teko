@@ -6,9 +6,11 @@
 
 /// Levels arrive about every 50 ms.
 pub const TICK_MS: u32 = 50;
-/// The card's live transcript asks again once this much new speech has come in (and the last
-/// request has answered).
-pub const LIVE_EVERY_MS: u32 = 700;
+/// The card's live transcript asks again once this much new speech has come in. Each answer
+/// takes about a second, so several overlap; that keeps new words coming every few tenths.
+pub const LIVE_EVERY_MS: u32 = 350;
+/// Live transcript requests waiting at once, at most.
+pub const LIVE_MAX: usize = 3;
 /// Quiet this long after speech means the sentence is over.
 const END_QUIET_MS: u32 = 800;
 /// Speech must last this long to count (a cough or a click is not a command).

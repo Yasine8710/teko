@@ -9,7 +9,7 @@ use crate::{bubble, log, pebble, State};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::time::Duration;
 use tauri::{
@@ -20,7 +20,7 @@ use teko_ai::agent as ai;
 use teko_ai::{CancellationToken, ProviderConfig};
 use teko_core::command::{self, Call, FileAction, MuteMode, Plan, Prepared, Step};
 use teko_core::dock::{menu_window, Rect};
-use teko_core::endpoint::{Endpoint, Event as Heard, LIVE_EVERY_MS};
+use teko_core::endpoint::{Endpoint, Event as Heard, LIVE_EVERY_MS, LIVE_MAX};
 use teko_core::life::TekoEvent;
 use teko_core::sfx::Sfx;
 use teko_pebble::window::work_area_at;
@@ -324,17 +324,22 @@ fn level_callback(
     let a = app.clone();
     let mut endpoint = Endpoint::new();
     let (mut spoke, mut sent) = (false, 0usize);
-    let busy = Arc::new(AtomicBool::new(false));
+    let live = Arc::new(Live::default());
     let every = (LIVE_EVERY_MS * SAMPLE_RATE / 1000) as usize;
     move |level: f32, samples: &[i16]| {
         emit(&a, id, "agent://level", json!({"v": level}));
         let heard = endpoint.push(level);
         spoke |= heard == Heard::Speaking;
-        // One live request at a time, on everything said so far.
-        if spoke && samples.len() >= sent + every && !busy.swap(true, Ordering::AcqRel) {
+        // A few live requests overlap, each on everything said so far.
+        // A clip under two steps is too little to guess a word from.
+        if spoke
+            && samples.len() >= sent.max(every) + every
+            && live.waiting.load(Ordering::Acquire) < LIVE_MAX
+        {
             sent = samples.len();
+            live.waiting.fetch_add(1, Ordering::AcqRel);
             let wav = teko_win::audio::wav(samples, SAMPLE_RATE);
-            live_words(&a, id, &cfg, wav, busy.clone());
+            live_words(&a, id, &cfg, wav, sent, live.clone());
         }
         let done = match heard {
             Heard::Done => Some(false),
@@ -349,22 +354,40 @@ fn level_callback(
     }
 }
 
-/// The words said so far, typed onto the card while the person speaks (`agent://partial`).
-/// Only for the eye: the plan is made from the recording itself.
-fn live_words(app: &AppHandle, id: u64, cfg: &ProviderConfig, wav: Vec<u8>, busy: Arc<AtomicBool>) {
+/// The live requests of one command.
+#[derive(Default)]
+struct Live {
+    /// Requests not answered yet.
+    waiting: AtomicUsize,
+    /// How much audio (in samples) the words on the card cover.
+    shown: AtomicUsize,
+}
+
+/// The words in the first `upto` samples, typed onto the card while the person speaks
+/// (`agent://partial`). An answer about less audio than the card already shows came back late
+/// and is dropped. Only for the eye: the plan is made from the recording itself.
+fn live_words(
+    app: &AppHandle,
+    id: u64,
+    cfg: &ProviderConfig,
+    wav: Vec<u8>,
+    upto: usize,
+    live: Arc<Live>,
+) {
     let Some(token) = run()
         .as_ref()
         .filter(|r| r.id == id)
         .map(|r| r.token.clone())
     else {
-        busy.store(false, Ordering::Release);
+        live.waiting.fetch_sub(1, Ordering::AcqRel);
         return;
     };
     let (app, cfg) = (app.clone(), cfg.clone());
     tauri::async_runtime::spawn(async move {
-        let a = app.clone();
+        let (a, l) = (app.clone(), live.clone());
         let r = ai::words(&cfg, &wav, &token, move |words| {
-            if !words.is_empty() && hearing(id) {
+            if !words.is_empty() && hearing(id) && l.shown.fetch_max(upto, Ordering::AcqRel) <= upto
+            {
                 emit(&a, id, "agent://partial", json!({"text": words}));
             }
         })
@@ -373,7 +396,7 @@ fn live_words(app: &AppHandle, id: u64, cfg: &ProviderConfig, wav: Vec<u8>, busy
             Ok(_) | Err(teko_ai::AiError::Cancelled) => {}
             Err(e) => log(&format!("live words failed: {e:?}")),
         }
-        busy.store(false, Ordering::Release);
+        live.waiting.fetch_sub(1, Ordering::AcqRel);
     });
 }
 

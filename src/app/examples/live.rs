@@ -3,6 +3,8 @@
 //! arrive, then the plan from the whole recording. Uses the key saved in Teko.
 //! cargo run -p teko --example live -- path\to\speech.wav
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use teko_ai::{agent, CancellationToken, Provider, ProviderConfig};
 use teko_core::command;
@@ -34,23 +36,43 @@ async fn run() {
     let t0 = Instant::now();
     let token = CancellationToken::new();
     let mut sent = 0;
+    // As agent.rs: a new request every LIVE_EVERY_MS of audio, up to LIVE_MAX waiting, and an
+    // answer about less audio than the last one printed is dropped.
+    let waiting = Arc::new(AtomicUsize::new(0));
+    let shown = Arc::new(AtomicUsize::new(0));
+    let mut tasks = Vec::new();
     loop {
         let now = (t0.elapsed().as_millis() as usize).min(total);
         if now >= total {
             break;
         }
-        if now - sent < teko_core::endpoint::LIVE_EVERY_MS as usize {
+        if now
+            < sent.max(teko_core::endpoint::LIVE_EVERY_MS as usize)
+                + teko_core::endpoint::LIVE_EVERY_MS as usize
+            || waiting.load(Ordering::Acquire) >= teko_core::endpoint::LIVE_MAX
+        {
             tokio::time::sleep(Duration::from_millis(20)).await;
             continue;
         }
         sent = now;
+        waiting.fetch_add(1, Ordering::AcqRel);
         let part = teko_win::audio::wav(&samples[..now * 16], 16_000);
-        let words = agent::words(&cfg, &part, &token, |_| {}).await;
-        println!(
-            "{:>6} ms  (audio to {now} ms)  {}",
-            t0.elapsed().as_millis(),
-            words.unwrap_or_else(|e| format!("error {e:?}"))
-        );
+        let (cfg, token, waiting, shown) =
+            (cfg.clone(), token.clone(), waiting.clone(), shown.clone());
+        tasks.push(tauri::async_runtime::spawn(async move {
+            let words = agent::words(&cfg, &part, &token, |_| {}).await;
+            if shown.fetch_max(now, Ordering::AcqRel) <= now {
+                println!(
+                    "{:>6} ms  (audio to {now} ms)  {}",
+                    t0.elapsed().as_millis(),
+                    words.unwrap_or_else(|e| format!("error {e:?}"))
+                );
+            }
+            waiting.fetch_sub(1, Ordering::AcqRel);
+        }));
+    }
+    for t in tasks {
+        let _ = t.await;
     }
     let t = Instant::now();
     let calls = agent::plan(

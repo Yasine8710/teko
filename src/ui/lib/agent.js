@@ -68,6 +68,7 @@ function place() {
 function reset() {
   steps = [];
   heardFinal = false;
+  stopTyping();
   $("said").textContent = "";
   $("said").classList.remove("bad", "live");
   $("steps").replaceChildren();
@@ -86,6 +87,7 @@ function setState(state, text) {
   $("st").textContent = t(`agent.state.${state}`);
   ring(state === "listening");
   if (state !== "listening") $("said").classList.remove("live");
+  if (["notice", "stopped", "refused"].includes(state)) stopTyping();
   if (state === "notice" || state === "stopped") {
     $("said").textContent = text;
     $("said").classList.add("bad");
@@ -98,34 +100,59 @@ function setState(state, text) {
 /* ---------- live words: typed onto the card while the person speaks ---------- */
 const norm = (w) => w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 
+// Words not typed yet. They come out one at a time, faster when more are waiting, so a batch
+// from the AI flows in like typing instead of landing all at once.
+let queue = [];
+let pumpTimer = 0;
+
+function addWord(w) {
+  const span = document.createElement("span");
+  span.className = "w";
+  span.textContent = w;
+  $("said").append(span, " ");
+}
+
+function pump() {
+  pumpTimer = 0;
+  if (!queue.length) return;
+  addWord(queue.shift());
+  // about 0.4 s to type what is waiting, never slower than 150 ms or faster than 40 ms a word
+  if (queue.length) pumpTimer = setTimeout(pump, Math.max(40, Math.min(150, 400 / queue.length)));
+}
+
+function stopTyping() {
+  clearTimeout(pumpTimer);
+  pumpTimer = 0;
+  queue = [];
+}
+
 function showPartial({ text }) {
   const said = $("said");
   if (heardFinal || said.classList.contains("bad")) return;
   if ($("cmd").dataset.state === "listening") said.classList.add("live");
   const words = text.split(/\s+/).filter(Boolean);
   const spans = [...said.querySelectorAll(".w")];
-  // Words already shown stay (a capital or a comma may change); only new words fade in.
-  let keep = 0;
-  while (keep < spans.length && keep < words.length && norm(spans[keep].textContent) === norm(words[keep])) {
-    spans[keep].textContent = words[keep];
-    keep++;
-  }
-  for (const s of spans.slice(keep)) {
+  // Words already shown stay where they are; a word the AI heard better changes in place.
+  spans.slice(0, words.length).forEach((s, i) => {
+    if (s.textContent === words[i]) return;
+    if (norm(s.textContent) !== norm(words[i])) s.classList.remove("fix"), void s.offsetWidth, s.classList.add("fix");
+    s.textContent = words[i];
+  });
+  for (const s of spans.slice(words.length)) {
     if (s.nextSibling?.nodeType === Node.TEXT_NODE) s.nextSibling.remove();
     s.remove();
   }
-  words.slice(keep).forEach((w, i) => {
-    const span = document.createElement("span");
-    span.className = "w";
-    span.textContent = w;
-    span.style.animationDelay = `${REDUCED ? 0 : i * 70}ms`;
-    said.append(span, " ");
-  });
+  queue = words.slice(spans.length);
+  if (REDUCED) {
+    queue.forEach(addWord);
+    queue = [];
+  } else if (!pumpTimer) pump();
 }
 
 function showPlan({ heard, steps: list }) {
   if (heard) {
     heardFinal = true;
+    stopTyping();
     const said = $("said");
     said.classList.remove("live");
     // The live words stay when they already say it (taking the plan's capitals and commas);

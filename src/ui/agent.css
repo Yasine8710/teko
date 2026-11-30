@@ -29,6 +29,9 @@ header { display: flex; align-items: center; gap: 8px; font-size: 12px; color: v
 .said.live { color: var(--muted); }
 .said .w { display: inline-block; opacity: 0; transform: translateY(3px); filter: blur(2px); animation: word 0.28s var(--ease) forwards; }
 @keyframes word { to { opacity: 1; transform: none; filter: none; } }
+/* A word the AI heard better: a soft flash where it stands, nothing else moves. */
+.said .w.fix { animation: word 0.28s var(--ease) forwards, fix 0.5s var(--ease); }
+@keyframes fix { from { color: var(--accent); } }
 .said.live::after { content: ""; display: inline-block; width: 2px; height: 1.05em; vertical-align: -0.15em; margin-inline-start: 0.2em; background: var(--accent); border-radius: 1px; animation: blink 0.9s steps(1) infinite; }
 @keyframes blink { 50% { opacity: 0; } }
 .said:empty { display: none; }

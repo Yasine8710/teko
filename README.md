@@ -93,7 +93,7 @@ Press **`Ctrl+Alt+J`**, paste a link, and Brook downloads it in parallel parts. 
 | **Chat from any app** | `Alt+Q` opens a chat with local history, search, screenshots and a model picker. "Continue in chat" carries over any answer. |
 | **Dictation** | Hold `Ctrl+Alt+M`, speak, and clean text is typed into whatever app you are in. |
 | **Ask your screen** | Grab any area to copy its text (OCR), or highlight something on screen and ask about it (`Ctrl+Alt+P`). |
-| **Read aloud and translate** | `Ctrl+Alt+R` reads the selection. `Ctrl+Alt+T` translates it into your language, then reads it. |
+| **Read aloud and translate** | `Ctrl+Alt+R` reads the selection, and a read-along card follows each word as it is spoken. `Ctrl+Alt+T` translates it into your language, then reads it. |
 | **Memory** | Teach Kumo short lines, like your tone, your name or how you sign emails. Only the ones that fit go into a request. |
 | **Five mascots** | Kumo (default), Pebble, Sprout, Nova and Mochi. Each one has moods, blinks and gestures. |
 | **Made to fit in** | Light, Dark, or follow Windows. Five interface languages, with right-to-left Arabic. |

@@ -65,29 +65,39 @@ function tap() {
 
 const css = (v) => v / (window.devicePixelRatio || 1);
 
-/** A soft arc from `a` to `b`: a quadratic curve bent to one side. */
-function arc(a, b) {
-  const mx = (a.x + b.x) / 2;
-  const my = (a.y + b.y) / 2;
+const lerp = (p, q, t) => ({ x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t });
+
+/** A soft arc from `a` toward the ring's centre, cut where it meets the ring (with room for the
+ *  pulse), so it ends just outside the ring pointing at the control. */
+function arc(a, r) {
+  const b = { x: r.x + r.w / 2, y: r.y + r.h / 2 };
   const dx = b.x - a.x;
   const dy = b.y - a.y;
-  const bend = Math.min(0.28 * Math.hypot(dx, dy), 140);
   const len = Math.hypot(dx, dy) || 1;
-  return `M${a.x},${a.y} Q${mx - (dy / len) * bend},${my + (dx / len) * bend} ${b.x},${b.y}`;
+  const bend = Math.min(0.28 * len, 140);
+  const q = { x: (a.x + b.x) / 2 - (dy / len) * bend, y: (a.y + b.y) / 2 + (dx / len) * bend };
+  const at = (t) => lerp(lerp(a, q, t), lerp(q, b, t), t);
+  const hw = r.w * 0.54 + 4; // half the ring at its 1.07 pulse peak, plus a small gap
+  const hh = r.h * 0.54 + 4;
+  const inside = (p) => Math.abs(p.x - b.x) < hw && Math.abs(p.y - b.y) < hh;
+  if (inside(a)) return `M${a.x},${a.y}`;
+  let lo = 0;
+  let hi = 1;
+  for (let t = 0.02; t <= 1; t += 0.02) {
+    if (inside(at(t))) { hi = t; break; }
+    lo = t;
+  }
+  for (let i = 0; i < 20; i++) {
+    const m = (lo + hi) / 2;
+    if (inside(at(m))) hi = m; else lo = m;
+  }
+  const c = lerp(a, q, lo); // de Casteljau: the first part of the curve, up to `lo`, is itself a quadratic
+  const e = at(lo);
+  return `M${a.x},${a.y} Q${c.x},${c.y} ${e.x},${e.y}`;
 }
 
-/** The point on the ring's edge nearest the curve's start, so the line ends at the ring. */
-function edge(r, from) {
-  const cx = r.x + r.w / 2;
-  const cy = r.y + r.h / 2;
-  const dx = from.x - cx;
-  const dy = from.y - cy;
-  const k = Math.min(r.w / 2 / Math.abs(dx || 1e-6), r.h / 2 / Math.abs(dy || 1e-6));
-  return k >= 1 ? { x: cx, y: cy } : { x: cx + dx * k, y: cy + dy * k };
-}
-
-function draw(from, to) {
-  const d = arc(from, to);
+function draw(from, ring) {
+  const d = arc(from, ring);
   const curve = $("curve");
   const glow = $("glow-path");
   curve.setAttribute("d", d);
@@ -106,12 +116,18 @@ function draw(from, to) {
   curve.classList.add("on");
   glow.classList.add("on");
   const comet = $("comet");
+  comet.setAttribute("cx", from.x); // place it before it shows, or its first frame is at the old spot
+  comet.setAttribute("cy", from.y);
   comet.classList.add("on");
-  const t0 = performance.now();
   const DUR = 800;
+  let prev = 0;
+  let elapsed = 0;
   const step = (now) => {
-    const p = Math.min(1, (now - t0) / DUR);
-    const e = 1 - Math.pow(1 - p, 3);
+    // time counts from the first painted frame, and a late frame moves at most two frames' worth
+    elapsed += prev ? Math.min(now - prev, 34) : 0;
+    prev = now;
+    const p = Math.min(1, elapsed / DUR);
+    const e = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
     curve.style.strokeDashoffset = `${len * (1 - e)}`;
     glow.style.strokeDashoffset = `${len * (1 - e)}`;
     const pt = curve.getPointAtLength(len * e);
@@ -131,7 +147,7 @@ function draw(from, to) {
   raf = requestAnimationFrame(step);
 }
 
-function placeTip(r) {
+function placeTip(r, from) {
   const tip = $("tip");
   const w = Math.min(TIP_W, innerWidth - 2 * GAP);
   tip.style.width = `${w}px`;
@@ -141,7 +157,10 @@ function placeTip(r) {
     return;
   }
   const h = tip.offsetHeight || 90;
-  const below = r.y + r.h + GAP + h < innerHeight;
+  const fitsBelow = r.y + r.h + GAP + h < innerHeight;
+  const fitsAbove = r.y - GAP - h >= GAP;
+  // on the side away from the cursor, so the card never covers the line's end
+  const below = !from || from.y < r.y + r.h / 2 ? fitsBelow || !fitsAbove : !fitsAbove;
   tip.style.top = `${Math.max(GAP, below ? r.y + r.h + GAP : r.y - GAP - h)}px`;
   tip.style.left = `${Math.min(Math.max(GAP, r.x + r.w / 2 - w / 2), innerWidth - w - GAP)}px`;
 }
@@ -152,7 +171,8 @@ function show(p) {
   $("say").textContent = p.say;
   badge(p.by, p.read);
   const r = p.to && { x: css(p.to.x), y: css(p.to.y), w: css(p.to.w), h: css(p.to.h) };
-  placeTip(r);
+  const from = p.from ? { x: css(p.from.x), y: css(p.from.y) } : null;
+  placeTip(r, from);
   requestAnimationFrame(() => $("tip").classList.add("on"));
   if (!r) return;
   const ring = $("ring");
@@ -162,8 +182,7 @@ function show(p) {
   ring.setAttribute("width", r.w + 2 * pad);
   ring.setAttribute("height", r.h + 2 * pad);
   timers.push(setTimeout(() => ring.classList.add("on"), REDUCED ? 0 : 500));
-  const from = p.from ? { x: css(p.from.x), y: css(p.from.y) } : null;
-  if (from) draw(from, edge({ x: r.x - pad, y: r.y - pad, w: r.w + 2 * pad, h: r.h + 2 * pad }, from));
+  if (from) draw(from, { x: r.x - pad, y: r.y - pad, w: r.w + 2 * pad, h: r.h + 2 * pad });
 }
 
 function finish(p) {

@@ -3,6 +3,7 @@
 Run: python tests/ui/test_guide.py   (screenshots go to results/ui/)
 """
 import json
+import math
 import pathlib
 import re
 import sys
@@ -53,13 +54,57 @@ def test_a_step_shows_the_tip_ring_and_a_curve_to_the_control(browser, base):
     g.page.screenshot(path=str(OUT / "97-guide-step.png"))
 
 
+COMET_FRAMES = """() => { window.__f = []; const loop = () => { const c = document.getElementById('comet');
+  if (c.classList.contains('on')) window.__f.push([+c.getAttribute('cx'), +c.getAttribute('cy')]);
+  if (window.__f.length < 300) requestAnimationFrame(loop); }; requestAnimationFrame(loop); }"""
+
+
+def test_the_comet_starts_at_the_cursor_and_glides_after_a_stall(browser, base):
+    g = Guide(browser, base)
+    g.page.evaluate(COMET_FRAMES)
+    # a window that was just shown paints its first frame late: the comet must still start at the cursor
+    g.page.evaluate("p => { __emit('guide://show', p); const t = performance.now(); while (performance.now() - t < 300); }", SHOW)
+    wait_for(g.page, "document.querySelector('#curve').classList.contains('flow')")
+    f = g.page.evaluate("() => window.__f")
+    assert f, "the comet showed"
+    x, y = SHOW["from"]["x"], SHOW["from"]["y"]
+    assert abs(f[0][0] - x) < 25 and abs(f[0][1] - y) < 25, f"first comet frame {f[0]} is not at the cursor"
+    steps = [((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2) ** 0.5 for a, b in zip(f, f[1:])]
+    assert max(steps) < 120, f"the comet jumped {max(steps):.0f} px in one frame"
+
+
+def test_the_line_ends_just_outside_the_ring_pointing_at_the_control(browser, base):
+    g = Guide(browser, base)
+    g.emit("guide://show", SHOW)
+    wait_for(g.page, "document.querySelector('#curve').classList.contains('flow')")
+    a, e = g.page.evaluate("""() => { const c = document.getElementById('curve'), L = c.getTotalLength();
+      const a = c.getPointAtLength(L - 3), e = c.getPointAtLength(L); return [[a.x, a.y], [e.x, e.y]]; }""")
+    to = SHOW["to"]
+    cx, cy = to["x"] + to["w"] / 2, to["y"] + to["h"] / 2
+    tx, ty, ux, uy = e[0] - a[0], e[1] - a[1], cx - e[0], cy - e[1]
+    off = math.degrees(math.acos((tx * ux + ty * uy) / (math.hypot(tx, ty) * math.hypot(ux, uy))))
+    assert off < 10, f"the line arrives {off:.0f} deg off the control"
+    # outside the ring at its pulse peak (5 px pad, 7 % bigger), but close to it
+    hw, hh = (to["w"] / 2 + 5) * 1.07, (to["h"] / 2 + 5) * 1.07
+    gap = max(abs(e[0] - cx) - hw, abs(e[1] - cy) - hh)
+    assert 0 < gap < 14, f"the line ends {gap:.1f} px from the ring"
+
+
 def test_the_tip_sits_below_the_control_and_stays_on_screen(browser, base):
     g = Guide(browser, base)
     g.emit("guide://show", SHOW)
     wait_for(g.page, "document.querySelector('#tip').classList.contains('on')")
     tip = g.box("#tip")
-    assert tip[1] >= 220 + 44, "below the control when there is room"
+    assert tip[1] + tip[3] <= 220, "above the control when the cursor is below it, so it never covers the line"
     assert tip[0] >= 0 and tip[0] + tip[2] <= 1000
+    high = dict(SHOW, **{"from": {"x": 150, "y": 60}})
+    g.emit("guide://show", high)
+    wait_for(g.page, "document.querySelector('#tip').classList.contains('on')")
+    assert g.box("#tip")[1] >= 220 + 44, "below the control when the cursor is above it"
+    near_top = dict(SHOW, to={"x": 640, "y": 30, "w": 180, "h": 44})
+    g.emit("guide://show", near_top)
+    wait_for(g.page, "document.querySelector('#tip').classList.contains('on')")
+    assert g.box("#tip")[1] >= 30 + 44, "below when there is no room above"
     low = dict(SHOW, to={"x": 900, "y": 590, "w": 90, "h": 40})
     g.emit("guide://show", low)
     wait_for(g.page, "document.querySelector('#tip').classList.contains('on')")

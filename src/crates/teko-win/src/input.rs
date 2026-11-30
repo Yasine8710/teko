@@ -48,11 +48,40 @@ pub fn digit_down(d: u8) -> bool {
     unsafe { (GetAsyncKeyState(top) | GetAsyncKeyState(pad)) as u16 & 0x8000 != 0 }
 }
 
+/// When the last keyboard or mouse input happened (milliseconds since Windows started). Teko's
+/// own typing counts too: read it right after typing to notice input that came later.
+pub fn last_input_tick() -> u32 {
+    let mut info = windows::Win32::UI::Input::KeyboardAndMouse::LASTINPUTINFO {
+        cbSize: std::mem::size_of::<windows::Win32::UI::Input::KeyboardAndMouse::LASTINPUTINFO>()
+            as u32,
+        dwTime: 0,
+    };
+    let _ = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetLastInputInfo(&mut info) };
+    info.dwTime
+}
+
 /// True while any of Ctrl, Shift, Alt or Win is physically down.
 pub fn modifiers_down() -> bool {
     MODIFIERS
         .iter()
         .any(|k| unsafe { GetAsyncKeyState(k.0 as i32) } as u16 & 0x8000 != 0)
+}
+
+/// True while the person presses a mouse button, or a key that types or moves the cursor. Keys
+/// pressed with Ctrl, Alt, Shift or Win held are shortcuts and do not count; neither does Esc.
+pub fn foreign_input() -> bool {
+    let down = |vk: u16| unsafe { GetAsyncKeyState(i32::from(vk)) } as u16 & 0x8000 != 0;
+    if [0x01u16, 0x02, 0x04].into_iter().any(down) {
+        return true; // left, right or middle mouse button
+    }
+    if modifiers_down() {
+        return false;
+    }
+    // Everything else from Backspace to the OEM keys, minus modifiers, Esc and injected
+    // characters (VK_PACKET).
+    (0x08u16..=0xFE)
+        .filter(|vk| !matches!(vk, 0x10..=0x12 | 0x1B | 0x5B | 0x5C | 0xA0..=0xA5 | 0xE7))
+        .any(down)
 }
 
 /// Waits until no modifier is held. Returns false on timeout.

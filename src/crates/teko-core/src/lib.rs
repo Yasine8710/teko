@@ -1,5 +1,6 @@
 //! Pure Teko logic: no Windows API, fully unit-tested.
 pub mod actions;
+pub mod along;
 pub mod command;
 pub mod crash;
 pub mod dictation;

@@ -2,7 +2,7 @@
 use crate::{bubble, log, pebble, State};
 use std::sync::{
     atomic::{AtomicU64, Ordering},
-    Mutex,
+    Arc, Mutex,
 };
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
@@ -17,6 +17,8 @@ struct Run {
     id: u64,
     speech: tts::Speech,
     token: teko_ai::CancellationToken,
+    /// Show the read-along card (a selection being read, with the setting on).
+    card: bool,
 }
 static ACTIVE: Mutex<Option<Run>> = Mutex::new(None);
 static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -71,6 +73,7 @@ pub fn stop_speech(app: AppHandle) -> bool {
     tts::stop();
     drop(active);
     rest(&app);
+    crate::along::hide(&app, "read");
     if was_active {
         crate::sfx::play(&app, teko_core::sfx::Sfx::SpeakOff);
     }
@@ -87,6 +90,7 @@ fn finish(app: &AppHandle, run: &Run, error: Option<&'static str>) {
     tts::stop();
     drop(active);
     rest(app);
+    crate::along::hide(app, "read");
     match error {
         Some(code) => {
             crate::sfx::play(app, teko_core::sfx::Sfx::Oops);
@@ -105,9 +109,12 @@ fn begin(app: &AppHandle) -> Run {
         id: NEXT.fetch_add(1, Ordering::Relaxed),
         speech: tts::begin(),
         token: teko_ai::CancellationToken::new(),
+        card: false,
     };
     *active = Some(run.clone());
     drop(active);
+    // A reading that was cut off leaves no card behind.
+    crate::along::hide(app, "read");
     let watch = run.clone();
     let a = app.clone();
     std::thread::spawn(move || {
@@ -153,6 +160,8 @@ pub fn selection(app: &AppHandle, translate: bool) {
             return;
         }
         let s = settings(&app);
+        let mut run = run;
+        run.card = s.read_along;
         if translate {
             let cfg = match bubble::ai_config(&s) {
                 Ok(cfg) => cfg,
@@ -208,18 +217,49 @@ fn provider_voice(s: &Settings) -> Option<teko_ai::ProviderConfig> {
         .filter(|cfg| teko_ai::speech::has_voice(cfg.provider))
 }
 
-/// The first sound is playing: Pebble looks pleased and the start chime plays.
-fn started(app: &AppHandle, run: &Run) {
+/// The first sound is playing: Pebble looks pleased and the start chime plays. With `card`
+/// words, the read-along card opens beside Kumo.
+fn started(app: &AppHandle, run: &Run, card: Option<Vec<String>>) {
     crate::sfx::play(app, teko_core::sfx::Sfx::SpeakOn);
     pebble::cue(app, teko_pebble::activity::Cue::ReadStart);
     let run = run.clone();
+    let a = app.clone();
     let _ = app.run_on_main_thread(move || {
         if !run.speech.cancelled() && !run.speech.finished() {
-            if bubble::is_open() {
+            let kumo = if bubble::is_open() {
                 pebble::mood(Mood::Happy);
+                None
             } else {
-                pebble::summon(Mood::Happy);
+                pebble::summon(Mood::Happy)
+            };
+            if let Some(words) = card {
+                // Never build a window on the main thread.
+                std::thread::spawn(move || crate::along::read(&a, kumo, words));
             }
+        }
+    });
+}
+
+/// What the read-along card shows: all the words, and where the text being spoken starts
+/// among them (a Windows voice taking over halfway starts later).
+#[derive(Clone)]
+struct Along {
+    words: Vec<String>,
+    first: usize,
+}
+
+/// Moves the card's mascot to the word `at` names, until the speech ends or is replaced.
+fn follow(app: &AppHandle, run: &Run, at: impl Fn() -> Option<usize> + Send + 'static) {
+    let (app, run) = (app.clone(), run.clone());
+    std::thread::spawn(move || {
+        let mut last = None;
+        while !run.speech.cancelled() && !run.speech.finished() {
+            let now = at();
+            // The card may open a moment after the voice starts: keep sending until it takes it.
+            if now.is_some() && now != last && crate::along::word(&app, now.unwrap_or(0)) {
+                last = now;
+            }
+            std::thread::sleep(Duration::from_millis(30));
         }
     });
 }
@@ -246,6 +286,7 @@ fn speak_provider(
     s: Settings,
     cfg: teko_ai::ProviderConfig,
     lang: String,
+    along: Option<Along>,
 ) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -253,6 +294,14 @@ fn speak_provider(
         if pieces.is_empty() {
             return finish(&app, &run, Some("empty"));
         }
+        // Where the voice is in the text, from the samples played (no word times from providers).
+        let track = along.as_ref().map(|_| {
+            let all = teko_core::along::words(&text);
+            let per_char = teko_core::along::SAMPLES_PER_CHAR / s.tts_speed.clamp(0.5, 2.0);
+            Arc::new(Mutex::new(teko_core::along::Streamed::new(
+                &text, &all, &pieces, per_char,
+            )))
+        });
         // The wait is never silent or still: Pebble looks busy and answers with a soft sound.
         crate::sfx::play(&app, teko_core::sfx::Sfx::Pick);
         let a = app.clone();
@@ -275,7 +324,14 @@ fn speak_provider(
                         player = tts::start_pcm(&run.speech, rate);
                         device_failed = player.is_none();
                         if player.is_some() {
-                            started(&app, &run);
+                            started(&app, &run, along.as_ref().map(|a| a.words.clone()));
+                            if let Some(t) = &track {
+                                let t = t.clone();
+                                follow(&app, &run, move || {
+                                    let n = tts::pcm_played()?;
+                                    t.lock().unwrap_or_else(|e| e.into_inner()).word_at(n)
+                                });
+                            }
                         }
                     }
                     let Some(p) = &player else { return };
@@ -286,11 +342,13 @@ fn speak_provider(
                         .iter()
                         .map(|c| i16::from_le_bytes(*c))
                         .collect();
-                    let bytes: Vec<u8> = stretch
-                        .push(&samples)
-                        .iter()
-                        .flat_map(|v| v.to_le_bytes())
-                        .collect();
+                    let out = stretch.push(&samples);
+                    if let Some(t) = &track {
+                        t.lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .wrote(i, out.len() as u64);
+                    }
+                    let bytes: Vec<u8> = out.iter().flat_map(|v| v.to_le_bytes()).collect();
                     p.write(&bytes);
                 })
                 .await;
@@ -299,7 +357,7 @@ fn speak_provider(
             }
             if device_failed {
                 log("provider voice: the sound device did not open, using Windows");
-                return speak_windows(&app, run, text, s, lang);
+                return speak_windows(&app, run, text, s, lang, along);
             }
             if let Err(e) = result {
                 log(&format!("provider voice failed at piece {i}: {e:?}"));
@@ -308,7 +366,8 @@ fn speak_provider(
                 }
                 voice_fallback_notice(&app, &e);
                 // What was not yet heard: everything if nothing played, else the pieces after this one.
-                let rest = if heard_some || player.is_some() {
+                let partial = heard_some || player.is_some();
+                let rest = if partial {
                     pieces[i + 1..].join(" ")
                 } else {
                     text.clone()
@@ -336,7 +395,19 @@ fn speak_provider(
                 if rest.trim().is_empty() {
                     return run.speech.mark_finished();
                 }
-                return speak_windows(&app, run, rest, s, lang);
+                let along = along.map(|a| Along {
+                    first: match &track {
+                        Some(t) if partial => {
+                            t.lock().unwrap_or_else(|e| e.into_inner()).first_word(i + 1)
+                        }
+                        _ => 0,
+                    },
+                    ..a
+                });
+                return speak_windows(&app, run, rest, s, lang, along);
+            }
+            if let Some(t) = &track {
+                t.lock().unwrap_or_else(|e| e.into_inner()).ended(i);
             }
         }
         let Some(p) = player else {
@@ -375,17 +446,32 @@ fn speak(app: &AppHandle, run: Run, text: String, s: Settings, lang: String) {
     if run.speech.cancelled() {
         return;
     }
+    let along = run.card.then(|| Along {
+        words: teko_core::along::words(&text)
+            .into_iter()
+            .map(|w| w.text)
+            .collect(),
+        first: 0,
+    });
     let rested = QUOTA.lock().unwrap().allows(std::time::Instant::now());
     match provider_voice(&s) {
         Some(cfg) if rested && !text.trim().is_empty() => {
-            speak_provider(app, run, text, s, cfg, lang)
+            speak_provider(app, run, text, s, cfg, lang, along)
         }
-        _ => speak_windows(app, run, text, s, lang),
+        _ => speak_windows(app, run, text, s, lang, along),
     }
 }
 
-/// Speaks `text` with an installed Windows voice for `lang`.
-fn speak_windows(app: &AppHandle, run: Run, text: String, s: Settings, lang: String) {
+/// Speaks `text` with an installed Windows voice for `lang`. With `along`, the card follows the
+/// voice's word marks (or, for a voice without marks, a guess from the letters).
+fn speak_windows(
+    app: &AppHandle,
+    run: Run,
+    text: String,
+    s: Settings,
+    lang: String,
+    along: Option<Along>,
+) {
     let app = app.clone();
     std::thread::spawn(move || {
         if run.speech.cancelled() {
@@ -395,12 +481,31 @@ fn speak_windows(app: &AppHandle, run: Run, text: String, s: Settings, lang: Str
             return finish(&app, &run, Some("empty"));
         }
         let result =
-            tts::speak_with_rate(&run.speech, &text, Some(&s.tts_voice), &lang, s.tts_speed);
-        if let Err(e) = result {
-            log(&format!("read speech: {e:?}"));
-            finish(&app, &run, Some("speech"));
+            tts::speak_marked(&run.speech, &text, Some(&s.tts_voice), &lang, s.tts_speed);
+        let marks = match result {
+            Ok(m) => m,
+            Err(e) => {
+                log(&format!("read speech: {e:?}"));
+                return finish(&app, &run, Some("speech"));
+            }
+        };
+        started(&app, &run, along.as_ref().map(|a| a.words.clone()));
+        let Some(a) = along else { return };
+        let mine = teko_core::along::words(&text);
+        let marks = teko_core::along::marks(&mine, &marks);
+        let first = a.first;
+        if marks.is_empty() {
+            let per_char = teko_core::along::SAMPLES_PER_CHAR / s.tts_speed.clamp(0.5, 2.0);
+            let guess =
+                teko_core::along::Streamed::new(&text, &mine, std::slice::from_ref(&text), per_char);
+            // Milliseconds as samples at the 24 kHz the guess assumes.
+            follow(&app, &run, move || {
+                Some(guess.word_at(tts::position_ms()? * 24)? + first)
+            });
         } else {
-            started(&app, &run);
+            follow(&app, &run, move || {
+                Some(teko_core::along::at_ms(&marks, tts::position_ms()?)? + first)
+            });
         }
     });
 }

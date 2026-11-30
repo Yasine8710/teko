@@ -302,3 +302,23 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Publish a newer signed release (installer, .sig, latest.json). Within a minute of a restart a notification says it is ready and the tray item reads "Update to X.Y.Z". Nothing installs by itself.
 - [ ] Click "Update to X.Y.Z": the installer runs without questions, Teko starts again on the new version, settings, chats and keys are kept.
 - [ ] A latest.json with a wrong signature is refused: "The update did not install", the old version keeps running.
+
+## Read-along card (Hop)
+- [ ] Select a paragraph in Edge or Word, Ctrl+Alt+R: a card opens beside Kumo with the text, and a tiny Kumo hops onto each word as it is said. With a Windows voice it should never be more than one word off; with the Gemini voice it may drift by about one word.
+- [ ] A long selection: the card scrolls so the word being read stays in view.
+- [ ] Ctrl+Alt+T (read the translation): the card shows the translated words.
+- [ ] Esc stops the voice and the card goes away; reading a new selection replaces the card; the bubble's own read aloud and Guide narration show no card.
+- [ ] The card never takes focus: typing in the app keeps working while it reads; clicks go through it.
+- [ ] Settings > Voice > "Show the words while reading" off: voice only, no card.
+- [ ] Arabic text: Kumo hops right to left.
+
+## Live dictation
+- [ ] Tap Ctrl+Alt+M once, then speak a few sentences into Notepad: words appear while you talk (about 1 to 2 s behind), the newest ones wait in the dashed pill on the card first.
+- [ ] Tap again (or press Esc, or stay quiet 3 s): it stops; the last check fixes small mistakes in place.
+- [ ] Hold Ctrl+Alt+M while speaking: the card says "Let go of the keys to type" and the words appear when you let go.
+- [ ] Say "on Monday, no wait, Tuesday": Tuesday stays, Monday is gone (erased live if it was already typed).
+- [ ] With a TV or a video talking in the background: its words are not typed.
+- [ ] Click elsewhere in the same document while dictating: typing continues at the new place and Teko never erases anything after that.
+- [ ] Switch to another window while dictating: the card says typing paused and nothing lands in the other window.
+- [ ] A password field: nothing is typed.
+- [ ] A 3-minute dictation on a free Gemini key: live words stop after 2 minutes (no quota errors), the last check types the rest.

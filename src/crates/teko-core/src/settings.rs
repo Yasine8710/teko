@@ -92,6 +92,8 @@ pub struct Settings {
     pub tts_voice: String,
     pub tts_speed: f64,
     pub read_answers: bool,
+    /// While a selection is read aloud, a card beside Kumo shows the text and the word being said.
+    pub read_along: bool,
     /// Voice command may show the way through a program (Guide).
     pub guide_enabled: bool,
     /// Guide also reads each step aloud.
@@ -164,6 +166,7 @@ impl Default for Settings {
             tts_voice: String::new(),
             tts_speed: 1.0,
             read_answers: false,
+            read_along: true,
             guide_enabled: true,
             guide_voice: false,
             guide_mode: "ask".into(),

@@ -45,6 +45,9 @@ pub struct Endpoint {
     quiet_ms: u32,
     spoke: bool,
     finished: bool,
+    end_quiet_ms: u32,
+    max_ms: u32,
+    give_up_ms: u32,
 }
 
 impl Default for Endpoint {
@@ -58,6 +61,9 @@ impl Default for Endpoint {
             quiet_ms: 0,
             spoke: false,
             finished: false,
+            end_quiet_ms: END_QUIET_MS,
+            max_ms: MAX_MS,
+            give_up_ms: GIVE_UP_MS,
         }
     }
 }
@@ -65,6 +71,17 @@ impl Default for Endpoint {
 impl Endpoint {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// For dictation: people pause to think, so the end needs 3 s of quiet, and one take may
+    /// run 10 minutes.
+    pub fn dictation() -> Self {
+        Endpoint {
+            end_quiet_ms: 3000,
+            max_ms: 600_000,
+            give_up_ms: 10_000,
+            ..Self::default()
+        }
     }
 
     /// The level (0 to 1) that counts as speech right now.
@@ -101,7 +118,7 @@ impl Endpoint {
             }
         } else if self.spoke {
             self.quiet_ms += TICK_MS;
-            if self.quiet_ms >= END_QUIET_MS {
+            if self.quiet_ms >= self.end_quiet_ms {
                 self.finished = true;
                 return Event::Done;
             }
@@ -109,7 +126,7 @@ impl Endpoint {
             // a short noise before real speech does not count towards it
             self.speech_ms = self.speech_ms.saturating_sub(TICK_MS);
         }
-        if self.elapsed >= MAX_MS {
+        if self.elapsed >= self.max_ms {
             self.finished = true;
             return if self.spoke {
                 Event::Done
@@ -117,7 +134,7 @@ impl Endpoint {
                 Event::NoSpeech
             };
         }
-        if !self.spoke && self.elapsed >= GIVE_UP_MS {
+        if !self.spoke && self.elapsed >= self.give_up_ms {
             self.finished = true;
             return Event::NoSpeech;
         }
@@ -135,6 +152,16 @@ mod tests {
 
     fn has(v: &[Event], ev: Event) -> bool {
         v.contains(&ev)
+    }
+
+    #[test]
+    fn dictation_waits_through_a_thinking_pause() {
+        let mut e = Endpoint::dictation();
+        feed(&mut e, 0.0, 300);
+        assert!(has(&feed(&mut e, 0.3, 600), Event::Speaking));
+        assert!(!has(&feed(&mut e, 0.0, 2500), Event::Done), "a 2.5 s pause is thinking");
+        feed(&mut e, 0.3, 500);
+        assert!(has(&feed(&mut e, 0.0, 3100), Event::Done));
     }
 
     #[test]

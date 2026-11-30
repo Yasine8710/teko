@@ -5,9 +5,9 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Mutex,
 };
-use windows::core::HSTRING;
+use windows::core::{Interface, HSTRING};
 use windows::Foundation::TypedEventHandler;
-use windows::Media::Core::MediaSource;
+use windows::Media::Core::{MediaSource, SpeechCue};
 use windows::Media::Playback::MediaPlayer;
 use windows::Media::SpeechSynthesis::{SpeechSynthesisStream, SpeechSynthesizer, VoiceInformation};
 use windows::Storage::Streams::{DataReader, DataWriter, InMemoryRandomAccessStream};
@@ -139,11 +139,15 @@ fn synth(
     wanted: Option<&str>,
     lang: &str,
     speed: f64,
+    marks: bool,
 ) -> Result<SpeechSynthesisStream> {
     com();
     let speed = rate(speed)?;
     let s = SpeechSynthesizer::new()?;
     s.Options()?.SetSpeakingRate(speed)?;
+    if marks {
+        s.Options()?.SetIncludeWordBoundaryMetadata(true)?;
+    }
     let all: Vec<VoiceInformation> = SpeechSynthesizer::AllVoices()?.into_iter().collect();
     let voices = all.iter().map(voice).collect::<Result<Vec<_>>>()?;
     if let Some(v) = pick_voice(&voices, wanted, lang) {
@@ -155,7 +159,7 @@ fn synth(
 
 /// The spoken text as audio bytes (a WAV stream), without playing it.
 pub fn synthesize(text: &str, voice: Option<&str>, lang: &str) -> Result<Vec<u8>> {
-    let stream = synth(text, voice, lang, 1.0)?;
+    let stream = synth(text, voice, lang, 1.0, false)?;
     let size = stream.Size()? as u32;
     let r = DataReader::CreateDataReader(&stream.GetInputStreamAt(0)?)?;
     let got = r.LoadAsync(size)?.get()?;
@@ -177,13 +181,46 @@ pub fn speak_with_rate(
     lang: &str,
     speed: f64,
 ) -> Result<()> {
-    if speech.cancelled() {
-        return Ok(());
+    speak_marked(speech, text, voice, lang, speed).map(|_| ())
+}
+
+/// Each word's start as (milliseconds into the audio, UTF-16 offset in the text).
+fn word_marks(stream: &SpeechSynthesisStream) -> Vec<(u64, usize)> {
+    let mut out = Vec::new();
+    let Ok(tracks) = stream.TimedMetadataTracks() else {
+        return out;
+    };
+    for track in tracks {
+        let Ok(cues) = track.Cues() else { continue };
+        for cue in cues {
+            let Ok(cue) = cue.cast::<SpeechCue>() else {
+                continue;
+            };
+            let at = cue.StartPositionInInput().and_then(|r| r.Value());
+            if let (Ok(start), Ok(at)) = (cue.StartTime(), at) {
+                out.push(((start.Duration / 10_000).max(0) as u64, at.max(0) as usize));
+            }
+        }
     }
-    let stream = synth(text, voice, lang, speed)?;
+    out
+}
+
+/// Like `speak_with_rate`, and returns the voice's word marks (empty when the voice has none).
+pub fn speak_marked(
+    speech: &Speech,
+    text: &str,
+    voice: Option<&str>,
+    lang: &str,
+    speed: f64,
+) -> Result<Vec<(u64, usize)>> {
     if speech.cancelled() {
-        return Ok(());
+        return Ok(Vec::new());
     }
+    let stream = synth(text, voice, lang, speed, true)?;
+    if speech.cancelled() {
+        return Ok(Vec::new());
+    }
+    let marks = word_marks(&stream);
     let player = MediaPlayer::new()?;
     let finished = speech.finished.clone();
     player.MediaEnded(&TypedEventHandler::new(move |_, _| {
@@ -211,7 +248,21 @@ pub fn speak_with_rate(
             current.player = Some(player);
         }
     }
-    Ok(())
+    Ok(marks)
+}
+
+/// How far the Windows voice now playing has got, in milliseconds. None when none plays.
+pub fn position_ms() -> Option<u64> {
+    let current = PLAYER.lock().unwrap_or_else(|e| e.into_inner());
+    let player = current.as_ref()?.player.as_ref()?;
+    let at = player.PlaybackSession().ok()?.Position().ok()?;
+    Some((at.Duration / 10_000).max(0) as u64)
+}
+
+/// Samples the streamed provider voice now playing has played. None when none plays.
+pub fn pcm_played() -> Option<u64> {
+    let current = PLAYER.lock().unwrap_or_else(|e| e.into_inner());
+    Some(current.as_ref()?.pcm.as_ref()?.played())
 }
 
 /// Plays one WAV clip (a provider's voice) at `speed` and `volume` (0.0 to 1.0), and returns when
@@ -307,6 +358,18 @@ pub fn stop() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_windows_voice_marks_each_word() {
+        let stream = match synth("Press Esc to stop.", None, "en", 1.0, true) {
+            Ok(s) => s,
+            Err(_) => return, // no voice installed on this machine
+        };
+        let marks = word_marks(&stream);
+        let at: Vec<usize> = marks.iter().map(|m| m.1).collect();
+        assert_eq!(at, vec![0, 6, 10, 13], "{marks:?}");
+        assert!(marks.windows(2).all(|w| w[0].0 < w[1].0), "{marks:?}");
+    }
 
     #[test]
     fn a_wav_clip_plays_to_the_end_and_a_cancelled_one_returns_at_once() {

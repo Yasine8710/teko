@@ -224,6 +224,19 @@ pub fn type_text(target: isize, text: &str) -> Plain<()> {
     Ok(())
 }
 
+/// Presses Backspace `n` times in `target` (live dictation taking back a word it typed).
+pub fn erase(target: isize, n: usize) -> Plain<()> {
+    focus(target)?;
+    let inputs: Vec<INPUT> = (0..n)
+        .flat_map(|_| [key(VK_BACK, false), key(VK_BACK, true)])
+        .collect();
+    for chunk in inputs.chunks(120) {
+        send(chunk)?;
+        std::thread::sleep(Duration::from_millis(4));
+    }
+    Ok(())
+}
+
 pub fn media(a: MediaAction) -> Plain<()> {
     let vk = match a {
         MediaAction::PlayPause => VK_MEDIA_PLAY_PAUSE,

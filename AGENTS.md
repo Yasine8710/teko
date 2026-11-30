@@ -4,8 +4,9 @@ Read this first. It is the single place for "where are we, how do I work here, w
 
 Owner: Yassine (they/them). Wants short replies, previews before UI work, and every claim backed by command output.
 
-## State (2026-11-27)
-- Version 0.18.1, branch `v1`, pushed to `origin/main` with `git push origin v1:main`. Installed build on the owner's PC may lag: check `%LOCALAPPDATA%\Teko\teko.exe` version.
+## State (2026-11-30)
+- Version 0.20.0 on branch `feat/readalong-live-dictation` (worktree `.wt/readalong`, from main 0.19.1), not merged: read-along card (Hop: a tiny mascot hops onto each word read aloud; `along.rs`, `ui/along.html`, `teko_core::along`) and live dictation (tap Ctrl+Alt+M, words typed while you speak, self-corrections and background voices dropped; `dictate.rs`). Plan `2026-11-30-read-along-live-dictation.md`. Live rows unchecked.
+- Before that: version 0.19.1 on `origin/main`, branch `v1`, pushed with `git push origin v1:main`. Installed build on the owner's PC may lag: check `%LOCALAPPDATA%\Teko\teko.exe` version.
 - Open issues: #24 (owner signs off every live-checklist row) and #28 (epic, closes with its children). Everything else is closed. Do not close #24 yourself.
 - 0.16.0 (2026-11-27): voice command builds whole tasks (folder, write_file, open_folder VS Code/Explorer, serve on 127.0.0.1, typing follows the window that opened) and the listening-cancel freeze fix in Recorder Drop. Plan: voice-command.md update section. Live rows unchecked.
 - Not committed (2026-11-30, `.wt/voice-live`): voice command live words. While the person speaks the card types what they say (`agent://partial`, one Gemini transcription request at a time on the audio so far, ~1.1 s behind), the window in front + UI language + Start menu app names go with the audio, one retry on flash when a plan is rejected, end of speech after 800 ms. Gemini Live was tried and gives no partials (plan `2026-11-30-voice-live.md`). Live rows unchecked.
@@ -36,7 +37,7 @@ Owner: Yassine (they/them). Wants short replies, previews before UI work, and ev
 
 Voice command pipeline: shortcut Ctrl+Alt+G -> `agent.rs` record + endpoint -> `ai::plan` (function calling, `command::declarations()`) -> `Plan::from_calls` -> approval for risky steps -> `run_step`. New voice abilities are a new `Step` variant plus a declaration in `command.rs`.
 
-Shortcuts: Ctrl+Alt+Space ask, Ctrl+Alt+G voice command, Alt+Q chat (toggle), Ctrl+Alt+R read aloud, Ctrl+Alt+T translate, Ctrl+Alt+F Finder, Ctrl+Alt+M dictate, Ctrl+Alt+J Brook, Ctrl+Alt+P highlight and ask.
+Shortcuts: Ctrl+Alt+Space ask, Ctrl+Alt+G voice command, Alt+Q chat (toggle), Ctrl+Alt+R read aloud, Ctrl+Alt+T translate, Ctrl+Alt+F Finder, Ctrl+Alt+M dictate (tap to start and stop, or hold), Ctrl+Alt+J Brook, Ctrl+Alt+P highlight and ask.
 
 ## Build, run, test (run in `src/` unless noted)
 - Fast check: `cargo clippy --workspace --all-targets -- -D warnings` then `cargo test --workspace --no-fail-fast`.

@@ -2,6 +2,7 @@
 
 mod about;
 mod agent;
+mod along;
 mod brook;
 mod bubble;
 mod chat;
@@ -107,6 +108,7 @@ fn main() {
         }))
         .invoke_handler(tauri::generate_handler![
             about::about_version,
+            along::along_state,
             about::replay_tutorial,
             about::open_chat_thread,
             commands::actions_info,

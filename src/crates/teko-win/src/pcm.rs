@@ -4,15 +4,16 @@
 //! wave-out device with small buffers as they come. Everything happens on one worker thread that
 //! owns the device; callers only send bytes and say "that was all" or "stop".
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::time::Duration;
 
 use windows::Win32::Media::Audio::{
-    waveOutClose, waveOutOpen, waveOutPrepareHeader, waveOutReset, waveOutUnprepareHeader,
+    waveOutClose, waveOutGetPosition, waveOutOpen, waveOutPrepareHeader, waveOutReset, waveOutUnprepareHeader,
     waveOutWrite, CALLBACK_NULL, HWAVEOUT, WAVEFORMATEX, WAVEHDR, WAVE_FORMAT_PCM, WAVE_MAPPER,
 };
+use windows::Win32::Media::{MMTIME, TIME_SAMPLES};
 
 /// Audio is held back until this much has arrived, so a slow first chunk cannot stutter.
 const PREBUFFER_MS: usize = 120;
@@ -30,6 +31,8 @@ enum Msg {
 pub struct PcmPlayer {
     tx: Sender<Msg>,
     done: Arc<AtomicBool>,
+    /// Samples the device has played so far (for read-along).
+    played: Arc<AtomicU64>,
 }
 
 struct InFlight {
@@ -45,6 +48,8 @@ impl PcmPlayer {
         let (ready_tx, ready_rx) = channel::<Result<(), String>>();
         let done = Arc::new(AtomicBool::new(false));
         let done2 = done.clone();
+        let played = Arc::new(AtomicU64::new(0));
+        let played2 = played.clone();
         std::thread::spawn(move || {
             let fmt = WAVEFORMATEX {
                 wFormatTag: WAVE_FORMAT_PCM as u16,
@@ -114,6 +119,18 @@ impl PcmPlayer {
                         unsafe { waveOutUnprepareHeader(hwo, &mut *b.header, size) };
                     }
                 }
+                if started {
+                    let mut t = MMTIME {
+                        wType: TIME_SAMPLES,
+                        ..Default::default()
+                    };
+                    let size = std::mem::size_of::<MMTIME>() as u32;
+                    if unsafe { waveOutGetPosition(hwo, &mut t, size) } == 0
+                        && t.wType == TIME_SAMPLES
+                    {
+                        played2.store(u64::from(unsafe { t.u.sample }), Ordering::Release);
+                    }
+                }
                 if ending && inflight.is_empty() {
                     break;
                 }
@@ -130,7 +147,7 @@ impl PcmPlayer {
         ready_rx
             .recv()
             .map_err(|_| "the sound thread stopped".to_string())??;
-        Ok(PcmPlayer { tx, done })
+        Ok(PcmPlayer { tx, done, played })
     }
 
     /// Queues more samples (little-endian 16-bit mono).
@@ -146,6 +163,11 @@ impl PcmPlayer {
     /// Silence at once, dropping whatever was queued.
     pub fn stop(&self) {
         let _ = self.tx.send(Msg::Stop);
+    }
+
+    /// Samples played so far, updated about every 10 ms.
+    pub fn played(&self) -> u64 {
+        self.played.load(Ordering::Acquire)
     }
 
     /// True once everything has played (or it was stopped) and the device is closed.
@@ -169,6 +191,18 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         p.finished()
+    }
+
+    #[test]
+    fn played_follows_the_device_while_it_plays() {
+        let p = PcmPlayer::start(24_000).expect("an output device");
+        p.write(&silence(600, 24_000));
+        p.end();
+        std::thread::sleep(Duration::from_millis(350));
+        let n = p.played();
+        // About 230 ms after the 120 ms prebuffer: well inside 50..600 ms of audio.
+        assert!((1_200..14_400).contains(&n), "{n}");
+        assert!(wait(&p, Duration::from_secs(3)));
     }
 
     #[test]

@@ -11,6 +11,8 @@ const FROZEN: Duration = Duration::from_secs(12);
 const TICK: Duration = Duration::from_secs(3);
 /// A copy that freezes right after starting is not restarted again (no restart loop).
 const MIN_UPTIME: Duration = Duration::from_secs(90);
+/// A dump that takes longer is given up so the restart still happens.
+const DUMP_WAIT: Duration = Duration::from_secs(20);
 
 fn answers(app: &AppHandle, within: Duration) -> Option<bool> {
     let (tx, rx) = mpsc::channel();
@@ -37,10 +39,13 @@ pub fn start(app: AppHandle) {
                 continue;
             }
             let dump = teko_core::settings::default_path().with_file_name("hang.dmp");
+            let written = std::env::current_exe()
+                .map_err(|e| e.to_string())
+                .and_then(|exe| teko_win::hang::dump_via_helper(&exe, &dump, DUMP_WAIT));
             log(&format!(
                 "window thread frozen for {} s: dump {:?}",
                 FROZEN.as_secs() * 2,
-                teko_win::hang::write_dump(&dump).map(|_| dump.display().to_string())
+                written.map(|_| dump.display().to_string())
             ));
             if started.elapsed() < MIN_UPTIME {
                 log("frozen soon after start: not restarting");

@@ -22,6 +22,7 @@ mod serve;
 mod settings_win;
 mod sfx;
 mod shortcut;
+mod updater;
 mod voice;
 mod watchdog;
 
@@ -99,6 +100,7 @@ fn main() {
         .on_permission_request(lock::deny_permission)
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             // A second launch opens Settings in the running Teko (onboarding first if it is open).
             second_launch(app);
@@ -241,9 +243,16 @@ fn main() {
             let talk = MenuItem::with_id(app, "chat", "Open chat", true, None::<&str>)?;
             let prefs = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
             let tour = MenuItem::with_id(app, "tutorial", "Replay tutorial", true, None::<&str>)?;
+            let update =
+                MenuItem::with_id(app, "update", updater::CHECK_LABEL, true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit Teko", true, None::<&str>)?;
             let sep = PredefinedMenuItem::separator(app)?;
-            let menu = Menu::with_items(app, &[&talk, &show, &dock, &prefs, &tour, &sep, &quit])?;
+            let menu = Menu::with_items(
+                app,
+                &[&talk, &show, &dock, &prefs, &tour, &update, &sep, &quit],
+            )?;
+            app.manage(updater::UpdateItem(update));
+            updater::start(app.handle().clone());
 
             app.manage(chat::ChatState::default());
             app.manage(TrayItems {
@@ -279,6 +288,10 @@ fn main() {
                     }
                     if id == "tutorial" {
                         onboarding::open(app);
+                        return;
+                    }
+                    if id == "update" {
+                        updater::on_click(app);
                         return;
                     }
                     let state = app.state::<State>();

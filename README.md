@@ -1,4 +1,5 @@
 <!-- TODO(owner): replace https://teko-website.example with the real website URL once it is live. -->
+<!-- The GIFs are recorded from the real UI pages: python scripts/readme_media.py -->
 
 <p align="center">
   <img src="data/readme/kumo.png" width="120" alt="Kumo, Teko's cloud mascot">
@@ -8,16 +9,18 @@
 
 <p align="center">
   <b>Your Windows AI companion.</b><br>
-  Select text in any app, press one shortcut, and a friendly little mascot fixes, rewrites, translates or explains it, right where you type.
+  Fix your writing in any app, run your PC by voice, find any file and download faster, all from a few shortcuts.
 </p>
 
 <p align="center">
   <a href="https://teko-website.example"><b>Website</b></a> ·
   <a href="https://teko-website.example/download"><b>Download</b></a> ·
-  <a href="#features">Features</a> ·
+  <a href="#the-teko-menu">Menu</a> ·
+  <a href="#voice-command">Voice command</a> ·
+  <a href="#finder">Finder</a> ·
+  <a href="#brook">Brook</a> ·
   <a href="#shortcuts">Shortcuts</a> ·
-  <a href="#privacy">Privacy</a> ·
-  <a href="#build-from-source">Build</a>
+  <a href="#privacy">Privacy</a>
 </p>
 
 <p align="center">
@@ -28,64 +31,73 @@
   <img alt="Status" src="https://img.shields.io/badge/status-early%20access-f59e0b">
 </p>
 
-<p align="center">
-  <img src="data/readme/banner.png" width="820" alt="Teko's mascots: Sprout, Pebble, Nova and Mochi">
-</p>
-
 ---
 
-## Fix it right where you type
+## The Teko menu
 
-Select a sentence, press `Ctrl+Alt+Space`, and Teko corrects it in place. You see every change as a word-by-word diff before anything is replaced. Press `Tab` to accept, or keep going: rewrite, translate, explain, or ask a follow-up.
-
-<p align="center">
-  <img src="data/readme/fix.gif" width="720" alt="Selecting a sloppy message and fixing it with Ctrl+Alt+Space">
-</p>
-
-No copy and paste into a chat tab. No switching windows. Teko works in your email, your browser, Word, Slack, VS Code, or any other app with text in it.
-
-## Features
-
-### Say it. Teko does it.
-
-Press `Ctrl+Alt+G` and talk. "Set the volume to thirty and open Spotify." Teko turns what you say into steps, shows them, and runs them. Anything risky, like deleting files, waits for your OK, and most actions can be undone.
+Select text in any app and press **`Ctrl+Alt+Space`**. A menu blooms right at your text, and Kumo, Teko's little cloud, flies over to help.
 
 <p align="center">
-  <img src="data/readme/voice-command.gif" width="720" alt="Voice command setting the volume and opening Spotify, then asking before deleting files">
+  <img src="data/readme/menu.gif" width="800" alt="Selecting a sentence in an email, pressing Ctrl+Alt+Space, the ring menu opens, Fix is chosen, the fix streams in as a word diff and Tab replaces the text">
 </p>
 
-Ask **"show me how"** and Teko becomes a guide: it points at the controls on your screen one step at a time, or clicks the safe ones for you while you watch.
+- **Twelve choices in one place:** Fix, Rewrite, Translate, Explain, Summarize, Simplify, Examples, Synonyms, Screenshot, Screen text, Highlight and Ask.
+- **Built for the keyboard:** arrows and `Enter`, a number key, or the letter on each chip. `Esc` closes it.
+- **Ring, Arc or Dial:** pick the menu style you like in Settings.
+- **See every change first.** Edits show up as a word-by-word diff. `Tab` replaces the text where you typed it, `Ctrl+Alt+C` copies it, and you can ask a follow-up or carry on in chat.
+- **Your own actions.** Edit the built-in prompts or add new ones, and they appear in the menu.
 
-### Talk, Teko types · Find any file
+No copy and paste into a chat tab. It works in email, browsers, Word, Slack, VS Code and any other app with text.
 
-<table>
-  <tr>
-    <td width="50%" valign="top">
-      <img src="data/readme/dictation.gif" alt="Hold Ctrl+Alt+M, speak, and the words appear in any app"><br>
-      <b>Dictation</b> (<code>Ctrl+Alt+M</code>). Hold, speak, and clean text appears in whatever app you are in.
-    </td>
-    <td width="50%" valign="top">
-      <img src="data/readme/find.gif" alt="Finder locating an invoice PDF from a vague description in milliseconds"><br>
-      <b>Finder</b> (<code>Ctrl+Alt+F</code>). Describe a file the way you remember it, "the invoice from March", and open it in milliseconds.
-    </td>
-  </tr>
-</table>
+## Voice command
 
-### And much more
+Press **`Ctrl+Alt+G`** and say what you want done. Your words appear as you speak. Teko turns them into clear steps, runs them, and ticks each one off.
+
+<p align="center">
+  <img src="data/readme/voice-command.gif" width="540" alt="Voice command: 'Set the volume to thirty and open Spotify' runs two steps; 'Delete the old setup files' asks for an OK first">
+</p>
+
+- **Does real things:** open apps and folders, change the volume, press keys, find and move files, make folders and write files.
+- **Asks before anything risky.** Deleting files and similar steps wait for one OK (`Enter` to go, `Esc` to cancel), and most commands can be undone.
+- **Show me how.** Say "show me how to…" and Teko becomes a guide. It points at the right control on your screen one step at a time, or clicks the safe ones for you while you watch.
+- **Stops when you say so.** `Esc` stops any command right away.
+
+## Finder
+
+Press **`Ctrl+Alt+F`** and describe a file the way you remember it. Plain words match file names instantly. A full description goes to the AI, so "invoice from the phone company in March" finds `Orange-facture-mars-2026.pdf`, even in another language.
+
+<p align="center">
+  <img src="data/readme/finder.gif" width="720" alt="Finder: typing 'invoice from the phone company in March' finds a French invoice PDF, with the reason it matched and actions to open it">
+</p>
+
+- **Fast:** searches your Desktop, Documents, Downloads, Pictures, Music, Videos and OneDrive in milliseconds.
+- **Explains itself:** every result shows why it matched (name, type, date).
+- **One key away:** `Enter` opens the file, `Ctrl+Enter` shows it in its folder, `Ctrl+C` copies the path.
+
+## Brook
+
+Press **`Ctrl+Alt+J`**, paste a link, and Brook downloads it in parallel parts. That is much faster when a server limits the speed of each connection.
+
+<p align="center">
+  <img src="data/readme/brook.gif" width="380" alt="Brook: pasting an Ubuntu ISO link, the download splits into parts and Kumo's badge shows the live speed until it is done">
+</p>
+
+- **1 to 16 parts per download** (8 by default), with an optional speed limit.
+- **Pause and resume** at any time. Kumo's badge shows the live speed and progress.
+- **Catches links for you:** copy a link to a file (zip, iso, exe, video…) and Brook offers to download it.
+
+## And everything else
 
 | | |
 |---|---|
-| 💬 **Chat from any app** | `Alt+Q` opens a chat with local history, search, screenshots and a model picker. "Continue in chat" carries over any answer. |
-| 🖼️ **Ask your screen** | Grab any area to copy its text (OCR), or highlight something on screen and ask about it (`Ctrl+Alt+P`). |
-| 🔊 **Read aloud & translate** | `Ctrl+Alt+R` reads the selection. `Ctrl+Alt+T` translates it into your language, then reads it. |
-| ⚡ **Actions you can shape** | Fix, rewrite, tone, summarize, simplify, examples and more, in a ring, arc or dial menu. Edit the built-in prompts or add your own. |
-| 🧠 **Memory** | Teach Kumo short lines, like your tone, your name or how you sign emails. Only the ones that fit go into a request. Stored on your PC. |
-| ⬇️ **Brook downloads** | `Ctrl+Alt+J` splits a download into many parallel streams, with pause and resume. |
-| ☁️ **Five mascots** | Kumo (default), Pebble, Sprout, Nova and Mochi. Each one has moods, blinks and gestures, and flies to your cursor when you call it. |
-| 🎨 **Made to fit in** | Light, Dark, or follow Windows. Five interface languages, with right-to-left Arabic. |
-| 🔄 **Stays current** | Built-in auto-update. You choose when to install. |
-
-## Screenshots
+| **Chat from any app** | `Alt+Q` opens a chat with local history, search, screenshots and a model picker. "Continue in chat" carries over any answer. |
+| **Dictation** | Hold `Ctrl+Alt+M`, speak, and clean text is typed into whatever app you are in. |
+| **Ask your screen** | Grab any area to copy its text (OCR), or highlight something on screen and ask about it (`Ctrl+Alt+P`). |
+| **Read aloud and translate** | `Ctrl+Alt+R` reads the selection. `Ctrl+Alt+T` translates it into your language, then reads it. |
+| **Memory** | Teach Kumo short lines, like your tone, your name or how you sign emails. Only the ones that fit go into a request. |
+| **Five mascots** | Kumo (default), Pebble, Sprout, Nova and Mochi. Each one has moods, blinks and gestures. |
+| **Made to fit in** | Light, Dark, or follow Windows. Five interface languages, with right-to-left Arabic. |
+| **Stays current** | Built-in auto-update. You choose when to install. |
 
 <p align="center">
   <img src="data/readme/chat.png" width="54%" alt="Teko chat window with a conversation">
@@ -107,22 +119,23 @@ All shortcuts can be changed in **Settings > General**.
 
 | Shortcut | What it does |
 |---|---|
-| `Ctrl+Alt+Space` | Ask or edit the selected text. Hold to talk instead of type. |
+| `Ctrl+Alt+Space` | Open the Teko menu on the selected text. Hold to talk instead. |
 | `Ctrl+Alt+G` | Voice command: say what you want done. |
+| `Ctrl+Alt+F` | Finder. |
+| `Ctrl+Alt+J` | Brook downloads. |
 | `Alt+Q` | Open or close chat. |
 | `Ctrl+Alt+M` | Dictation: hold and speak to type anywhere. |
-| `Ctrl+Alt+F` | Finder. |
 | `Ctrl+Alt+R` | Read the selection aloud. |
 | `Ctrl+Alt+T` | Translate the selection and read it. |
 | `Ctrl+Alt+P` | Highlight something on screen and ask about it. |
-| `Ctrl+Alt+J` | Brook downloads. |
 
 ## Privacy
 
-- **No Teko servers.** Teko talks only to the AI provider you choose, with your own key. Nothing goes through us.
+- **No Teko servers.** Teko talks only to the AI provider you choose, with your own key.
 - **Your keys stay safe.** API keys are stored in Windows Credential Manager, never in plain files.
-- **Your history stays on your PC.** Chats, history and memory are stored locally. Chat history has a one-click wipe, and memories delete one by one.
-- **Screenshots only on request.** The screen is read only when you trigger a screen action, and the image goes only to your provider.
+- **Your history stays on your PC.** Chats, history and memory are stored locally. Chat history has a one-click wipe, and memories can be deleted one by one.
+- **Screenshots only on request.** The screen is read only when you start a screen action, and the image goes only to your provider.
+- **Risky actions need your OK.** Voice commands never delete or change files without asking.
 - **No analytics.** Crash reports are opt-in and never sent without a click.
 
 ## Build from source

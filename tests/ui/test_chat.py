@@ -80,7 +80,7 @@ BUG = {"id": 2, "title": "Fix my script", "updated": 40, "msgs": [
 class Chat:
     def __init__(self, browser, base, threads=(), **responses):
         OPEN.append(self)
-        self.page = browser.new_page(viewport={"width": 940, "height": 660}, device_scale_factor=2)
+        self.page = browser.new_page(viewport={"width": 760, "height": 700}, device_scale_factor=2)
         self.errors = []
         self.page.on("pageerror", lambda e: self.errors.append(str(e)))
         res = {"get_settings": SETTINGS, "provider_models": MODELS, "chat_initial": None, "chat_mascot": None}

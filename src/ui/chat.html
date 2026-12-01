@@ -5,9 +5,9 @@
 <title>Teko chat</title>
 <link rel="stylesheet" href="theme.css">
 <style>
-  /* Kumo Sky: the mascot perches on top of a sky-coloured card; clay bubbles; photos as polaroids.
-     The window is transparent and borderless: the frame leaves room for Kumo above the card and
-     for the card's shadow. */
+  /* Kumo Sky: a sky-coloured card with the mascot beside the close button; clay bubbles; photos as
+     polaroids. The window is transparent, borderless and fixed in the middle of the screen: the
+     frame leaves room for the card's shadow. */
   :root {
     --sky-1: #c4d6ff; --sky-2: #eef3ff; --cloud: rgba(255, 255, 255, 0.85);
     --field: #ffffff; --bubble: #ffffff; --ink: #1b2336; --ink-soft: #3f4a6b;
@@ -23,7 +23,7 @@
     --polaroid: #f4f5fb;
   }
   html, body { height: 100%; overflow: hidden; background: transparent; }
-  .frame { height: 100%; padding: 70px 22px 24px; }
+  .frame { height: 100%; padding: 22px 26px 30px; }
   .card {
     position: relative; height: 100%;
     opacity: 0; transform: translateY(30px) scale(0.97); pointer-events: none;
@@ -41,33 +41,35 @@
     border: 1px solid rgba(255, 255, 255, 0.45);
   }
 
-  /* Kumo, perched on the card's top edge. */
-  .kumo { position: absolute; top: -60px; left: 50%; width: 108px; height: 108px; margin-left: -54px; z-index: 6; --lv: 0; }
-  .kumo .art { width: 100%; height: 100%; animation: bob 3.2s ease-in-out infinite; transform-origin: 50% 80%; filter: drop-shadow(0 10px 14px rgba(40, 60, 150, 0.28)); pointer-events: none; }
+  /* Kumo, beside the close button. */
+  .perch { position: relative; display: flex; align-items: center; }
+  .kumo { position: relative; width: 58px; height: 58px; flex: none; --lv: 0; }
+  .kumo .art { width: 100%; height: 100%; animation: bob 3.2s ease-in-out infinite; transform-origin: 50% 80%; filter: drop-shadow(0 6px 8px rgba(40, 60, 150, 0.25)); pointer-events: none; }
   .kumo .art svg, .kumo .art img { width: 100%; height: 100%; display: block; }
-  @keyframes bob { 50% { transform: translateY(-5px); } }
+  @keyframes bob { 50% { transform: translateY(-3px); } }
   .kumo[data-mood="thinking"] .art { animation: ponder 1.1s ease-in-out infinite; }
   @keyframes ponder { 0%, 100% { transform: rotate(-6deg) translateY(-2px); } 50% { transform: rotate(6deg) translateY(-6px); } }
   .kumo[data-mood="happy"] .art { animation: hop 0.6s var(--spring); }
-  @keyframes hop { 40% { transform: translateY(-14px) scale(1.08, 0.94); } }
+  @keyframes hop { 40% { transform: translateY(-8px) scale(1.08, 0.94); } }
   .kumo[data-mood="oops"] .art { animation: shake 0.5s; }
   @keyframes shake { 20%, 60% { transform: translateX(-5px); } 40%, 80% { transform: translateX(5px); } }
   .kumo[data-mood="listening"] .art { animation: none; transform: scale(calc(1 + var(--lv) * 0.14)); transition: transform 0.08s; }
-  .kumo::before, .kumo::after { content: ""; position: absolute; inset: 14px; border-radius: 50%; border: 2px solid var(--rec); opacity: 0; pointer-events: none; }
+  .kumo::before, .kumo::after { content: ""; position: absolute; inset: 6px; border-radius: 50%; border: 2px solid var(--rec); opacity: 0; pointer-events: none; }
   .kumo[data-mood="listening"]::before { animation: ring 1.4s ease-out infinite; }
   .kumo[data-mood="listening"]::after { animation: ring 1.4s ease-out 0.7s infinite; }
   @keyframes ring { from { opacity: 0.7; transform: scale(0.8); } to { opacity: 0; transform: scale(1.5); } }
-  .thought { position: absolute; top: -44px; left: calc(50% + 54px); display: flex; gap: 4px; align-items: flex-end; opacity: 0; transition: opacity 0.3s; z-index: 6; pointer-events: none; }
+  .thought { position: absolute; top: -8px; right: calc(100% - 4px); display: flex; gap: 4px; align-items: flex-end; opacity: 0; transition: opacity 0.3s; z-index: 6; pointer-events: none; }
   .thought i { width: 9px; height: 9px; border-radius: 50%; background: var(--bubble); box-shadow: var(--clay); animation: dot 1.2s infinite; }
   .thought i:nth-child(2) { width: 12px; height: 12px; animation-delay: 0.15s; }
   .thought i:nth-child(3) { width: 15px; height: 15px; animation-delay: 0.3s; }
   .kumo[data-mood="thinking"] ~ .thought { opacity: 1; }
   @keyframes dot { 30% { transform: translateY(-4px); } }
 
-  header { display: grid; grid-template-columns: 40px 1fr 40px; align-items: start; gap: 6px; padding: 12px 12px 4px; }
-  .mid { text-align: center; padding-top: 48px; min-width: 0; }
+  header { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; padding: 14px 16px 8px; }
+  .mid { min-width: 0; }
+  .right { display: flex; align-items: center; gap: 8px; }
   #title { font-weight: 800; font-size: 17px; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #title-edit { width: 100%; text-align: center; border-radius: 999px; }
+  #title-edit { width: 100%; border-radius: 999px; }
   #sub { font-size: 12.5px; color: var(--ink-soft); min-height: 18px; }
   .ico { width: 38px; height: 38px; flex: none; border-radius: 50%; border: 0; cursor: pointer; display: grid; place-items: center; padding: 0; color: var(--ink); background: var(--bubble); box-shadow: var(--clay); transition: transform 0.25s var(--spring); }
   .ico:hover { transform: translateY(-1px); }
@@ -208,14 +210,20 @@
 <div class="frame">
 <div class="card" id="card">
   <div class="panel" id="main">
-    <header data-tauri-drag-region>
+    <header>
       <button class="ico" id="hist" data-i18n-title="chat.hist" data-i18n-aria-label="chat.hist"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2"/></svg></button>
-      <div class="mid" data-tauri-drag-region>
-        <div id="title" data-tauri-drag-region></div>
+      <div class="mid">
+        <div id="title"></div>
         <input type="text" id="title-edit" hidden maxlength="120" autocomplete="off">
-        <div id="sub" data-tauri-drag-region></div>
+        <div id="sub"></div>
+      </div>
+      <div class="right">
+      <div class="perch">
+        <div class="kumo" id="avatar" data-mood="idle"><div class="art" id="avart"></div></div>
+        <div class="thought" aria-hidden="true"><i></i><i></i><i></i></div>
       </div>
       <button class="ico close" id="x" data-i18n-title="chat.close" data-i18n-aria-label="chat.close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
     </header>
     <div id="msgs" aria-live="polite"></div>
     <div class="composer">
@@ -259,8 +267,6 @@
     </aside>
     <div class="drop" id="drop" hidden data-i18n="chat.drop"></div>
   </div>
-  <div class="kumo" id="avatar" data-mood="idle" data-tauri-drag-region><div class="art" id="avart"></div></div>
-  <div class="thought" aria-hidden="true"><i></i><i></i><i></i></div>
 </div>
 </div>
 <input type="file" id="pick-photo" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden>

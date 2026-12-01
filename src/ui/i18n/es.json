@@ -645,5 +645,15 @@
   "whatsnew.version": "Versión {version}",
   "whatsnew.close": "Entendido",
   "whatsnew.item1": "¿Ocupado o sin cuota? Teko ahora pregunta a tu otro proveedor de IA y te dice quién respondió.",
-  "whatsnew.item2": "Voz a texto en este PC: descarga el motor de voz gratuito en Ajustes > Voz y habla con Teko sin internet."
+  "whatsnew.item2": "Voz a texto en este PC: descarga el motor de voz gratuito en Ajustes > Voz y habla con Teko sin internet.",
+  "sheet.title": "Atajos de Teko",
+  "sheet.ask": "Menú de Teko",
+  "sheet.chat": "Chat",
+  "sheet.speak": "Leer en voz alta",
+  "sheet.translate": "Traducir",
+  "sheet.command": "Comando de voz",
+  "sheet.find": "Buscar archivos",
+  "sheet.brook": "Descargar (Brook)",
+  "sheet.dictate": "Dictar",
+  "sheet.highlight": "Resaltar y preguntar"
 }

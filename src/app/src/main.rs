@@ -7,6 +7,7 @@ mod backup;
 mod brook;
 mod bubble;
 mod chat;
+mod cheatsheet;
 mod commands;
 mod crash;
 mod dictate;
@@ -114,6 +115,7 @@ fn main() {
             about::about_version,
             about::feedback_send,
             usage::usage_today,
+            cheatsheet::sheet_rows,
             backup::backup_export,
             backup::backup_preview,
             backup::backup_import,
@@ -368,6 +370,7 @@ fn main() {
             }
             crash::offer_if_pending(app.handle());
             usage::init(app.handle());
+            cheatsheet::start(app.handle());
             brook::watch_clipboard(app.handle());
             pebble::watch(app.handle());
             Ok(())

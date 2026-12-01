@@ -13,7 +13,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from test_bubble import OUT, STUB, serve  # noqa: E402
 
 UI = pathlib.Path(__file__).parent.parent.parent / "src" / "ui"
-PAGES = ["bubble", "settings", "chat", "brook", "finder", "onboarding", "region", "crash", "agent", "guide", "along", "whatsnew"]
+PAGES = ["bubble", "settings", "chat", "brook", "finder", "onboarding", "region", "crash", "agent", "guide", "along", "whatsnew", "sheet"]
 
 
 def tokens(block):

@@ -645,5 +645,15 @@
   "whatsnew.version": "Version {version}",
   "whatsnew.close": "Verstanden",
   "whatsnew.item1": "Ausgelastet oder Kontingent aufgebraucht? Teko fragt jetzt deinen anderen KI-Anbieter und sagt dir, wer geantwortet hat.",
-  "whatsnew.item2": "Sprache zu Text auf diesem PC: Lade die kostenlose Sprach-Engine unter Einstellungen > Stimme und sprich ohne Internet mit Teko."
+  "whatsnew.item2": "Sprache zu Text auf diesem PC: Lade die kostenlose Sprach-Engine unter Einstellungen > Stimme und sprich ohne Internet mit Teko.",
+  "sheet.title": "Teko-Tastenkürzel",
+  "sheet.ask": "Teko-Menü",
+  "sheet.chat": "Chat",
+  "sheet.speak": "Vorlesen",
+  "sheet.translate": "Übersetzen",
+  "sheet.command": "Sprachbefehl",
+  "sheet.find": "Dateien finden",
+  "sheet.brook": "Herunterladen (Brook)",
+  "sheet.dictate": "Diktieren",
+  "sheet.highlight": "Markieren und fragen"
 }

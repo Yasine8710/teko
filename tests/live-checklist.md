@@ -359,3 +359,8 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 ## Usage meter (#78)
 - [ ] Ask a few questions, then Settings > AI > Today: "Gemini: N requests, about T tokens"; restart Teko: the counts stay.
 - [ ] Set "Daily request limit" to 5 and ask 4 questions: a Windows notification says Gemini is close to the limit, once that day; the Today line turns red with the percent.
+
+## Shortcut cheat sheet (#76)
+- [ ] In any app, hold Ctrl+Alt alone about a second: the list of Teko shortcuts shows beside Kumo; let go: it hides. Typing in the app keeps working (no focus taken).
+- [ ] Pressing a real shortcut (Ctrl+Alt+Space) never flashes the sheet. Change a shortcut in Settings: the next hold shows the new keys. Switch the UI language: the sheet follows.
+- [ ] Task Manager: Teko CPU stays near 0% while idle with the sheet polling.

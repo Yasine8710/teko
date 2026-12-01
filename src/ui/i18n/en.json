@@ -645,5 +645,15 @@
   "whatsnew.version": "Version {version}",
   "whatsnew.close": "Got it",
   "whatsnew.item1": "Busy or out of quota? Teko now asks your other AI provider and tells you who answered.",
-  "whatsnew.item2": "Speech to text on this PC: download the free voice engine in Settings > Voice and talk to Teko without internet."
+  "whatsnew.item2": "Speech to text on this PC: download the free voice engine in Settings > Voice and talk to Teko without internet.",
+  "sheet.title": "Teko shortcuts",
+  "sheet.ask": "Teko menu",
+  "sheet.chat": "Chat",
+  "sheet.speak": "Read aloud",
+  "sheet.translate": "Translate",
+  "sheet.command": "Voice command",
+  "sheet.find": "Find files",
+  "sheet.brook": "Download (Brook)",
+  "sheet.dictate": "Dictate",
+  "sheet.highlight": "Highlight and ask"
 }

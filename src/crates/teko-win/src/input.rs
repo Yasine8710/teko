@@ -37,6 +37,20 @@ pub fn cursor_pos() -> Option<(i32, i32)> {
     Some((p.x, p.y))
 }
 
+/// Read-only, for the cheat sheet: (Ctrl and Alt are down, any other key or Shift/Win is down).
+pub fn ctrl_alt_state() -> (bool, bool) {
+    let down = |vk: i32| unsafe { GetAsyncKeyState(vk) as u16 & 0x8000 != 0 };
+    let ctrl_alt = down(VK_CONTROL.0 as i32) && down(VK_MENU.0 as i32);
+    if !ctrl_alt {
+        return (false, false);
+    }
+    // 0x08..=0xFE minus Ctrl/Alt (generic 0x11-0x12, left/right 0xA2-0xA5); mouse buttons below 0x08.
+    let other = (0x08..=0xFE)
+        .filter(|vk| !matches!(vk, 0x11 | 0x12 | 0xA2..=0xA5))
+        .any(down);
+    (true, other)
+}
+
 /// Read-only check for speech cancellation; never injects keyboard input.
 pub fn escape_down() -> bool {
     unsafe { GetAsyncKeyState(VK_ESCAPE.0 as i32) as u16 & 0x8000 != 0 }

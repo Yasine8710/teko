@@ -645,5 +645,15 @@
   "whatsnew.version": "Version {version}",
   "whatsnew.close": "Compris",
   "whatsnew.item1": "Occupé ou à court de quota ? Teko demande maintenant à ton autre fournisseur IA et te dit qui a répondu.",
-  "whatsnew.item2": "Reconnaissance vocale sur ce PC : télécharge le moteur vocal gratuit dans Paramètres > Voix et parle à Teko sans internet."
+  "whatsnew.item2": "Reconnaissance vocale sur ce PC : télécharge le moteur vocal gratuit dans Paramètres > Voix et parle à Teko sans internet.",
+  "sheet.title": "Raccourcis Teko",
+  "sheet.ask": "Menu Teko",
+  "sheet.chat": "Discussion",
+  "sheet.speak": "Lire à voix haute",
+  "sheet.translate": "Traduire",
+  "sheet.command": "Commande vocale",
+  "sheet.find": "Trouver des fichiers",
+  "sheet.brook": "Télécharger (Brook)",
+  "sheet.dictate": "Dicter",
+  "sheet.highlight": "Surligner et demander"
 }

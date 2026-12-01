@@ -146,6 +146,24 @@ pub fn apply(s: &Settings) {
     });
 }
 
+/// Where Kumo is now (screen pixels), or None when it is hidden or missing. Main thread only.
+pub fn rect() -> Option<Rect> {
+    let mut r = None;
+    with(|p| {
+        if p.is_visible() {
+            let (x, y) = p.position();
+            let size = p.size() as i32;
+            r = Some(Rect {
+                left: x,
+                top: y,
+                right: x + size,
+                bottom: y + size,
+            });
+        }
+    });
+    r
+}
+
 /// Flies to just beside the cursor with `mood`, eyes on the cursor. Never takes focus.
 /// Returns where Pebble lands (screen pixels), or None without Pebble.
 pub fn summon(mood: Mood) -> Option<Rect> {

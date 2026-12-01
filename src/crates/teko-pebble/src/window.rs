@@ -1080,6 +1080,11 @@ impl PebbleWindow {
         self.inner.borrow().target.is_some()
     }
 
+    /// Whether Pebble is on screen now.
+    pub fn is_visible(&self) -> bool {
+        unsafe { IsWindowVisible(self.hwnd).as_bool() }
+    }
+
     /// Top-left in screen pixels (mid-flight: the current frame).
     pub fn position(&self) -> (i32, i32) {
         self.inner.borrow().px()

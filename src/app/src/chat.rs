@@ -344,6 +344,7 @@ fn current_provider(state: &State) -> String {
 pub fn open_window(app: &AppHandle) {
     if let Some(w) = app.get_webview_window(LABEL) {
         let _ = w.unminimize();
+        let _ = w.center();
         let _ = w.show();
         let _ = w.set_focus();
         let _ = app.emit_to(LABEL, "chat://show", ());
@@ -361,9 +362,9 @@ pub fn open_window(app: &AppHandle) {
     .decorations(false)
     .transparent(true)
     .shadow(false)
-    // Kumo sits above the card, so the window is taller than the card it shows.
-    .inner_size(480.0, 780.0)
-    .min_inner_size(420.0, 600.0)
+    // A fixed card in the middle of the screen (centred again on every open).
+    .inner_size(760.0, 700.0)
+    .resizable(false)
     .disable_drag_drop_handler()
     .center()
     .build();

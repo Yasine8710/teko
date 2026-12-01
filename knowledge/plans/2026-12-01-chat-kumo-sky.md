@@ -3,7 +3,7 @@
 Owner asked for a redesign of the Alt+Q chat that is dynamic, clear and professional, and that sends photos, files and voice messages. Round 1 previews (Studio, Pocket, Spotlight) were rejected; from round 2 the owner picked E, Kumo Sky.
 
 ## Design
-- Window 480x780, transparent. The card fills it below a 70 px band where the mascot perches on the card's top edge (`#avatar`, moods idle/listening/thinking/happy/oops). The SVG comes from `chat_mascot`, so it is the mascot chosen in Settings.
+- Window fixed at 760x700, transparent, not resizable or draggable, centred again on every open (owner asked for a fixed, wider window in the middle of the screen). The mascot sits in the header beside the close button (`#avatar`, moods idle/listening/thinking/happy/oops). The SVG comes from `chat_mascot`, so it is the mascot chosen in Settings.
 - Sky gradient card, clay bubbles, photos as polaroids (2 or fewer) or a 3-column grid. Files are cards with a coloured type badge. Voice notes are pills with play, level bars and length, plus a "What you said" transcript.
 - Chats live in a drawer (clock button): new chat, search, list, this chat's model, rename, delete, wipe.
 - One round button: mic when the box is empty, send when there is something to send, stop while the answer streams. While recording, send sends the note.

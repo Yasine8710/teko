@@ -324,7 +324,7 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] A 3-minute dictation on a free Gemini key: live words stop after 2 minutes (no quota errors), the last check types the rest.
 
 ## Chat: Kumo Sky (0.21.0)
-- [ ] Alt+Q: the narrow chat rises with Kumo sitting on top of the card; Alt+Q again or Esc hides it.
+- [ ] Alt+Q: the chat (760x700) opens in the middle of the screen with Kumo beside the close button; it cannot be resized or dragged; Alt+Q again or Esc hides it, and it opens in the middle again.
 - [ ] Kumo is your chosen mascot (Settings > Kumo tab), tilts with thought bubbles while answering, hops when done.
 - [ ] Empty box: the round button is a mic; type a letter: it becomes send; while Kumo answers: stop.
 - [ ] Photo button: pick 2 photos: they show as tiles, then as polaroids in your message; click one to zoom, Esc closes it.

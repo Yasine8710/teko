@@ -1,0 +1,35 @@
+---
+// The only numbers on the site: measured on the owner's PC (knowledge/spec.md budgets, release notes).
+const stats = [
+  { pre: "", to: 3.2, dec: 1, unit: "s", line: "to plan a 7-step voice command." },
+  { pre: "<", to: 20, dec: 0, unit: "ms", line: "to search a Finder index of 26,743 files." },
+  { pre: "~", to: 0.4, dec: 1, unit: "%", line: "CPU while Kumo idles on your screen." },
+  { pre: "~", to: 6, dec: 0, unit: "MiB", line: "installer. Native Rust and Tauri." },
+];
+---
+<section class="sec numbers" aria-labelledby="num-h">
+  <div class="wrap">
+    <header class="sec-head">
+      <span class="tag" data-reveal><span class="dot"></span>Light by design</span>
+      <h2 id="num-h" data-reveal>Fast, small, quiet.</h2>
+    </header>
+    <ul class="stats">
+      {stats.map((s) => (
+        <li data-reveal>
+          <p class="fig"><span class="pre">{s.pre}</span><span data-count={s.to} data-dec={s.dec}>{s.to.toFixed(s.dec)}</span><span class="unit">{s.unit}</span></p>
+          <p class="muted">{s.line}</p>
+        </li>
+      ))}
+    </ul>
+  </div>
+</section>
+<style>
+  .stats { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 1px solid var(--line-strong); }
+  .stats li { padding: 28px 20px 8px 0; display: grid; gap: 8px; align-content: start; }
+  .stats li + li { padding-left: 20px; border-left: 1px solid var(--line); }
+  .fig { font-weight: 800; letter-spacing: -.04em; line-height: 1; font-size: clamp(3rem, 1.6rem + 4vw, 5.4rem); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .pre { color: var(--muted); font-weight: 700; font-size: .5em; margin-right: .06em; vertical-align: .55em; }
+  .unit { color: var(--accent); font-size: .42em; margin-left: .08em; letter-spacing: -.01em; }
+  @media (max-width: 1023px) { .stats { grid-template-columns: 1fr 1fr; } .stats li:nth-child(3) { padding-left: 0; border-left: 0; } .stats li:nth-child(n+3) { border-top: 1px solid var(--line); } }
+  @media (max-width: 480px) { .stats { grid-template-columns: 1fr; } .stats li + li { padding-left: 0; border-left: 0; border-top: 1px solid var(--line); } }
+</style>

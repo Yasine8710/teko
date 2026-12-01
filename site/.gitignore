@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.astro/
+previews/shots/
+.vercel/
+
+.vercel
+.env*
+previews/

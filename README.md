@@ -1,4 +1,3 @@
-<!-- TODO(owner): replace https://teko-website.example with the real website URL once it is live. -->
 <!-- The GIFs are recorded from the real UI pages: python scripts/readme_media.py -->
 
 <div align="center">
@@ -10,7 +9,7 @@
 **The AI companion for Windows.**<br>
 Run your PC by voice, download faster, find any file and fix your writing in any app, from a few shortcuts.
 
-[Website](https://teko-website.example) · [Download](https://teko-website.example/download) · [Features](#features) · [Install](#installation) · [Shortcuts](#keyboard-shortcuts) · [Privacy](#privacy-and-security)
+[Website](https://teko-site-theta.vercel.app) · [Download](https://github.com/Yasine8710/teko/releases/latest) · [Features](#features) · [Install](#installation) · [Shortcuts](#keyboard-shortcuts) · [Privacy](#privacy-and-security)
 
 ![Windows 11](https://img.shields.io/badge/Windows-11-0078D4?logo=windows11&logoColor=white)
 ![Version](https://img.shields.io/badge/version-0.19.1-4f6ef7)
@@ -112,7 +111,7 @@ Teko lives in your system tray and appears only when you call it. Kumo, a small 
 
 **Requirements:** Windows 11 and an AI key (the setup guide gets you a free Gemini key) or a local Ollama model.
 
-1. Download the installer from the [website](https://teko-website.example/download) and run it. No admin rights needed.
+1. Download the installer from the [latest release](https://github.com/Yasine8710/teko/releases/latest) and run it. No admin rights needed.
 2. Follow the first-run guide: choose your language and connect your AI in about a minute.
 3. Select text anywhere and press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Space</kbd>.
 
@@ -216,5 +215,5 @@ Contributions are welcome. By opening a pull request, you agree that your contri
 The license covers the code only. The Teko name, logo and mascots are not licensed: forks must use their own name and branding.
 
 <div align="center">
-<sub><a href="https://teko-website.example">teko-website.example</a></sub>
+<sub><a href="https://teko-site-theta.vercel.app">teko-site-theta.vercel.app</a></sub>
 </div>

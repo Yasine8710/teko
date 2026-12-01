@@ -1,0 +1,178 @@
+---
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+// Language card uses the app's own strings, so the site never drifts from the UI.
+const i18n = resolve(process.cwd(), "../src/ui/i18n") + "/";
+const LANGS = [["en", "English"], ["fr", "Français"], ["ar", "العربية"], ["es", "Español"], ["de", "Deutsch"]] as const;
+const langs = LANGS.map(([code, name]) => {
+  const d = JSON.parse(readFileSync(`${i18n}${code}.json`, "utf8"));
+  return { code, name, dir: code === "ar" ? "rtl" : "ltr", ask: d["ask.placeholder"], acts: [d["action.fix"], d["action.rewrite"], d["action.translate"], d["action.explain"]] };
+});
+const mascots = [["kumo", "Kumo"], ["pebble", "Pebble"], ["mochi", "Mochi"], ["nova", "Nova"], ["sprout", "Sprout"]];
+const readWords = "Teko reads any text aloud and lights up each word as it goes.".split(" ");
+---
+<section class="sec more" aria-labelledby="more-h">
+  <div class="wrap">
+    <header class="sec-head">
+      <span class="tag" data-reveal><span class="dot"></span>And more</span>
+      <h2 id="more-h" data-reveal>Small helpers, everywhere.</h2>
+      <p class="sub" data-reveal>Each one is a shortcut away. None of them needs a new app.</p>
+    </header>
+
+    <div class="bento" data-bento>
+      <article class="b card chat" data-reveal>
+        <div class="b-head"><h3>Chat</h3><span class="keys"><span class="kbd s">Alt</span><span class="plus">+</span><span class="kbd s">Q</span></span></div>
+        <p class="muted">Ask about PDFs, Office files and voice notes.</p>
+        <div class="b-demo chat-demo">
+          <span class="file">report-q3.pdf</span>
+          <p class="bubble me">What changed since last quarter?</p>
+          <p class="bubble" data-typing>Three things<span class="dots" aria-hidden="true"><i></i><i></i><i></i></span></p>
+        </div>
+      </article>
+
+      <article class="b card dict" data-reveal>
+        <div class="b-head"><h3>Dictation</h3><span class="keys"><span class="kbd s">Ctrl</span><span class="plus">+</span><span class="kbd s">Alt</span><span class="plus">+</span><span class="kbd s">M</span></span></div>
+        <p class="muted">Talk, and the words appear where your cursor is.</p>
+        <div class="b-demo"><div class="wave small" data-dict-wave aria-hidden="true">{Array.from({ length: 14 }, () => <i></i>)}</div><p class="typed"><span data-dict data-text="Remind the team the demo moved to Friday."></span><span class="caret"></span></p></div>
+      </article>
+
+      <article class="b card read" data-reveal>
+        <div class="b-head"><h3>Read aloud</h3><span class="keys"><span class="kbd s">Ctrl</span><span class="plus">+</span><span class="kbd s">Alt</span><span class="plus">+</span><span class="kbd s">R</span></span></div>
+        <p class="b-demo read-text" data-read>{readWords.map((w) => <span>{w} </span>)}</p>
+      </article>
+
+      <article class="b card ask" data-reveal>
+        <div class="b-head"><h3>Highlight and ask</h3><span class="keys"><span class="kbd s">Ctrl</span><span class="plus">+</span><span class="kbd s">Alt</span><span class="plus">+</span><span class="kbd s">P</span></span></div>
+        <p class="muted">Point at anything on screen and ask about it.</p>
+        <div class="b-demo ask-demo" aria-hidden="true">
+          <div class="chart">{[38, 62, 45, 80, 58].map((h) => <i style={`height:${h}%`}></i>)}</div>
+          <span class="ring" data-ask-ring></span>
+          <p class="bubble small">Why is April so high?</p>
+        </div>
+      </article>
+
+      <article class="b card mem" data-reveal>
+        <div class="b-head"><h3>Memory</h3></div>
+        <p class="muted">Tell Kumo a tone, a name or a spelling you prefer. It stays in one small file on your PC.</p>
+        <ul class="memo">
+          <li>Write in British English<button type="button" aria-label="Forget: Write in British English" data-forget>×</button></li>
+          <li>My manager is Dana<button type="button" aria-label="Forget: My manager is Dana" data-forget>×</button></li>
+          <li>Short replies, please<button type="button" aria-label="Forget: Short replies, please" data-forget>×</button></li>
+        </ul>
+      </article>
+
+      <article class="b card screen" data-reveal>
+        <div class="b-head"><h3>Screen text</h3></div>
+        <p class="muted">Grab the text from anything on screen, even where you cannot select it.</p>
+        <div class="b-demo grab" aria-hidden="true"><span class="scan"></span><p>Wi-Fi: Cafe_Guest<br />Password: blue-otter-42</p></div>
+      </article>
+
+      <article class="b card themes" data-reveal tabindex="0" aria-label="Themes: Light and Dark in the app. Hover or focus to flip.">
+        <div class="flip">
+          <div class="face light"><h3>Light</h3><p>Pearl, the app's light theme.</p><span class="sw"><i></i><i></i><i></i></span></div>
+          <div class="face dark" aria-hidden="true"><h3>Dark</h3><p>Pearl Night, for late work.</p><span class="sw"><i></i><i></i><i></i></span></div>
+        </div>
+      </article>
+
+      <article class="b card langs" data-reveal>
+        <div class="b-head"><h3>5 languages</h3></div>
+        <div class="lang-stage" data-langs aria-live="off">
+          {langs.map((l, i) => (
+            <div class:list={["lang", { on: i === 0 }]} lang={l.code} dir={l.dir} aria-hidden={i === 0 ? undefined : "true"}>
+              <span class="lname">{l.name}</span>
+              <p class="ph">{l.ask}</p>
+              <p class="acts">{l.acts.map((a) => <span>{a}</span>)}</p>
+            </div>
+          ))}
+        </div>
+      </article>
+
+      <article class="b card mascots" data-reveal>
+        <div class="b-head"><h3>5 mascots</h3></div>
+        <p class="muted">Pick who keeps you company. Hover to see their moods.</p>
+        <ul class="m-row">
+          {mascots.map(([id, name]) => (
+            <li><button type="button" class="m-pick" data-mascot={id} aria-label={`${name}: show moods`}><img src={`/mascots/${id}-idle.svg`} alt="" width="72" height="72" loading="lazy" /></button><span>{name}</span></li>
+          ))}
+        </ul>
+      </article>
+    </div>
+  </div>
+</section>
+
+<style>
+  .bento { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; }
+  .b { padding: 22px; overflow: hidden; display: flex; flex-direction: column; gap: 10px; min-height: 240px; transform-style: preserve-3d; transition: transform .35s var(--move), box-shadow .35s var(--move); }
+  .b::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity .3s; background: radial-gradient(380px circle at var(--mx, 50%) var(--my, 50%), rgb(185 198 255 / .35), transparent 60%); }
+  .b:hover::after { opacity: 1; }
+  .b:hover { box-shadow: var(--shadow); }
+  .b-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .b-demo { margin-top: auto; position: relative; }
+  .chat { grid-column: span 5; } .dict { grid-column: span 4; } .read { grid-column: span 3; }
+  .ask { grid-column: span 4; } .mem { grid-column: span 4; } .screen { grid-column: span 4; }
+  .themes { grid-column: span 3; } .langs { grid-column: span 4; } .mascots { grid-column: span 5; }
+
+  .chat-demo { display: grid; gap: 8px; justify-items: start; }
+  .chat-demo .bubble { font-size: .88rem; padding: 8px 14px; }
+  .chat-demo .me { justify-self: end; }
+  .file { font-size: .75rem; font-weight: 700; padding: 4px 10px; border-radius: 8px; background: #fdecef; color: var(--oops); justify-self: end; }
+  .dots { display: inline-flex; gap: 3px; margin-left: 6px; }
+  .dots i { width: 5px; height: 5px; border-radius: 9px; background: var(--muted); animation: blinkdot 1.2s infinite; }
+  .dots i:nth-child(2) { animation-delay: .15s; } .dots i:nth-child(3) { animation-delay: .3s; }
+  @keyframes blinkdot { 0%, 60%, 100% { opacity: .25; } 30% { opacity: 1; } }
+  .wave.small { height: 28px; gap: 4px; }
+  .wave.small i { width: 5px; height: 5px; }
+  .typed { margin-top: 10px; font-weight: 600; min-height: 3em; }
+  .read-text { font-size: 1.15rem; line-height: 1.6; font-weight: 650; }
+  .read-text span { border-radius: 6px; transition: background-color .2s, color .2s; color: var(--muted); }
+  .read-text span.done { color: var(--text); }
+  .read-text span.now { background: var(--p4); color: var(--text); box-shadow: 0 0 0 3px var(--p4); }
+  .ask-demo { height: 120px; }
+  .chart { position: absolute; inset: 10px 40% 0 0; display: flex; align-items: flex-end; gap: 8px; }
+  .chart i { flex: 1; border-radius: 6px 6px 0 0; background: #dfe5fb; }
+  .chart i:nth-child(4) { background: var(--accent); }
+  .ring { position: absolute; left: calc(45% - 18px); top: 0; width: 40px; height: 40px; border-radius: 99px; border: 3px solid var(--accent); box-shadow: 0 0 0 6px rgb(74 100 236 / .15); }
+  .bubble.small { position: absolute; right: 0; top: 4px; font-size: .8rem; padding: 7px 12px; }
+  .memo { list-style: none; margin: auto 0 0; padding: 0; display: grid; gap: 6px; }
+  .memo li { display: flex; align-items: center; justify-content: space-between; padding: 8px 6px 8px 12px; border-radius: 12px; background: var(--tint); font-size: .88rem; font-weight: 600; transition: opacity .3s, transform .35s var(--move); }
+  .memo button { width: 32px; height: 32px; border: 0; border-radius: 99px; background: none; cursor: pointer; color: var(--muted); font-size: 1.1rem; }
+  .memo button:hover { background: #fff; color: var(--oops); }
+  .grab { padding: 14px; border-radius: 14px; background: #1b2336; color: #eef0fa; font-family: ui-monospace, "Cascadia Code", monospace; font-size: .85rem; overflow: hidden; }
+  .scan { position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--p3); box-shadow: 0 0 12px 2px var(--p3); animation: scan 2.6s var(--move) infinite; }
+  @keyframes scan { 50% { translate: 0 64px; } }
+  .themes { padding: 0; perspective: 900px; cursor: pointer; }
+  .flip { position: relative; flex: 1; transform-style: preserve-3d; transition: transform .7s var(--spring); }
+  .themes:hover .flip, .themes:focus-visible .flip { transform: rotateY(180deg); }
+  .face { position: absolute; inset: 0; padding: 22px; border-radius: var(--r-card); backface-visibility: hidden; display: flex; flex-direction: column; gap: 8px; }
+  .face.light { background: #eef1fb; color: #1b2336; }
+  .face.dark { background: #12141f; color: #eef0fa; transform: rotateY(180deg); }
+  .face p { opacity: .8; }
+  .sw { margin-top: auto; display: flex; gap: 6px; }
+  .sw i { width: 30px; height: 30px; border-radius: 99px; }
+  .light .sw i:nth-child(1) { background: #fff; border: 1px solid var(--line-strong); } .light .sw i:nth-child(2) { background: #4a64ec; } .light .sw i:nth-child(3) { background: #2e9c82; }
+  .dark .sw i:nth-child(1) { background: #1b1f30; } .dark .sw i:nth-child(2) { background: #8da2ff; } .dark .sw i:nth-child(3) { background: #5fd6b8; }
+  .lang-stage { position: relative; flex: 1; min-height: 150px; }
+  .lang { position: absolute; inset: 0; display: grid; align-content: start; gap: 10px; opacity: 0; translate: 0 10px; transition: opacity .45s var(--move), translate .45s var(--move); text-align: start; }
+  .lang.on { opacity: 1; translate: 0 0; }
+  .lname { font-size: .78rem; font-weight: 750; color: var(--accent); letter-spacing: .04em; text-transform: uppercase; }
+  .ph { padding: 10px 14px; border-radius: 999px; border: 2px solid var(--accent); font-weight: 600; }
+  .acts { display: flex; flex-wrap: wrap; gap: 6px; }
+  .acts span { padding: 4px 12px; border-radius: 999px; background: var(--tint); border: 1px solid var(--line); font-size: .85rem; font-weight: 650; }
+  .m-row { list-style: none; margin: auto 0 0; padding: 0; display: flex; justify-content: space-between; gap: 8px; }
+  .m-row li { display: grid; justify-items: center; gap: 4px; font-size: .82rem; font-weight: 650; }
+  .m-pick { width: 76px; height: 76px; border-radius: 22px; border: 0; background: var(--tint); cursor: pointer; display: grid; place-items: center; transition: transform .35s var(--spring), background .2s; }
+  .m-pick:hover, .m-pick:focus-visible { transform: translateY(-6px) scale(1.06); background: #e8ecfd; }
+  .m-pick img { width: 62px; height: 62px; }
+
+  @media (max-width: 1023px) {
+    .bento { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .b { grid-column: span 1 !important; }
+    .chat, .mascots { grid-column: span 2 !important; }
+  }
+  @media (max-width: 767px) {
+    .bento { grid-template-columns: 1fr; }
+    .b, .chat, .mascots { grid-column: auto !important; }
+    .themes { min-height: 200px; }
+    .m-pick { width: 56px; height: 56px; border-radius: 16px; } .m-pick img { width: 46px; height: 46px; }
+  }
+</style>

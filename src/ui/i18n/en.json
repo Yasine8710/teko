@@ -526,6 +526,8 @@
   "actions.provider.help": "Empty uses the one on the AI tab.",
   "actions.model": "Model",
   "actions.model.help": "Empty uses the model on the AI tab.",
+  "actions.apps": "Programs",
+  "actions.apps.help": "This action comes first in the menu in these programs. Type their file names, like code.exe or outlook.exe, separated by commas.",
   "actions.same": "Same as AI tab",
   "actions.replaces": "Can replace the selected text",
   "actions.replaces.help": "On: the answer can be pasted over your selection. Off: it is an answer to read.",

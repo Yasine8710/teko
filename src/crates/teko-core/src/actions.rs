@@ -123,6 +123,8 @@ pub struct Override {
     pub hidden: bool,
     pub provider: Option<String>,
     pub model: Option<String>,
+    /// Programs (exe names like "code.exe") where this action comes first in the menu (#81).
+    pub apps: Vec<String>,
 }
 
 impl Override {
@@ -143,6 +145,8 @@ pub struct Custom {
     pub provider: Option<String>,
     #[serde(default)]
     pub model: Option<String>,
+    #[serde(default)]
+    pub apps: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -177,6 +181,21 @@ impl ActionsConfig {
                 ));
             }
         }
+        let apps_ok = |apps: &[String]| {
+            apps.len() <= MAX_APPS
+                && apps.iter().all(|a| {
+                    !a.is_empty()
+                        && a.len() <= 64
+                        && a.chars().all(|c| c.is_alphanumeric() || " ._-".contains(c))
+                })
+        };
+        if !self.overrides.values().all(|o| apps_ok(&o.apps))
+            || !self.custom.iter().all(|c| apps_ok(&c.apps))
+        {
+            return Err(format!(
+                "Up to {MAX_APPS} programs per action, by their file name (like code.exe)."
+            ));
+        }
         if self.custom.len() > MAX_CUSTOM {
             return Err(format!("You can have up to {MAX_CUSTOM} custom actions."));
         }
@@ -210,6 +229,8 @@ pub struct Resolved {
     pub provider: Option<String>,
     pub model: Option<String>,
     pub builtin: bool,
+    /// Programs where it comes first, as typed (see `for_app`).
+    pub apps: Vec<String>,
     suits: Suits,
 }
 
@@ -234,6 +255,7 @@ pub fn resolve(cfg: &ActionsConfig) -> Vec<Resolved> {
                 provider: o.provider.filter(|p| !p.is_empty()),
                 model: o.model.filter(|m| !m.trim().is_empty()),
                 builtin: true,
+                apps: o.apps,
                 suits: b.suits,
             })
         })
@@ -252,6 +274,7 @@ pub fn resolve(cfg: &ActionsConfig) -> Vec<Resolved> {
                 provider: c.provider.clone().filter(|p| !p.is_empty()),
                 model: c.model.clone().filter(|m| !m.trim().is_empty()),
                 builtin: false,
+                apps: c.apps.clone(),
                 suits: [CUSTOM_SUIT; 5],
             }),
     );
@@ -261,6 +284,27 @@ pub fn resolve(cfg: &ActionsConfig) -> Vec<Resolved> {
 /// Best fit for `sel` first; equal scores keep their table order.
 pub fn order(list: &mut [Resolved], sel: SelectionKind) {
     list.sort_by_key(|a| std::cmp::Reverse(a.suit(sel)));
+}
+
+/// Most programs one action can be bound to.
+pub const MAX_APPS: usize = 8;
+
+/// The program name as compared: lower case, without a folder or ".exe".
+fn app_key(name: &str) -> String {
+    let n = name.trim().rsplit(['\\', '/']).next().unwrap_or("").to_lowercase();
+    n.strip_suffix(".exe").unwrap_or(&n).to_string()
+}
+
+/// Whether `a` is bound to the program `exe` ("Code.exe", "code" and a full path all match).
+pub fn for_app(a: &Resolved, exe: &str) -> bool {
+    let want = app_key(exe);
+    !want.is_empty() && a.apps.iter().any(|x| app_key(x) == want)
+}
+
+/// `order`, then the actions bound to the program in front move to the top, keeping their order.
+pub fn order_for(list: &mut [Resolved], sel: SelectionKind, exe: &str) {
+    order(list, sel);
+    list.sort_by_key(|a| !for_app(a, exe));
 }
 
 /// How many actions show as chips before "More".
@@ -680,6 +724,61 @@ pub fn tidy(selection: &str, answer: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn actions_bound_to_the_program_in_front_come_first() {
+        let mut cfg = ActionsConfig::default();
+        cfg.overrides.insert(
+            "summarize".into(),
+            Override {
+                apps: vec!["chrome.exe".into(), "msedge".into()],
+                ..Override::default()
+            },
+        );
+        cfg.custom.push(Custom {
+            id: "custom1".into(),
+            name: "Explain code".into(),
+            prompt: "Explain".into(),
+            edit: false,
+            provider: None,
+            model: None,
+            apps: vec!["Code.exe".into()],
+        });
+        let base: Vec<String> = {
+            let mut l = resolve(&cfg);
+            order(&mut l, SelectionKind::Paragraph);
+            l.into_iter().map(|a| a.id).collect()
+        };
+        let ids = |exe: &str| {
+            let mut l = resolve(&cfg);
+            order_for(&mut l, SelectionKind::Paragraph, exe);
+            l.into_iter().map(|a| a.id).collect::<Vec<_>>()
+        };
+        assert_eq!(ids(r"C:\Program Files\Microsoft VS Code\code.exe")[0], "custom1");
+        assert_eq!(ids("CHROME.EXE")[0], "summarize");
+        assert_eq!(ids("msedge.exe")[0], "summarize");
+        assert_eq!(ids("notepad.exe"), base, "unbound program: the usual order");
+        assert_eq!(ids(""), base);
+        let c = ids("code.exe");
+        assert_eq!(&c[1..], &base.iter().filter(|x| *x != "custom1").cloned().collect::<Vec<_>>()[..]);
+    }
+
+    #[test]
+    fn app_names_are_checked() {
+        let mut cfg = ActionsConfig::default();
+        cfg.overrides.insert(
+            "summarize".into(),
+            Override {
+                apps: vec!["code.exe".into()],
+                ..Override::default()
+            },
+        );
+        assert!(cfg.validate().is_ok());
+        cfg.overrides.get_mut("summarize").unwrap().apps = vec!["bad;name".into()];
+        assert!(cfg.validate().is_err());
+        cfg.overrides.get_mut("summarize").unwrap().apps = vec!["a.exe".into(); MAX_APPS + 1];
+        assert!(cfg.validate().is_err());
+    }
+
     use super::*;
 
     const SEL: &str = "thursday becuase the client cant come";
@@ -1077,6 +1176,7 @@ mod tests {
             edit: true,
             provider: Some("openai".into()),
             model: None,
+            apps: Vec::new(),
         });
         c
     }

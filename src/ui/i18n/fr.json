@@ -526,6 +526,8 @@
   "actions.provider.help": "Vide : celui de l’onglet IA.",
   "actions.model": "Modèle",
   "actions.model.help": "Vide : le modèle de l’onglet IA.",
+  "actions.apps": "Programmes",
+  "actions.apps.help": "Cette action passe en premier dans le menu dans ces programmes. Tape leurs noms de fichier, comme code.exe ou outlook.exe, séparés par des virgules.",
   "actions.same": "Comme l’onglet IA",
   "actions.replaces": "Peut remplacer le texte sélectionné",
   "actions.replaces.help": "Activé : la réponse peut être collée à la place de la sélection. Désactivé : c’est une réponse à lire.",

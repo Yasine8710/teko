@@ -364,3 +364,7 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] In any app, hold Ctrl+Alt alone about a second: the list of Teko shortcuts shows beside Kumo; let go: it hides. Typing in the app keeps working (no focus taken).
 - [ ] Pressing a real shortcut (Ctrl+Alt+Space) never flashes the sheet. Change a shortcut in Settings: the next hold shows the new keys. Switch the UI language: the sheet follows.
 - [ ] Task Manager: Teko CPU stays near 0% while idle with the sheet polling.
+
+## Actions per app (#81)
+- [ ] Settings > Actions > Edit Summarize > Programs: msedge.exe. Select text in Edge and open the menu: Summarize is first; in Notepad the usual order.
+- [ ] A custom action "Explain code" bound to code.exe comes first in VS Code.

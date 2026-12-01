@@ -601,6 +601,15 @@ def test_usage_today_lists_providers_and_the_limit_warns_at_80_percent(browser, 
     wait_for(n.page, "document.querySelector('#usage-today').textContent.startsWith('No AI requests yet today')")
 
 
+def test_an_action_can_be_bound_to_programs(browser, base):
+    s = Settings(browser, base, actions_info=BUILTINS)
+    s.tab("actions")
+    s.page.locator("#actions-builtin .action-edit").nth(1).click()
+    s.page.fill("#action-apps", "code.exe, Outlook.exe code.exe")
+    s.page.click("#action-save")
+    assert last_actions(s)["overrides"]["rewrite"]["apps"] == ["code.exe", "Outlook.exe"]
+
+
 def test_unplugged_saved_microphone_stays_listed_and_no_mics_says_so(browser, base):
     s = Settings(browser, base, settings={"mic": "{gone}"})
     s.tab("voice")
@@ -850,7 +859,7 @@ def test_actions_tab_edit_hide_restore_reset_and_custom(browser, base):
     s.page.fill("#action-model", "gemini-2.5-pro")
     s.page.click("#action-save")
     o = last_actions(s)["overrides"]["rewrite"]
-    assert o == {"hidden": False, "name": "Polish", "prompt": None, "provider": None, "model": "gemini-2.5-pro"}
+    assert o == {"hidden": False, "name": "Polish", "prompt": None, "provider": None, "model": "gemini-2.5-pro", "apps": []}
     assert not s.visible("#actions-editor")
     s.page.locator("#actions-builtin .action-edit").nth(1).click()
     s.page.click("#action-reset")
@@ -863,7 +872,7 @@ def test_actions_tab_edit_hide_restore_reset_and_custom(browser, base):
     s.page.select_option("#action-provider", "anthropic")
     s.page.click("#action-save")
     c = last_actions(s)["custom"]
-    assert c == [{"id": "custom1", "name": "Reply", "prompt": "Write a polite reply in {language}.", "edit": False, "provider": "anthropic", "model": None}]
+    assert c == [{"id": "custom1", "name": "Reply", "prompt": "Write a polite reply in {language}.", "edit": False, "provider": "anthropic", "model": None, "apps": []}]
     s.page.locator("#actions-custom .action-delete").nth(0).click()
     assert last_actions(s)["custom"] == []
     s.shot("30-settings-actions.png")

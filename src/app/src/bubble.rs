@@ -117,7 +117,9 @@ pub struct ActionView {
 /// The actions for `selection`: the user's list, ordered by what was selected.
 pub(crate) fn action_views(s: &Settings, selection: &str) -> Vec<ActionView> {
     let mut list = actions::resolve(&s.actions);
-    actions::order(&mut list, actions::classify(selection));
+    // The program in front: actions bound to it (Settings > Actions) come first.
+    let exe = teko_win::foreground::process_name(teko_win::foreground::get()).unwrap_or_default();
+    actions::order_for(&mut list, actions::classify(selection), &exe);
     list.into_iter()
         .enumerate()
         .map(|(i, a)| ActionView {

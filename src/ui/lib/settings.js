@@ -602,12 +602,20 @@ function renderActionEditor(cfg) {
   model.type = "text";
   model.id = "action-model";
   model.value = o.model ?? "";
+  const apps = el("input");
+  apps.type = "text";
+  apps.id = "action-apps";
+  apps.spellcheck = false;
+  apps.placeholder = "code.exe, outlook.exe";
+  apps.value = (o.apps ?? []).join(", ");
+  const appList = () => [...new Set(apps.value.split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean))];
   const card = $("actions-editor-card");
   card.replaceChildren(
     field(t("actions.name"), t("actions.name.help"), name),
     field(t("actions.prompt"), t("actions.prompt.help"), prompt),
     field(t("actions.provider"), t("actions.provider.help"), prov),
     field(t("actions.model"), t("actions.model.help"), model),
+    field(t("actions.apps"), t("actions.apps.help"), apps),
   );
   let replaces = null;
   if (!builtin) {
@@ -649,9 +657,10 @@ function renderActionEditor(cfg) {
         prompt: p && p !== info.prompt ? p : null,
         provider: prov.value || null,
         model: model.value.trim() || null,
+        apps: appList(),
       };
     } else {
-      const c = { id: "", name: n, prompt: p, edit: replaces.checked, provider: prov.value || null, model: model.value.trim() || null };
+      const c = { id: "", name: n, prompt: p, edit: replaces.checked, provider: prov.value || null, model: model.value.trim() || null, apps: appList() };
       if (editing === -1) cfg.custom.push(c);
       else cfg.custom[editing] = c;
       cfg.custom.forEach((x, k) => (x.id = `custom${k + 1}`));

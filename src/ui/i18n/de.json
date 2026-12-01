@@ -526,6 +526,8 @@
   "actions.provider.help": "Leer nutzt den Anbieter vom KI-Tab.",
   "actions.model": "Modell",
   "actions.model.help": "Leer nutzt das Modell vom KI-Tab.",
+  "actions.apps": "Programme",
+  "actions.apps.help": "Diese Aktion steht in diesen Programmen ganz oben im Menü. Gib ihre Dateinamen ein, etwa code.exe oder outlook.exe, durch Kommas getrennt.",
   "actions.same": "Wie im KI-Tab",
   "actions.replaces": "Kann den markierten Text ersetzen",
   "actions.replaces.help": "An: Die Antwort kann über deine Auswahl eingefügt werden. Aus: Sie ist eine Antwort zum Lesen.",

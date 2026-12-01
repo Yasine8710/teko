@@ -526,6 +526,8 @@
   "actions.provider.help": "Vacío usa el de la pestaña IA.",
   "actions.model": "Modelo",
   "actions.model.help": "Vacío usa el modelo de la pestaña IA.",
+  "actions.apps": "Programas",
+  "actions.apps.help": "Esta acción aparece primero en el menú en estos programas. Escribe sus nombres de archivo, como code.exe u outlook.exe, separados por comas.",
   "actions.same": "Igual que la pestaña IA",
   "actions.replaces": "Puede reemplazar el texto seleccionado",
   "actions.replaces.help": "Activado: la respuesta puede pegarse sobre tu selección. Desactivado: es una respuesta para leer.",

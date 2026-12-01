@@ -1,146 +1,161 @@
 <!-- TODO(owner): replace https://teko-website.example with the real website URL once it is live. -->
 <!-- The GIFs are recorded from the real UI pages: python scripts/readme_media.py -->
 
-<p align="center">
-  <img src="data/readme/kumo.png" width="120" alt="Kumo, Teko's cloud mascot">
-</p>
+<div align="center">
 
-<h1 align="center">Teko</h1>
+<img src="data/readme/kumo.png" width="112" alt="Kumo, Teko's mascot">
 
-<p align="center">
-  <b>Your Windows AI companion.</b><br>
-  Fix your writing in any app, run your PC by voice, find any file and download faster, all from a few shortcuts.
-</p>
+# Teko
 
-<p align="center">
-  <a href="https://teko-website.example"><b>Website</b></a> ·
-  <a href="https://teko-website.example/download"><b>Download</b></a> ·
-  <a href="#the-teko-menu">Menu</a> ·
-  <a href="#voice-command">Voice command</a> ·
-  <a href="#finder">Finder</a> ·
-  <a href="#brook">Brook</a> ·
-  <a href="#shortcuts">Shortcuts</a> ·
-  <a href="#privacy">Privacy</a>
-</p>
+**The AI companion for Windows.**<br>
+Run your PC by voice, download faster, find any file and fix your writing in any app, from a few shortcuts.
 
-<p align="center">
-  <img alt="Windows 11" src="https://img.shields.io/badge/Windows-11-0078D4?logo=windows11&logoColor=white">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.19.1-4f6ef7">
-  <img alt="Built with Tauri 2 and Rust" src="https://img.shields.io/badge/built%20with-Tauri%202%20%2B%20Rust-24c8db?logo=tauri&logoColor=white">
-  <img alt="Languages" src="https://img.shields.io/badge/UI-EN%20%C2%B7%20FR%20%C2%B7%20AR%20%C2%B7%20ES%20%C2%B7%20DE-8a63d2">
-  <img alt="Status" src="https://img.shields.io/badge/status-early%20access-f59e0b">
-</p>
+[Website](https://teko-website.example) · [Download](https://teko-website.example/download) · [Features](#features) · [Install](#installation) · [Shortcuts](#keyboard-shortcuts) · [Privacy](#privacy-and-security)
+
+![Windows 11](https://img.shields.io/badge/Windows-11-0078D4?logo=windows11&logoColor=white)
+![Version](https://img.shields.io/badge/version-0.19.1-4f6ef7)
+![Tauri 2 and Rust](https://img.shields.io/badge/built%20with-Tauri%202%20%2B%20Rust-24c8db?logo=tauri&logoColor=white)
+![Languages](https://img.shields.io/badge/UI-EN%20%C2%B7%20FR%20%C2%B7%20AR%20%C2%B7%20ES%20%C2%B7%20DE-8a63d2)
+![Status](https://img.shields.io/badge/status-early%20access-f59e0b)
+
+</div>
 
 ---
 
-## The Teko menu
+## Overview
 
-Select text in any app and press **`Ctrl+Alt+Space`**. A menu blooms right at your text, and Kumo, Teko's little cloud, flies over to help.
-
-<p align="center">
-  <img src="data/readme/menu.gif" width="800" alt="Selecting a sentence in an email, pressing Ctrl+Alt+Space, the ring menu opens, Fix is chosen, the fix streams in as a word diff and Tab replaces the text">
-</p>
-
-- **Twelve choices in one place:** Fix, Rewrite, Translate, Explain, Summarize, Simplify, Examples, Synonyms, Screenshot, Screen text, Highlight and Ask.
-- **Built for the keyboard:** arrows and `Enter`, a number key, or the letter on each chip. `Esc` closes it.
-- **Ring, Arc or Dial:** pick the menu style you like in Settings.
-- **See every change first.** Edits show up as a word-by-word diff. `Tab` replaces the text where you typed it, `Ctrl+Alt+C` copies it, and you can ask a follow-up or carry on in chat.
-- **Your own actions.** Edit the built-in prompts or add new ones, and they appear in the menu.
-
-No copy and paste into a chat tab. It works in email, browsers, Word, Slack, VS Code and any other app with text.
-
-## Voice command
-
-Press **`Ctrl+Alt+G`** and say what you want done. Your words appear as you speak. Teko turns them into clear steps, runs them, and ticks each one off.
-
-<p align="center">
-  <img src="data/readme/voice-command.gif" width="540" alt="Voice command: 'Set the volume to thirty and open Spotify' runs two steps; 'Delete the old setup files' asks for an OK first">
-</p>
-
-- **Does real things:** open apps and folders, change the volume, press keys, find and move files, make folders and write files.
-- **Asks before anything risky.** Deleting files and similar steps wait for one OK (`Enter` to go, `Esc` to cancel), and most commands can be undone.
-- **Show me how.** Say "show me how to…" and Teko becomes a guide. It points at the right control on your screen one step at a time, or clicks the safe ones for you while you watch.
-- **Stops when you say so.** `Esc` stops any command right away.
-
-## Finder
-
-Press **`Ctrl+Alt+F`** and describe a file the way you remember it. Plain words match file names instantly. A full description goes to the AI, so "invoice from the phone company in March" finds `Orange-facture-mars-2026.pdf`, even in another language.
-
-<p align="center">
-  <img src="data/readme/finder.gif" width="720" alt="Finder: typing 'invoice from the phone company in March' finds a French invoice PDF, with the reason it matched and actions to open it">
-</p>
-
-- **Fast:** searches your Desktop, Documents, Downloads, Pictures, Music, Videos and OneDrive in milliseconds.
-- **Explains itself:** every result shows why it matched (name, type, date).
-- **One key away:** `Enter` opens the file, `Ctrl+Enter` shows it in its folder, `Ctrl+C` copies the path.
-
-## Brook
-
-Press **`Ctrl+Alt+J`**, paste a link, and Brook downloads it in parallel parts. That is much faster when a server limits the speed of each connection.
-
-<p align="center">
-  <img src="data/readme/brook.gif" width="380" alt="Brook: pasting an Ubuntu ISO link, the download splits into parts and Kumo's badge shows the live speed until it is done">
-</p>
-
-- **1 to 16 parts per download** (8 by default), with an optional speed limit.
-- **Pause and resume** at any time. Kumo's badge shows the live speed and progress.
-- **Catches links for you:** copy a link to a file (zip, iso, exe, video…) and Brook offers to download it.
-
-## And everything else
+Teko lives in your system tray and appears only when you call it. Kumo, a small cloud mascot, flies to where you are working, and each feature opens on its own shortcut, right next to what you are doing.
 
 | | |
 |---|---|
-| **Chat from any app** | `Alt+Q` opens a chat with local history, search, screenshots and a model picker. "Continue in chat" carries over any answer. |
-| **Dictation** | Hold `Ctrl+Alt+M`, speak, and clean text is typed into whatever app you are in. |
-| **Ask your screen** | Grab any area to copy its text (OCR), or highlight something on screen and ask about it (`Ctrl+Alt+P`). |
-| **Read aloud and translate** | `Ctrl+Alt+R` reads the selection, and a read-along card follows each word as it is spoken. `Ctrl+Alt+T` translates it into your language, then reads it. |
-| **Memory** | Teach Kumo short lines, like your tone, your name or how you sign emails. Only the ones that fit go into a request. |
-| **Five mascots** | Kumo (default), Pebble, Sprout, Nova and Mochi. Each one has moods, blinks and gestures. |
-| **Made to fit in** | Light, Dark, or follow Windows. Five interface languages, with right-to-left Arabic. |
-| **Stays current** | Built-in auto-update. You choose when to install. |
+| **Works everywhere** | Email, browsers, Word, Slack, VS Code or any other app. No switching windows, no copy and paste. |
+| **Your AI, your key** | Google Gemini (free plan), Anthropic, OpenAI, or a local model with Ollama. No Teko account, no Teko servers. |
+| **Safe by design** | Risky actions wait for your OK, most commands can be undone, and your history stays on your PC. |
+| **Light** | A native Rust app that stays still when idle. |
+
+## Features
+
+1. [Voice command](#1-voice-command): say what you want done.
+2. [Brook](#2-brook): faster downloads in parallel parts.
+3. [Finder](#3-finder): find any file by describing it.
+4. [The Teko menu](#4-the-teko-menu): fix, rewrite, translate or explain any selected text.
+5. [More](#more-features): chat, dictation, screen tools, read aloud, memory and more.
+
+### 1. Voice command
+
+<kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>G</kbd>. Say what you want done. Teko writes your words out as you speak, turns them into clear steps, and ticks each one off as it runs.
 
 <p align="center">
-  <img src="data/readme/chat.png" width="54%" alt="Teko chat window with a conversation">
-  &nbsp;
-  <img src="data/readme/settings.png" width="42%" alt="Teko settings, General tab with theme and shortcuts">
+  <img src="data/readme/voice-command.gif" width="720" alt="Voice command: 'Set the volume to thirty and open Spotify' runs two steps; 'Delete the old setup files' waits for an OK first">
 </p>
 
-## Get started
+- **Real actions:** open apps and folders, change the volume, press keys, find and move files, create folders and write files.
+- **You stay in control:** anything risky, like deleting files, waits for one OK (<kbd>Enter</kbd> to go, <kbd>Esc</kbd> to cancel). Most commands can be undone, and <kbd>Esc</kbd> stops a command at any time.
+- **Guide mode:** say "show me how to…" and Teko points at the right control on your screen, one step at a time, or clicks the safe ones for you while you watch.
 
-1. **Download** the installer from the [website](https://teko-website.example/download) and run it. No admin rights needed.
-2. **Connect an AI.** The first-run guide walks you through a free Google Gemini key in about a minute. You can also use Anthropic (Claude), OpenAI, or a local model with [Ollama](https://ollama.com).
-3. **Select text anywhere and press `Ctrl+Alt+Space`.** That's it.
+### 2. Brook
 
-Teko lives in your system tray, stays still when idle, and only reacts when you call it.
+<kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>J</kbd>. Copy a download link, or paste one into Brook, and it downloads the file in parallel parts. That is much faster when a server limits the speed of each connection.
 
-## Shortcuts
+<p align="center">
+  <img src="data/readme/brook.gif" width="720" alt="Brook: copying an Ubuntu ISO link in the browser, Brook offers to download it, splits it into 16 parts and Kumo's badge shows the live speed until it is done">
+</p>
 
-All shortcuts can be changed in **Settings > General**.
+- **Catches links for you:** copy a link to a file (zip, iso, exe, video…) and Brook offers to download it.
+- **1 to 16 parts per download** (8 by default), with an optional speed limit.
+- **Pause and resume** at any time. Kumo's badge shows the live speed and progress.
 
-| Shortcut | What it does |
+### 3. Finder
+
+<kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>F</kbd>. Describe a file the way you remember it. Plain words match file names instantly. A full description goes to the AI, so "invoice from the phone company in March" finds `Orange-facture-mars-2026.pdf`, even in another language.
+
+<p align="center">
+  <img src="data/readme/finder.gif" width="720" alt="Finder: typing 'invoice from the phone company in March' finds a French invoice PDF and shows why it matched">
+</p>
+
+- **Fast:** searches Desktop, Documents, Downloads, Pictures, Music, Videos and OneDrive in milliseconds.
+- **Explains itself:** every result shows why it matched (name, type, date).
+- **One key away:** <kbd>Enter</kbd> opens the file, <kbd>Ctrl</kbd> + <kbd>Enter</kbd> shows it in its folder, <kbd>Ctrl</kbd> + <kbd>C</kbd> copies the path.
+
+### 4. The Teko menu
+
+<kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Space</kbd>. Select text in any app and a dial opens right at your text. Turn it with the arrow keys, press <kbd>Enter</kbd>, and see the result before anything changes.
+
+<p align="center">
+  <img src="data/readme/menu.gif" width="720" alt="The Teko menu: selecting a sentence in an email opens the dial, Fix is chosen, the fix streams in as a word diff and Tab replaces the text">
+</p>
+
+- **Twelve choices:** Fix, Rewrite, Translate, Explain, Summarize, Simplify, Examples, Synonyms, Screenshot, Screen text, Highlight and Ask.
+- **Every change shown first:** edits appear as a word-by-word diff. <kbd>Tab</kbd> replaces the text where you typed it, <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>C</kbd> copies it, and you can ask a follow-up or continue in chat.
+- **Your way:** arrows, number keys or letters. Pick the Dial, Arc or Ring style, edit the built-in prompts and add your own actions.
+
+### More features
+
+| Feature | What it does |
 |---|---|
-| `Ctrl+Alt+Space` | Open the Teko menu on the selected text. Hold to talk instead. |
-| `Ctrl+Alt+G` | Voice command: say what you want done. |
-| `Ctrl+Alt+F` | Finder. |
-| `Ctrl+Alt+J` | Brook downloads. |
-| `Alt+Q` | Open or close chat. |
-| `Ctrl+Alt+M` | Dictation: hold and speak to type anywhere. |
-| `Ctrl+Alt+R` | Read the selection aloud. |
-| `Ctrl+Alt+T` | Translate the selection and read it. |
-| `Ctrl+Alt+P` | Highlight something on screen and ask about it. |
+| **Chat** | <kbd>Alt</kbd> + <kbd>Q</kbd> opens a chat from any app, with local history, search, screenshots and a model picker. |
+| **Dictation** | Hold <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>M</kbd>, speak, and clean text is typed into the app you are in. |
+| **Screen tools** | Copy the text of any area (OCR), or highlight something on screen and ask about it (<kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>P</kbd>). |
+| **Read aloud** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>R</kbd> reads the selection with a read-along card. <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>T</kbd> translates it first. |
+| **Memory** | Teach Kumo short lines, like your tone or how you sign emails. Only the ones that fit go into a request. |
+| **Mascots** | Kumo (default), Pebble, Sprout, Nova and Mochi, each with moods, blinks and gestures. |
+| **Themes and languages** | Light, Dark or follow Windows. English, French, Arabic (right to left), Spanish and German. |
+| **Auto-update** | New versions arrive in the tray. You choose when to install. |
 
-## Privacy
+<p align="center">
+  <img src="data/readme/chat.png" width="54%" alt="Teko chat window">
+  &nbsp;
+  <img src="data/readme/settings.png" width="42%" alt="Teko settings, General tab">
+</p>
+
+## Installation
+
+**Requirements:** Windows 11 and an AI key (the setup guide gets you a free Gemini key) or a local Ollama model.
+
+1. Download the installer from the [website](https://teko-website.example/download) and run it. No admin rights needed.
+2. Follow the first-run guide: choose your language and connect your AI in about a minute.
+3. Select text anywhere and press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Space</kbd>.
+
+### AI providers
+
+| Provider | Notes |
+|---|---|
+| Google Gemini | Default. Has a free plan; the setup guide walks you through getting a key. Needed for voice command and dictation. |
+| Anthropic (Claude) | Your own API key. |
+| OpenAI | Your own API key. |
+| Ollama | Local models on your PC. |
+
+## Keyboard shortcuts
+
+Every shortcut can be changed in **Settings > General**.
+
+| Shortcut | Action |
+|---|---|
+| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>G</kbd> | Voice command |
+| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>J</kbd> | Brook downloads |
+| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>F</kbd> | Finder |
+| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Space</kbd> | Teko menu on the selected text (hold to talk) |
+| <kbd>Alt</kbd> + <kbd>Q</kbd> | Open or close chat |
+| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>M</kbd> | Dictation (hold and speak) |
+| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>R</kbd> | Read the selection aloud |
+| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>T</kbd> | Translate the selection and read it |
+| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>P</kbd> | Highlight on screen and ask |
+
+## Privacy and security
 
 - **No Teko servers.** Teko talks only to the AI provider you choose, with your own key.
-- **Your keys stay safe.** API keys are stored in Windows Credential Manager, never in plain files.
-- **Your history stays on your PC.** Chats, history and memory are stored locally. Chat history has a one-click wipe, and memories can be deleted one by one.
-- **Screenshots only on request.** The screen is read only when you start a screen action, and the image goes only to your provider.
-- **Risky actions need your OK.** Voice commands never delete or change files without asking.
+- **Keys in Windows Credential Manager,** never in plain files.
+- **Local history.** Chats, history and memory stay on your PC. Chat history has a one-click wipe, and memories can be deleted one by one.
+- **Screen access only on request.** The screen is read only when you start a screen action, and the image goes only to your provider.
+- **Your OK for risky actions.** Voice commands never delete or change files without asking.
 - **No analytics.** Crash reports are opt-in and never sent without a click.
 
-## Build from source
+## Development
 
-Requirements: Windows 11, Rust (stable), Node.js, and the WebView2 runtime (built into Windows 11).
+<details>
+<summary><b>Build from source</b></summary>
+
+Requirements: Windows 11, Rust (stable), Node.js and the WebView2 runtime (built into Windows 11).
 
 ```powershell
 cd src
@@ -151,16 +166,18 @@ cd ..
 cargo test --workspace
 ```
 
-Installer builds (`--bundles nsis`) also need the updater signing key; see [AGENTS.md](AGENTS.md). Run the full gate before every commit:
+Installer builds (`--bundles nsis`) also need the updater signing key; see [AGENTS.md](AGENTS.md). Run the gate before every commit:
 
 ```powershell
 powershell -File scripts/check.ps1
 ```
 
+</details>
+
 <details>
 <summary><b>Project layout</b></summary>
 
-| Path | What |
+| Path | Contents |
 |---|---|
 | `src/crates/teko-core` | Pure logic: settings, actions, command plans, guide, memory, dictation. |
 | `src/crates/teko-ai` | AI providers (Gemini, Anthropic, OpenAI, Ollama), streaming, function calling, voices. |
@@ -174,22 +191,24 @@ powershell -File scripts/check.ps1
 </details>
 
 <details>
-<summary><b>Docs for contributors</b></summary>
+<summary><b>Documentation for contributors</b></summary>
 
-| File | For |
+| File | Purpose |
 |---|---|
 | [AGENTS.md](AGENTS.md) | Start here: current state, layout, build and test commands, known traps. |
 | [CLAUDE.md](CLAUDE.md) | Commit and edit rules. |
 | [knowledge/spec.md](knowledge/spec.md) | Product spec. |
 | [knowledge/plans/](knowledge/plans) | One plan per feature. |
-| [tests/live-checklist.md](tests/live-checklist.md) | Checks that need a human on a real PC. |
+| [tests/live-checklist.md](tests/live-checklist.md) | Checks that need a person on a real PC. |
 | [THIRD_PARTY.md](THIRD_PARTY.md) | Third-party licenses (Brook uses the MIT-licensed `prism-engine`). |
+| [scripts/readme_media.py](scripts/readme_media.py) | Rebuilds the README GIFs from the UI pages. |
 
 </details>
 
----
+## License
 
-<p align="center">
-  Made with care for Windows. © 2026 Teko. All rights reserved.<br>
-  <a href="https://teko-website.example">teko-website.example</a>
-</p>
+Copyright © 2026 Teko. All rights reserved.
+
+<div align="center">
+<sub><a href="https://teko-website.example">teko-website.example</a></sub>
+</div>

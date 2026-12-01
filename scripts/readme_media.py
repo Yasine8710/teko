@@ -5,8 +5,8 @@ same size the app gives that window; events go through the test stub; frames com
 DevTools screencast. Kumo is a native window in the app, so a picture of it stands in here.
 Needs ffmpeg on PATH.
 
-Run from the repo root: python scripts/readme_media.py [menu|voice|finder|brook ...]
-Output: data/readme/<name>.gif
+Run from the repo root: python scripts/readme_media.py [voice|brook|finder|menu ...]
+Output: data/readme/<name>.gif, all from an 800 px wide canvas, written 720 px wide.
 """
 import base64
 import functools
@@ -47,6 +47,12 @@ iframe { position: absolute; border: 0; background: transparent; }
 .app .meta { color: #8a90a2; font-size: 14px; margin-bottom: 6px; }
 .sel { background: #cfdcff; border-radius: 3px; }
 .new { background: #d4f5e6; border-radius: 3px; transition: background 1.2s; }
+.web h2 { margin: 6px 0 4px; font-size: 22px; color: #1d2333; }
+.web p { margin: 0 0 18px; font-size: 14px; color: #6b7183; }
+.lnk { display: inline-flex; padding: 11px 16px; border-radius: 10px; background: #e95420; color: #fff; font-size: 14px; font-weight: 600; transition: box-shadow .2s; }
+.lnk.copied { box-shadow: 0 0 0 4px #cfdcff; }
+.toast { position: absolute; left: 50%%; bottom: 22px; translate: -50%% 0; padding: 8px 14px; border-radius: 999px; background: #1d2333; color: #fff; font-size: 13px; opacity: 0; transition: opacity .25s; }
+.toast.on { opacity: 1; }
 </style></head><body>%s</body></html>"""
 
 
@@ -72,7 +78,10 @@ class Rec:
 
     def _frame(self, e):
         self.frames.append((e["metadata"]["timestamp"], e["data"]))
-        self.cdp.send("Page.screencastFrameAck", {"sessionId": e["sessionId"]})
+        try:
+            self.cdp.send("Page.screencastFrameAck", {"sessionId": e["sessionId"]})
+        except Exception:  # noqa: BLE001 - a frame that arrives while the page closes needs no ack
+            pass
 
     def start(self):
         self.cdp.send("Page.startScreencast", {"format": "png", "everyNthFrame": 1})
@@ -90,10 +99,13 @@ class Rec:
     def host(self, js, arg=None):
         self.page.evaluate(js, arg)
 
+    def move(self, sel, x, y):
+        self.host("([s, x, y]) => { const e = document.querySelector(s); e.style.left = x + 'px'; e.style.top = y + 'px'; }", [sel, x, y])
+
     def focus(self):
         self.page.focus("#win")
 
-    def save(self, name, width, hold_end=1.6):
+    def save(self, name, width=720, hold_end=1.6):
         self.wait(300)
         self.cdp.send("Page.stopScreencast")
         frames = sorted(self.frames)
@@ -112,61 +124,18 @@ class Rec:
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(tmp / "list.txt"),
                         "-filter_complex", vf, str(out)], check=True)
         shutil.rmtree(tmp)
+        self.page.close()
         print(f"ok {out.relative_to(ROOT)} {out.stat().st_size // 1024} KB, {len(frames)} frames")
 
 
-def kumo(x, y, size=84, extra=""):
-    return f'<img class="kumo" id="kumo" src="{KUMO}" style="left:{x - size // 2}px;top:{y - size // 2}px;width:{size}px;{extra}">'
-
-
-def scene_menu(browser, base):
-    """Ctrl+Alt+Space on a selection: the ring blooms at the text, arrows move, Enter on Fix, the fix
-    streams in as a diff, Tab replaces the text in the app."""
-    editor = ('<div class="app" style="left:40px;top:34px;width:820px;height:150px">'
-              '<div class="bar"><i></i><i></i><i></i>&nbsp; New message: Sam</div>'
-              f'<div class="body"><div class="meta">Hi Sam,</div><span id="txt"><span class="sel">{SELECTION}</span></span></div></div>')
-    state = text_state(menu_style="ring", actions=views())
-    # The bubble window: the ring is drawn around (180, 240) inside it; the card starts at (20, 20).
-    r = Rec(browser, base, "bubble.html", (900, 660), (290, 170, 480, 480),
-            {"bubble_state": state, "bubble_resize": {"flip_x": False, "flip_y": False}}, (LANG_FAKE, MENU_FAKE),
-            decor=editor + kumo(800, 300))
-    r.f.evaluate("document.documentElement.style.background = 'transparent'")
-    r.focus()
-    r.start()
-    r.emit("bubble://open", state)
-    r.f.wait_for_selector(".mi.on")
-    r.wait(1400)
-    for key in ["ArrowRight", "ArrowRight", "ArrowLeft", "ArrowLeft"]:
-        r.page.keyboard.press(key)
-        r.wait(480)
-    r.wait(200)
-    r.page.keyboard.press("Enter")
-    # The app moves the window under the text when the card opens.
-    r.host("() => { const w = document.getElementById('win'); w.style.left = '150px'; w.style.top = '196px';"
-           "const k = document.getElementById('kumo'); k.style.left = '620px'; k.style.top = '230px'; }")
-    r.f.wait_for_selector(".bubble.shown")
-    rid = r.calls("run_action")[-1]["id"]
-    r.wait(500)
-    words = FIXED.split(" ")
-    for i in range(0, len(words), 2):
-        r.emit("ai://delta", {"id": rid, "text": " ".join(words[i:i + 2]) + (" " if i + 2 < len(words) else "")})
-        r.wait(140)
-    r.emit("ai://done", {"id": rid, "text": FIXED, "diff": diff_segs(SELECTION, FIXED)})
-    r.wait(2600)
-    r.page.keyboard.press("Tab")
-    r.wait(150)
-    r.host("""fixed => { document.getElementById('win').style.display = 'none';
-      const t = document.getElementById('txt'); t.innerHTML = ''; const s = document.createElement('span');
-      s.className = 'new'; s.textContent = fixed; t.appendChild(s); setTimeout(() => s.style.background = 'transparent', 900);
-      const k = document.getElementById('kumo'); k.style.left = '760px'; k.style.top = '210px'; }""", FIXED)
-    r.wait(2200)
-    r.save("menu", 800)
+def kumo(x, y, size=84):
+    return f'<img class="kumo" id="kumo" src="{KUMO}" style="left:{x - size // 2}px;top:{y - size // 2}px;width:{size}px">'
 
 
 def scene_voice(browser, base):
     """Ctrl+Alt+G: words appear while you speak, the plan shows, each step ticks; a risky one asks first."""
-    fx, fy = 40, 20
-    r = Rec(browser, base, "agent.html", (540, 470), (fx, fy, 460, 440),
+    fx, fy = 170, 15
+    r = Rec(browser, base, "agent.html", (800, 470), (fx, fy, 460, 440),
             {"get_settings": {"ui_lang": "en", "command_shortcut": "Ctrl+Alt+G"}, "agent_place": {"x": 390, "y": 360}, "agent_state": []},
             decor=kumo(fx + 390, fy + 360))
     r.f.wait_for_selector("#cmd")
@@ -213,7 +182,40 @@ def scene_voice(browser, base):
     r.emit("agent://step", {"i": 0, "state": "done", "how": "2 moved"})
     r.emit("agent://result", {"ok": True, "text": "Done: 2 files in the Recycle Bin.", "undoable": True})
     r.wait(2600)
-    r.save("voice-command", 540)
+    r.save("voice-command")
+
+
+def scene_brook(browser, base):
+    """Copy a download link in the browser: Brook offers it, splits it into parallel parts, Kumo's badge shows the speed."""
+    name, total = "ubuntu-26.04-desktop-amd64.iso", 6_000_000_000
+    web = ('<div class="app web" style="left:34px;top:40px;width:412px;height:300px">'
+           '<div class="bar"><i></i><i></i><i></i>&nbsp; releases.ubuntu.com/26.04</div>'
+           '<div class="body"><h2>Ubuntu 26.04 LTS</h2><p>Desktop image for 64-bit PC. 6.0 GB.</p>'
+           '<span class="lnk" id="lnk">Download the ISO</span></div>'
+           '<div class="toast" id="toast">Link copied</div></div>')
+    on_right = "Object.defineProperty(window, 'screenX', { get: () => 99999 });"  # Brook sits on the right of the screen
+    r = Rec(browser, base, "brook.html", (800, 470), (466, 116, 310, 320),
+            {"get_settings": {"ui_lang": "en"}, "brook_state": [], "brook_resize": None, "brook_add": None, "brook_accept": None},
+            (on_right,), decor=web)
+    r.f.wait_for_selector("#badge", state="attached")
+    r.start()
+    r.wait(700)
+    r.host("() => { document.getElementById('lnk').classList.add('copied'); document.getElementById('toast').classList.add('on'); }")
+    r.wait(700)
+    r.emit("brook://state", [job(1, name, state="offer", percent=0, total=0, speed=0, conns=0)])
+    r.wait(1300)
+    r.emit("brook://open", None)
+    r.f.wait_for_selector("#card", state="visible")
+    r.host("() => { document.getElementById('lnk').classList.remove('copied'); document.getElementById('toast').classList.remove('on'); }")
+    r.wait(1300)
+    r.f.click(".row .bt button")
+    for step in range(30):
+        r.emit("brook://state", [job(1, name, percent=min(2 + step * step * 0.11, 99.0), total=total,
+                                     speed=min(1.5e6 + step * 2.2e6, 41e6), conns=min(2 + step, 16))])
+        r.wait(200)
+    r.emit("brook://state", [job(1, name, state="done", percent=100, total=total, speed=0, conns=0)])
+    r.wait(2400)
+    r.save("brook")
 
 
 def scene_finder(browser, base):
@@ -240,30 +242,50 @@ def scene_finder(browser, base):
         r.page.keyboard.press(key)
         r.wait(550)
     r.wait(1500)
-    r.save("finder", 720)
+    r.save("finder")
 
 
-def scene_brook(browser, base):
-    """Ctrl+Alt+J: paste a link, Brook splits it into parallel parts; Kumo's badge shows the live speed."""
-    r = Rec(browser, base, "brook.html", (380, 330), (34, 14, 310, 300),
-            {"get_settings": {"ui_lang": "en"}, "brook_state": [], "brook_resize": None, "brook_add": None})
-    r.f.wait_for_selector("#badge", state="attached")
+def scene_menu(browser, base):
+    """Ctrl+Alt+Space on a selection: the dial opens at the text and turns with the arrows, Enter on Fix,
+    the fix streams in as a diff, Tab replaces the text in the app."""
+    editor = ('<div class="app" style="left:40px;top:30px;width:720px;height:132px">'
+              '<div class="bar"><i></i><i></i><i></i>&nbsp; New message: Sam</div>'
+              f'<div class="body"><div class="meta">Hi Sam,</div><span id="txt"><span class="sel">{SELECTION}</span></span></div></div>')
+    state = text_state(menu_style="dial", actions=views())
+    # In the bubble window the dial's top choice is at about (166, 32) and the card starts at (20, 20).
+    r = Rec(browser, base, "bubble.html", (800, 570), (234, 196, 480, 380),
+            {"bubble_state": state, "bubble_resize": {"flip_x": False, "flip_y": False}}, (LANG_FAKE, MENU_FAKE),
+            decor=editor + kumo(680, 280))
+    r.focus()
     r.start()
-    r.f.click("#badge")
-    r.f.wait_for_selector("#card", state="visible")
-    r.wait(700)
-    r.f.click("#url")
-    r.page.keyboard.type("https://releases.ubuntu.com/26.04/ubuntu-26.04-desktop-amd64.iso", delay=28)
-    r.wait(500)
+    r.emit("bubble://open", state)
+    r.f.wait_for_selector(".mi.on")
+    r.wait(1300)
+    for key in ["ArrowRight", "ArrowRight", "ArrowRight", "ArrowLeft", "ArrowLeft", "ArrowLeft"]:
+        r.page.keyboard.press(key)
+        r.wait(520)
+    r.wait(250)
     r.page.keyboard.press("Enter")
-    name, total = "ubuntu-26.04-desktop-amd64.iso", 6_000_000_000
-    for step in range(30):
-        r.emit("brook://state", [job(1, name, percent=min(2 + step * step * 0.11, 99.0), total=total,
-                                     speed=min(1.5e6 + step * 2.2e6, 41e6), conns=min(2 + step, 16))])
-        r.wait(200)
-    r.emit("brook://state", [job(1, name, state="done", percent=100, total=total, speed=0, conns=0)])
+    # The app moves the window under the text when the card opens.
+    r.move("#win", 120, 172)
+    r.move("#kumo", 560, 200)
+    r.f.wait_for_selector(".bubble.shown")
+    rid = r.calls("run_action")[-1]["id"]
+    r.wait(500)
+    words = FIXED.split(" ")
+    for i in range(0, len(words), 2):
+        r.emit("ai://delta", {"id": rid, "text": " ".join(words[i:i + 2]) + (" " if i + 2 < len(words) else "")})
+        r.wait(140)
+    r.emit("ai://done", {"id": rid, "text": FIXED, "diff": diff_segs(SELECTION, FIXED)})
+    r.wait(2600)
+    r.page.keyboard.press("Tab")
+    r.wait(150)
+    r.host("""fixed => { document.getElementById('win').style.display = 'none';
+      const t = document.getElementById('txt'); t.innerHTML = ''; const s = document.createElement('span');
+      s.className = 'new'; s.textContent = fixed; t.appendChild(s); setTimeout(() => s.style.background = 'transparent', 900); }""", FIXED)
+    r.move("#kumo", 680, 230)
     r.wait(2200)
-    r.save("brook", 380)
+    r.save("menu")
 
 
 def serve():
@@ -277,7 +299,7 @@ def serve():
     return srv
 
 
-SCENES = {"menu": scene_menu, "voice": scene_voice, "finder": scene_finder, "brook": scene_brook}
+SCENES = {"voice": scene_voice, "brook": scene_brook, "finder": scene_finder, "menu": scene_menu}
 
 
 def main():

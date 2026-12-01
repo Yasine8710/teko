@@ -34,7 +34,9 @@ pub fn missing(ui_lang: &str) -> &'static str {
     match ui_lang.split(['-', '_']).next().unwrap_or("") {
         "fr" => "Le moteur vocal local n'est pas encore téléchargé (Paramètres > Voix).",
         "es" => "El motor de voz local aún no está descargado (Ajustes > Voz).",
-        "de" => "Die lokale Spracherkennung ist noch nicht heruntergeladen (Einstellungen > Stimme).",
+        "de" => {
+            "Die lokale Spracherkennung ist noch nicht heruntergeladen (Einstellungen > Stimme)."
+        }
         "ar" => "محرك الصوت المحلي لم يُنزَّل بعد (الإعدادات > الصوت).",
         _ => "The voice engine on this PC is not downloaded yet (Settings > Voice).",
     }

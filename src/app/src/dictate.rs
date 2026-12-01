@@ -35,8 +35,7 @@ noises. Do not answer, translate, explain or add anything. Output only the text.
 intelligible speech, output exactly: [no speech]";
 
 /// The live transcripts, on a recording that is still going on.
-const LIVE: &str =
-    "You are a live dictation engine. The recording is still going on. Write down \
+const LIVE: &str = "You are a live dictation engine. The recording is still going on. Write down \
 what the main speaker has said so far, in the language they speak, as clean written text: \
 punctuation and capital letters, no filler sounds (um, uh, euh, äh, eh), no false starts. When the \
 speaker corrects themselves (\"Monday, no, Tuesday\", \"scratch that\", \"I mean\"), keep only the \
@@ -155,12 +154,11 @@ pub fn press(app: &AppHandle) {
     let hwnd = foreground::get();
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
     let device = (!s.mic.is_empty()).then(|| s.mic.clone());
-    let started = Recorder::start_with(device.clone(), listener(app, id)).or_else(|e| {
-        match (&device, &e) {
+    let started =
+        Recorder::start_with(device.clone(), listener(app, id)).or_else(|e| match (&device, &e) {
             (Some(_), AudioError::NoMicrophone) => Recorder::start_with(None, listener(app, id)),
             _ => Err(e),
-        }
-    });
+        });
     let rec = match started {
         Ok(rec) => rec,
         Err(e) => {
@@ -438,7 +436,11 @@ fn stop(app: &AppHandle, id: u64) {
         if full.is_empty() && typed.is_empty() {
             return end(&cur, Some(("no_speech", &app)));
         }
-        let fix = cur.live.lock().unwrap_or_else(|e| e.into_inner()).finish(&full);
+        let fix = cur
+            .live
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .finish(&full);
         let _ = cur.ops.send(Op::Final(fix));
     });
 }

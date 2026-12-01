@@ -397,9 +397,10 @@ fn speak_provider(
                 }
                 let along = along.map(|a| Along {
                     first: match &track {
-                        Some(t) if partial => {
-                            t.lock().unwrap_or_else(|e| e.into_inner()).first_word(i + 1)
-                        }
+                        Some(t) if partial => t
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .first_word(i + 1),
                         _ => 0,
                     },
                     ..a
@@ -480,8 +481,7 @@ fn speak_windows(
         if text.trim().is_empty() {
             return finish(&app, &run, Some("empty"));
         }
-        let result =
-            tts::speak_marked(&run.speech, &text, Some(&s.tts_voice), &lang, s.tts_speed);
+        let result = tts::speak_marked(&run.speech, &text, Some(&s.tts_voice), &lang, s.tts_speed);
         let marks = match result {
             Ok(m) => m,
             Err(e) => {
@@ -496,8 +496,12 @@ fn speak_windows(
         let first = a.first;
         if marks.is_empty() {
             let per_char = teko_core::along::SAMPLES_PER_CHAR / s.tts_speed.clamp(0.5, 2.0);
-            let guess =
-                teko_core::along::Streamed::new(&text, &mine, std::slice::from_ref(&text), per_char);
+            let guess = teko_core::along::Streamed::new(
+                &text,
+                &mine,
+                std::slice::from_ref(&text),
+                per_char,
+            );
             // Milliseconds as samples at the 24 kHz the guess assumes.
             follow(&app, &run, move || {
                 Some(guess.word_at(tts::position_ms()? * 24)? + first)

@@ -172,7 +172,9 @@ mod tests {
 
     #[test]
     fn feedback_carries_version_windows_and_only_the_last_log_lines() {
-        let log: String = (1..=80).map(|i| format!("line {i} at C:\\Users\\Ana\\x\n")).collect();
+        let log: String = (1..=80)
+            .map(|i| format!("line {i} at C:\\Users\\Ana\\x\n"))
+            .collect();
         let r = feedback_report("0.21.0", "Windows 10.0.26200", &log, Some("C:\\Users\\Ana"));
         assert!(r.contains("Teko 0.21.0\nWindows 10.0.26200"));
         assert!(r.contains("line 31 ") && r.contains("line 80 ") && !r.contains("line 30 "));

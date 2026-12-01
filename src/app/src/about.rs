@@ -14,10 +14,9 @@ pub fn about_version() -> &'static str {
 #[tauri::command]
 pub fn feedback_send() -> Result<(), String> {
     use teko_core::crash;
-    let log = std::fs::read_to_string(
-        teko_core::settings::default_path().with_file_name("teko.log"),
-    )
-    .unwrap_or_default();
+    let log =
+        std::fs::read_to_string(teko_core::settings::default_path().with_file_name("teko.log"))
+            .unwrap_or_default();
     let body = crash::feedback_report(
         env!("CARGO_PKG_VERSION"),
         &windows_version(),

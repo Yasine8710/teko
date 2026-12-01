@@ -308,7 +308,10 @@ mod tests {
     #[test]
     fn whats_new_shows_once_per_version_and_not_on_a_fresh_install() {
         let mut s = super::Settings::default();
-        assert!(!s.whats_new_due("1.0.0"), "fresh install: the tour, not the card");
+        assert!(
+            !s.whats_new_due("1.0.0"),
+            "fresh install: the tour, not the card"
+        );
         s.onboarded = true;
         assert!(s.whats_new_due("1.0.0"), "an older file has no version yet");
         s.last_version = "1.0.0".into();
@@ -319,14 +322,23 @@ mod tests {
     #[test]
     fn fallback_providers_follow_the_order_and_need_a_key() {
         let s = super::Settings::default(); // gemini, fallback on
-        assert_eq!(s.fallback_providers(|_| true), ["openai", "anthropic", "ollama"]);
-        assert_eq!(s.fallback_providers(|p| p == "anthropic"), ["anthropic", "ollama"]);
+        assert_eq!(
+            s.fallback_providers(|_| true),
+            ["openai", "anthropic", "ollama"]
+        );
+        assert_eq!(
+            s.fallback_providers(|p| p == "anthropic"),
+            ["anthropic", "ollama"]
+        );
         assert_eq!(s.fallback_providers(|_| false), ["ollama"]);
         let claude = super::Settings {
             provider: "anthropic".into(),
             ..super::Settings::default()
         };
-        assert_eq!(claude.fallback_providers(|_| true), ["openai", "gemini", "ollama"]);
+        assert_eq!(
+            claude.fallback_providers(|_| true),
+            ["openai", "gemini", "ollama"]
+        );
         let ollama = super::Settings {
             provider: "ollama".into(),
             ..super::Settings::default()

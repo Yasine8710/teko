@@ -29,8 +29,7 @@ fn model() -> PathBuf {
 
 /// Both files are in place (the model at its exact size, so a cut download never counts).
 pub fn ready() -> bool {
-    cli().is_file()
-        && std::fs::metadata(model()).is_ok_and(|m| m.len() == lv::MODEL_BYTES)
+    cli().is_file() && std::fs::metadata(model()).is_ok_and(|m| m.len() == lv::MODEL_BYTES)
 }
 
 static INSTALLING: AtomicBool = AtomicBool::new(false);

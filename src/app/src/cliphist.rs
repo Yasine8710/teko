@@ -62,8 +62,8 @@ pub fn start(app: &AppHandle) {
             let Ok(Some(text)) = teko_win::clipboard::get_text() else {
                 continue;
             };
-            let exe = teko_win::foreground::process_name(teko_win::foreground::get())
-                .unwrap_or_default();
+            let exe =
+                teko_win::foreground::process_name(teko_win::foreground::get()).unwrap_or_default();
             if cliphist::keep(&text, teko_win::clipboard::marked_private(), &exe) {
                 let _ = with(|s| s.add(&text, now()));
             }
@@ -80,7 +80,11 @@ pub struct ClipFound {
 
 /// Plain words search on this PC; `describe` asks the AI to pick by meaning among the newest.
 #[tauri::command]
-pub async fn clip_search(app: AppHandle, text: String, describe: bool) -> Result<ClipFound, String> {
+pub async fn clip_search(
+    app: AppHandle,
+    text: String,
+    describe: bool,
+) -> Result<ClipFound, String> {
     if !on(&app) {
         return Ok(ClipFound {
             items: Vec::new(),
@@ -95,7 +99,12 @@ pub async fn clip_search(app: AppHandle, text: String, describe: bool) -> Result
             note: "",
         });
     }
-    let s = app.state::<State>().0.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let s = app
+        .state::<State>()
+        .0
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
     let Ok(cfg) = crate::bubble::ai_config(&s) else {
         return Ok(ClipFound {
             items: cliphist::search(&all, &text, t),

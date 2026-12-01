@@ -41,7 +41,8 @@ pub fn stop(root: &Path) {
         let (_, port, flag) = served.remove(i);
         flag.store(true, Ordering::Release);
         // Wake the blocking accept so the thread sees the flag and drops the listener.
-        let _ = TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(300));
+        let _ =
+            TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(300));
     }
 }
 
@@ -158,7 +159,11 @@ mod tests {
         std::fs::write(base.join("secret.txt"), "no").unwrap();
         let (port, new) = serve(&site).unwrap();
         assert!(new);
-        assert_eq!(serve(&site).unwrap(), (port, false), "same folder, same site");
+        assert_eq!(
+            serve(&site).unwrap(),
+            (port, false),
+            "same folder, same site"
+        );
         let home = get(port, "/");
         assert!(
             home.starts_with("HTTP/1.1 200")
@@ -178,7 +183,11 @@ mod tests {
         // Undo stops it: the port no longer answers, and serving again starts a new one.
         stop(&site);
         std::thread::sleep(Duration::from_millis(100));
-        assert!(TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(300)).is_err());
+        assert!(TcpStream::connect_timeout(
+            &([127, 0, 0, 1], port).into(),
+            Duration::from_millis(300)
+        )
+        .is_err());
         assert!(serve(&site).unwrap().1);
         stop(&site);
         std::fs::remove_dir_all(&base).unwrap();

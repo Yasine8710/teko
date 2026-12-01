@@ -99,7 +99,10 @@ fn show(app: &AppHandle, kumo: Option<Rect>, size: (f64, f64)) {
             bottom: c.1 + px(24.0),
         }
     });
-    let work = work_area_at((anchor.left + anchor.right) / 2, (anchor.top + anchor.bottom) / 2);
+    let work = work_area_at(
+        (anchor.left + anchor.right) / 2,
+        (anchor.top + anchor.bottom) / 2,
+    );
     let (w, h) = (px(size.0), px(size.1));
     let (x, y) = teko_core::along::card_beside(anchor, (w, h), px(GAP), work);
     let _ = win.set_size(PhysicalSize::new(w as u32, h as u32));

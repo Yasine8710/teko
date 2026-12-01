@@ -107,7 +107,11 @@ mod tests {
         assert_eq!(h.sample(2000, true, false), None, "still the same hold");
         h.sample(2100, false, false);
         h.sample(3000, true, false);
-        assert_eq!(h.sample(4000, true, false), Some(Change::Show), "a fresh hold works");
+        assert_eq!(
+            h.sample(4000, true, false),
+            Some(Change::Show),
+            "a fresh hold works"
+        );
         assert_eq!(h.sample(4100, true, true), Some(Change::Hide));
     }
 }

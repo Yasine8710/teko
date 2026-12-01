@@ -10,8 +10,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use windows::Win32::Media::Audio::{
-    waveOutClose, waveOutGetPosition, waveOutOpen, waveOutPrepareHeader, waveOutReset, waveOutUnprepareHeader,
-    waveOutWrite, CALLBACK_NULL, HWAVEOUT, WAVEFORMATEX, WAVEHDR, WAVE_FORMAT_PCM, WAVE_MAPPER,
+    waveOutClose, waveOutGetPosition, waveOutOpen, waveOutPrepareHeader, waveOutReset,
+    waveOutUnprepareHeader, waveOutWrite, CALLBACK_NULL, HWAVEOUT, WAVEFORMATEX, WAVEHDR,
+    WAVE_FORMAT_PCM, WAVE_MAPPER,
 };
 use windows::Win32::Media::{MMTIME, TIME_SAMPLES};
 

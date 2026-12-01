@@ -296,7 +296,9 @@ fn main() {
             let sep = PredefinedMenuItem::separator(app)?;
             let menu = Menu::with_items(
                 app,
-                &[&talk, &show, &dock, &prefs, &tour, &feedback, &update, &sep, &quit],
+                &[
+                    &talk, &show, &dock, &prefs, &tour, &feedback, &update, &sep, &quit,
+                ],
             )?;
             app.manage(updater::UpdateItem(update));
             updater::start(app.handle().clone());

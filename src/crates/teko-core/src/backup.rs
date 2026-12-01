@@ -11,7 +11,13 @@ use crate::settings::Settings;
 pub const FORMAT: u32 = 1;
 
 /// Fields tied to this PC: never exported, never overwritten by an import.
-const LOCAL: &[&str] = &["mic", "brook_folder", "onboarded", "last_version", "keys_version"];
+const LOCAL: &[&str] = &[
+    "mic",
+    "brook_folder",
+    "onboarded",
+    "last_version",
+    "keys_version",
+];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Line {
@@ -163,7 +169,9 @@ mod tests {
             ..Settings::default()
         };
         let text = export(&s, &lines(&["I live in Tunis"]), "0.21.0");
-        assert!(!text.contains("{usb}") && !text.contains("\"mic\"") && !text.contains("last_version"));
+        assert!(
+            !text.contains("{usb}") && !text.contains("\"mic\"") && !text.contains("last_version")
+        );
         assert!(!text.to_lowercase().contains("api_key"));
         let b = parse(&text).unwrap();
         assert_eq!(b.settings["rewrite_tone"], "formal");
@@ -176,10 +184,16 @@ mod tests {
         assert_eq!(parse("not json"), Err(BackupError::NotTeko));
         let mut b = parse(&export(&Settings::default(), &[], "1")).unwrap();
         b.app = "other".into();
-        assert_eq!(parse(&serde_json::to_string(&b).unwrap()), Err(BackupError::NotTeko));
+        assert_eq!(
+            parse(&serde_json::to_string(&b).unwrap()),
+            Err(BackupError::NotTeko)
+        );
         b.app = "teko".into();
         b.format = FORMAT + 1;
-        assert_eq!(parse(&serde_json::to_string(&b).unwrap()), Err(BackupError::Newer));
+        assert_eq!(
+            parse(&serde_json::to_string(&b).unwrap()),
+            Err(BackupError::Newer)
+        );
     }
 
     #[test]
@@ -201,15 +215,20 @@ mod tests {
         assert_eq!(changed, ["rewrite_tone", "theme"]);
         assert_eq!(p.new_memory, 1);
         let next = merged(&cur, &b);
-        assert_eq!((next.rewrite_tone.as_str(), next.theme.as_str()), ("short", "dark"));
+        assert_eq!(
+            (next.rewrite_tone.as_str(), next.theme.as_str()),
+            ("short", "dark")
+        );
         assert_eq!((next.mic.as_str(), next.onboarded), ("{mine}", true));
     }
 
     #[test]
     fn a_broken_field_is_skipped_not_fatal() {
         let mut b = parse(&export(&Settings::default(), &[], "1")).unwrap();
-        b.settings.insert("sfx_volume".into(), Value::String("loud".into()));
-        b.settings.insert("rewrite_tone".into(), Value::String("casual".into()));
+        b.settings
+            .insert("sfx_volume".into(), Value::String("loud".into()));
+        b.settings
+            .insert("rewrite_tone".into(), Value::String("casual".into()));
         b.settings.insert("not_a_field".into(), Value::Bool(true));
         let next = merged(&Settings::default(), &b);
         assert_eq!(next.rewrite_tone, "casual");

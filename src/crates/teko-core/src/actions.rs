@@ -291,7 +291,12 @@ pub const MAX_APPS: usize = 8;
 
 /// The program name as compared: lower case, without a folder or ".exe".
 fn app_key(name: &str) -> String {
-    let n = name.trim().rsplit(['\\', '/']).next().unwrap_or("").to_lowercase();
+    let n = name
+        .trim()
+        .rsplit(['\\', '/'])
+        .next()
+        .unwrap_or("")
+        .to_lowercase();
     n.strip_suffix(".exe").unwrap_or(&n).to_string()
 }
 
@@ -753,13 +758,23 @@ mod tests {
             order_for(&mut l, SelectionKind::Paragraph, exe);
             l.into_iter().map(|a| a.id).collect::<Vec<_>>()
         };
-        assert_eq!(ids(r"C:\Program Files\Microsoft VS Code\code.exe")[0], "custom1");
+        assert_eq!(
+            ids(r"C:\Program Files\Microsoft VS Code\code.exe")[0],
+            "custom1"
+        );
         assert_eq!(ids("CHROME.EXE")[0], "summarize");
         assert_eq!(ids("msedge.exe")[0], "summarize");
         assert_eq!(ids("notepad.exe"), base, "unbound program: the usual order");
         assert_eq!(ids(""), base);
         let c = ids("code.exe");
-        assert_eq!(&c[1..], &base.iter().filter(|x| *x != "custom1").cloned().collect::<Vec<_>>()[..]);
+        assert_eq!(
+            &c[1..],
+            &base
+                .iter()
+                .filter(|x| *x != "custom1")
+                .cloned()
+                .collect::<Vec<_>>()[..]
+        );
     }
 
     #[test]

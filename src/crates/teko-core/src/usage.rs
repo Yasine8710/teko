@@ -118,7 +118,13 @@ mod tests {
         u.record("2026-12-01", "gemini", 3);
         u.record("2026-12-01", "openai", 8);
         let t = u.today("2026-12-01");
-        assert_eq!(t["gemini"], Count { requests: 2, tokens: 101 });
+        assert_eq!(
+            t["gemini"],
+            Count {
+                requests: 2,
+                tokens: 101
+            }
+        );
         assert_eq!(t["openai"].requests, 1);
         assert!(u.today("2026-12-02").is_empty());
         u.record("2026-12-02", "openai", 0);

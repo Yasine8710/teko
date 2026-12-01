@@ -171,7 +171,8 @@ pub fn set_image(width: u32, height: u32, bgra: &[u8], png: &[u8]) -> Result<(),
 /// the "ExcludeClipboardContentFromMonitorProcessing" format, or "CanIncludeInClipboardHistory"
 /// set to 0. Read-only.
 pub fn marked_private() -> bool {
-    let exclude = unsafe { RegisterClipboardFormatW(w!("ExcludeClipboardContentFromMonitorProcessing")) };
+    let exclude =
+        unsafe { RegisterClipboardFormatW(w!("ExcludeClipboardContentFromMonitorProcessing")) };
     if exclude != 0 && unsafe { IsClipboardFormatAvailable(exclude) }.is_ok() {
         return true;
     }
@@ -182,7 +183,9 @@ pub fn marked_private() -> bool {
     let Ok(_open) = open() else {
         return true; // unsure: treat as private
     };
-    let bytes = unsafe { GetClipboardData(history) }.ok().and_then(read_global);
+    let bytes = unsafe { GetClipboardData(history) }
+        .ok()
+        .and_then(read_global);
     bytes.is_none_or(|b| b.get(..4).is_some_and(|d| d == [0, 0, 0, 0]))
 }
 

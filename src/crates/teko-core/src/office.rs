@@ -142,7 +142,9 @@ fn sheet(xml: &str, shared: &[String]) -> String {
     for row in xml.split("</row>").filter(|r| r.contains("<row")) {
         let mut cells = Vec::new();
         for cell in row.split("</c>") {
-            let Some(start) = cell.rfind("<c ") else { continue };
+            let Some(start) = cell.rfind("<c ") else {
+                continue;
+            };
             let cell = &cell[start..];
             let head = &cell[..cell.find('>').unwrap_or(cell.len())];
             if head.ends_with('/') {
@@ -263,7 +265,10 @@ mod tests {
     fn word_keeps_paragraphs_tabs_and_entities() {
         let doc = r#"<w:document><w:body><w:p><w:r><w:t>Hello</w:t></w:r><w:r><w:t xml:space="preserve"> world &amp; co</w:t></w:r></w:p><w:tbl/><w:p><w:r><w:t>A</w:t><w:tab/><w:t>B &#233;t&#xE9;</w:t></w:r></w:p></w:body></w:document>"#;
         let bytes = archive(&[("word/document.xml", doc)]);
-        assert_eq!(extract("docx", &bytes).unwrap(), "Hello world & co\nA\tB été");
+        assert_eq!(
+            extract("docx", &bytes).unwrap(),
+            "Hello world & co\nA\tB été"
+        );
     }
 
     #[test]

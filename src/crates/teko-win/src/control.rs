@@ -36,9 +36,15 @@ pub enum Undo {
     Volume(u8),
     Mute(bool),
     Window(isize, WINDOWPLACEMENT),
-    Rename { from: PathBuf, to: PathBuf },
+    Rename {
+        from: PathBuf,
+        to: PathBuf,
+    },
     /// A file the command wrote new, with the fingerprint of what it wrote.
-    RemoveFile { path: PathBuf, fingerprint: u64 },
+    RemoveFile {
+        path: PathBuf,
+        fingerprint: u64,
+    },
     /// A folder the command made; removed only while empty.
     RemoveDir(PathBuf),
     /// A local website the command started (the app stops it; see `serve.rs`).
@@ -367,7 +373,10 @@ pub fn undo(u: &Undo) -> Plain<()> {
         }
         Undo::RemoveFile { path, fingerprint } => {
             use teko_core::undo::{file_undo, FileUndo};
-            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("a file");
+            let name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("a file");
             match file_undo(*fingerprint, std::fs::read(path).ok().as_deref()) {
                 FileUndo::Gone => Ok(()),
                 FileUndo::Keep => Err(format!("{name} changed since I wrote it, so I kept it.")),
@@ -851,22 +860,38 @@ mod tests {
         std::fs::create_dir_all(dir.join("old")).unwrap();
         std::fs::write(dir.join("old").join("mine.txt"), "mine").unwrap();
         let mut stack = Vec::new();
-        for (rel, body) in [("css/a.css", "a{}"), ("old/new.txt", "n"), ("index.html", "<p>")] {
+        for (rel, body) in [
+            ("css/a.css", "a{}"),
+            ("old/new.txt", "n"),
+            ("index.html", "<p>"),
+        ] {
             stack.extend(write_file(&dir, rel, body, false).unwrap().1);
         }
         // The person edits one file Teko wrote.
         std::fs::write(dir.join("index.html"), "<p>edited").unwrap();
         let errors: Vec<String> = stack.iter().rev().filter_map(|u| undo(u).err()).collect();
-        assert!(!dir.join("css").exists(), "made folder and its file are gone");
+        assert!(
+            !dir.join("css").exists(),
+            "made folder and its file are gone"
+        );
         assert!(!dir.join("old").join("new.txt").exists());
-        assert_eq!(std::fs::read_to_string(dir.join("old").join("mine.txt")).unwrap(), "mine");
-        assert_eq!(std::fs::read_to_string(dir.join("index.html")).unwrap(), "<p>edited");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("old").join("mine.txt")).unwrap(),
+            "mine"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join("index.html")).unwrap(),
+            "<p>edited"
+        );
         assert_eq!(errors.len(), 1, "{errors:?}");
         // A made folder that got the person's file in it stays.
         let (_, u) = write_file(&dir, "js/x.js", "x", false).unwrap();
         std::fs::write(dir.join("js").join("theirs.js"), "t").unwrap();
         let errs: Vec<String> = u.iter().rev().filter_map(|u| undo(u).err()).collect();
-        assert!(dir.join("js").join("theirs.js").exists() && errs.len() == 1, "{errs:?}");
+        assert!(
+            dir.join("js").join("theirs.js").exists() && errs.len() == 1,
+            "{errs:?}"
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

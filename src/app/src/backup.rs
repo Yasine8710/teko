@@ -52,7 +52,10 @@ pub fn backup_export(app: AppHandle) -> Result<String, String> {
 #[tauri::command]
 pub fn backup_preview(app: AppHandle, text: String) -> Result<Preview, String> {
     let b = read(&text)?;
-    let have: Vec<String> = crate::memory::lines()?.into_iter().map(|l| l.text).collect();
+    let have: Vec<String> = crate::memory::lines()?
+        .into_iter()
+        .map(|l| l.text)
+        .collect();
     Ok(backup::preview(&current(&app), &have, &b))
 }
 
@@ -67,7 +70,10 @@ pub fn backup_import(
     let b = read(&text)?;
     let next = backup::merged(&current(&app), &b);
     let saved = crate::commands::save_settings(app, state, next)?;
-    let have: Vec<String> = crate::memory::lines()?.into_iter().map(|l| l.text).collect();
+    let have: Vec<String> = crate::memory::lines()?
+        .into_iter()
+        .map(|l| l.text)
+        .collect();
     crate::memory::add_lines(&backup::new_lines(&have, &b))?;
     Ok(saved)
 }

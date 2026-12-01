@@ -673,7 +673,10 @@ pub fn chat_send(
             let _ = app2.emit_to(LABEL, "chat://delta", ChatDelta { run, text: d });
         })
         .await;
-        let note = res.as_ref().ok().and_then(|a| a.fallback_note(cfg.provider));
+        let note = res
+            .as_ref()
+            .ok()
+            .and_then(|a| a.fallback_note(cfg.provider));
         let res = res.map(|a| a.text);
         let chat = app.state::<ChatState>();
         chat.runs
@@ -1032,14 +1035,23 @@ mod tests {
         let pdf = |mime, data: &str| att("pdf", "r.pdf", mime, data);
         assert!(validate_attachments(&[pdf(Some("application/pdf"), "JVBE")]).is_ok());
         assert_eq!(validate_attachments(&[pdf(None, "JVBE")]), Err("generic"));
-        assert_eq!(validate_attachments(&[pdf(Some("application/pdf"), "%PDF")]), Err("generic"));
+        assert_eq!(
+            validate_attachments(&[pdf(Some("application/pdf"), "%PDF")]),
+            Err("generic")
+        );
         let big = pdf(Some("application/pdf"), &"A".repeat(MAX_PDF_B64 + 4));
         assert_eq!(validate_attachments(&[big]), Err("too_big"));
         assert!(validate_attachments(&[voice("call mum")]).is_ok());
         assert_eq!(validate_attachments(&[voice("  ")]), Err("generic"));
-        let long = AttachmentIn { wave: Some(vec![1; MAX_WAVE_BARS + 1]), ..voice("x") };
+        let long = AttachmentIn {
+            wave: Some(vec![1; MAX_WAVE_BARS + 1]),
+            ..voice("x")
+        };
         assert_eq!(validate_attachments(&[long]), Err("generic"));
-        let slow = AttachmentIn { dur_ms: Some(MAX_VOICE_MS + 1), ..voice("x") };
+        let slow = AttachmentIn {
+            dur_ms: Some(MAX_VOICE_MS + 1),
+            ..voice("x")
+        };
         assert_eq!(validate_attachments(&[slow]), Err("generic"));
     }
 
@@ -1065,7 +1077,10 @@ call mum"
 
     #[test]
     fn a_new_thread_is_named_by_text_then_voice_then_file() {
-        let list = [att("pdf", "r.pdf", Some("application/pdf"), "JVBE"), voice("call mum")];
+        let list = [
+            att("pdf", "r.pdf", Some("application/pdf"), "JVBE"),
+            voice("call mum"),
+        ];
         assert_eq!(title_source("hi", &list), "hi");
         assert_eq!(title_source(" ", &list), "call mum");
         assert_eq!(title_source("", &list[..1]), "r.pdf");

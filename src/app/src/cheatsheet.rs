@@ -31,7 +31,12 @@ pub struct Row {
 /// The rows for the person's current shortcuts.
 #[tauri::command]
 pub fn sheet_rows(app: AppHandle) -> Vec<Row> {
-    let s = app.state::<State>().0.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let s = app
+        .state::<State>()
+        .0
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
     cheatsheet::rows(&s)
         .into_iter()
         .map(|(id, keys)| Row { id, keys })
@@ -105,7 +110,10 @@ fn show(app: &AppHandle, kumo: Option<Rect>) {
             bottom: c.1,
         }
     });
-    let work = work_area_at((anchor.left + anchor.right) / 2, (anchor.top + anchor.bottom) / 2);
+    let work = work_area_at(
+        (anchor.left + anchor.right) / 2,
+        (anchor.top + anchor.bottom) / 2,
+    );
     let (w, h) = (px(SIZE.0), px(SIZE.1));
     let (x, y) = teko_core::along::card_beside(anchor, (w, h), px(GAP), work);
     let _ = win.set_size(PhysicalSize::new(w as u32, h as u32));

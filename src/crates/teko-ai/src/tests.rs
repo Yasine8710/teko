@@ -468,7 +468,12 @@ async fn a_pdf_goes_as_each_providers_document_part_and_ollama_refuses_it() {
             ],
         }],
     };
-    let (r, _) = run(&cfg(Provider::Ollama, "http://127.0.0.1:1"), &req, IDLE_TIMEOUT).await;
+    let (r, _) = run(
+        &cfg(Provider::Ollama, "http://127.0.0.1:1"),
+        &req,
+        IDLE_TIMEOUT,
+    )
+    .await;
     assert!(
         matches!(&r, Err(AiError::Other(m)) if m.contains("can't read PDF")),
         "{r:?}"
@@ -1423,9 +1428,12 @@ async fn a_bad_key_stops_at_once_and_other_providers_are_refused_before_any_requ
     );
     assert_eq!(task.await.unwrap().len(), 1);
     // Typed words go to any provider now; audio still needs one that can hear.
-    let err = ask(&openai_cfg("http://127.0.0.1:1"), agent::Input::Audio(b"RIFF", ""))
-        .await
-        .unwrap_err();
+    let err = ask(
+        &openai_cfg("http://127.0.0.1:1"),
+        agent::Input::Audio(b"RIFF", ""),
+    )
+    .await
+    .unwrap_err();
     assert!(
         matches!(&err, AiError::Other(m) if m.contains("Gemini") && m.contains("OpenAI")),
         "{err:?}"
@@ -1813,7 +1821,8 @@ async fn plan_latency_probe() {
 // ---------- another provider steps in (#77) ----------
 
 const QUOTA_BODY: &str = "{\"error\":{\"status\":\"RESOURCE_EXHAUSTED\"}}";
-const OPENAI_OK: &str = "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\ndata: [DONE]\n\n";
+const OPENAI_OK: &str =
+    "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\ndata: [DONE]\n\n";
 
 async fn chained(cfg: &ProviderConfig) -> (Result<Answer, AiError>, Vec<String>) {
     let client = build_client().unwrap();
@@ -1847,7 +1856,10 @@ async fn gemini_out_of_quota_falls_through_to_the_next_provider() {
     };
     let (r, deltas) = chained(&c).await;
     let a = r.unwrap();
-    assert_eq!((a.text.as_str(), a.provider, a.fell_back), ("hi", Provider::OpenAI, true));
+    assert_eq!(
+        (a.text.as_str(), a.provider, a.fell_back),
+        ("hi", Provider::OpenAI, true)
+    );
     assert_eq!(
         a.fallback_note(Provider::Gemini).as_deref(),
         Some("OpenAI (gpt-6-luna)")
@@ -1910,8 +1922,14 @@ fn the_note_names_the_provider_only_when_it_changed() {
         fell_back: true,
         provider: Provider::Gemini,
     };
-    assert_eq!(a.fallback_note(Provider::Gemini).as_deref(), Some("gemini-flash-latest"));
-    let none = Answer { fell_back: false, ..a };
+    assert_eq!(
+        a.fallback_note(Provider::Gemini).as_deref(),
+        Some("gemini-flash-latest")
+    );
+    let none = Answer {
+        fell_back: false,
+        ..a
+    };
     assert_eq!(none.fallback_note(Provider::Gemini), None);
 }
 
@@ -1924,9 +1942,14 @@ async fn openai_plans_typed_words_with_tools_and_its_string_arguments_are_parsed
         {"type": "function", "function": {"name": "volume", "arguments": "{\"change\":10}"}}
     ]}}]}));
     let (base, reqs) = mock_seq(vec![("200 OK", vec![reply])]).await;
-    let calls = ask(&openai_cfg(&base), agent::Input::Text("louder")).await.unwrap();
+    let calls = ask(&openai_cfg(&base), agent::Input::Text("louder"))
+        .await
+        .unwrap();
     assert_eq!(calls.len(), 2);
-    assert_eq!((calls[1].name.as_str(), calls[1].args["change"].as_i64()), ("volume", Some(10)));
+    assert_eq!(
+        (calls[1].name.as_str(), calls[1].args["change"].as_i64()),
+        ("volume", Some(10))
+    );
     let req = &reqs.await.unwrap()[0];
     assert!(req.starts_with("POST /v1/chat/completions"), "{req}");
     assert!(req.contains("\"tool_choice\":\"required\""));
@@ -1942,24 +1965,40 @@ async fn claude_and_ollama_plans_are_read_from_their_own_shapes() {
     let (base, reqs) = mock_seq(vec![("200 OK", vec![reply])]).await;
     let c = cfg(Provider::Anthropic, &base);
     let calls = ask(&c, agent::Input::Text("volume 30")).await.unwrap();
-    assert_eq!((calls[0].name.as_str(), calls[0].args["set"].as_i64()), ("volume", Some(30)));
+    assert_eq!(
+        (calls[0].name.as_str(), calls[0].args["set"].as_i64()),
+        ("volume", Some(30))
+    );
     let req = &reqs.await.unwrap()[0];
-    assert!(req.starts_with("POST /v1/messages") && req.contains("\"input_schema\""), "{req}");
+    assert!(
+        req.starts_with("POST /v1/messages") && req.contains("\"input_schema\""),
+        "{req}"
+    );
 
     let reply = leak(serde_json::json!({"message": {"tool_calls": [
         {"function": {"name": "volume", "arguments": {"set": 5}}}
     ]}}));
     let (base, reqs) = mock_seq(vec![("200 OK", vec![reply])]).await;
-    let c = ProviderConfig { api_key: None, ..cfg(Provider::Ollama, &base) };
+    let c = ProviderConfig {
+        api_key: None,
+        ..cfg(Provider::Ollama, &base)
+    };
     let calls = ask(&c, agent::Input::Text("volume 5")).await.unwrap();
     assert_eq!(calls[0].args["set"].as_i64(), Some(5));
     let req = &reqs.await.unwrap()[0];
-    assert!(req.starts_with("POST /api/chat") && req.contains("\"stream\":false"), "{req}");
+    assert!(
+        req.starts_with("POST /api/chat") && req.contains("\"stream\":false"),
+        "{req}"
+    );
 }
 
 #[tokio::test]
 async fn audio_is_refused_by_a_provider_that_cannot_hear() {
-    let r = ask(&openai_cfg("http://127.0.0.1:1"), agent::Input::Audio(b"RIFF", "")).await;
+    let r = ask(
+        &openai_cfg("http://127.0.0.1:1"),
+        agent::Input::Audio(b"RIFF", ""),
+    )
+    .await;
     assert!(matches!(r, Err(AiError::Other(m)) if m.contains("local voice engine")));
 }
 

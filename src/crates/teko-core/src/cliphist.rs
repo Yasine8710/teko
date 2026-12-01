@@ -20,8 +20,18 @@ pub const AI_CHARS: usize = 300;
 
 /// Programs whose copies are never kept (password managers), by exe name, lower case.
 const PASSWORD_APPS: &[&str] = &[
-    "1password", "keepass", "keepassxc", "bitwarden", "dashlane", "lastpass", "enpass",
-    "roboform", "nordpass", "keeper", "protonpass", "passwordsafe",
+    "1password",
+    "keepass",
+    "keepassxc",
+    "bitwarden",
+    "dashlane",
+    "lastpass",
+    "enpass",
+    "roboform",
+    "nordpass",
+    "keeper",
+    "protonpass",
+    "passwordsafe",
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
@@ -41,9 +51,7 @@ pub fn default_path() -> PathBuf {
 pub fn keep(text: &str, marked_private: bool, from_exe: &str) -> bool {
     let exe = from_exe.to_lowercase();
     let exe = exe.strip_suffix(".exe").unwrap_or(&exe);
-    !marked_private
-        && !text.trim().is_empty()
-        && !PASSWORD_APPS.iter().any(|p| exe.starts_with(p))
+    !marked_private && !text.trim().is_empty() && !PASSWORD_APPS.iter().any(|p| exe.starts_with(p))
 }
 
 pub struct Store {
@@ -78,9 +86,12 @@ impl Store {
     /// Keeps a copy. The same text copied again moves to the top instead of repeating.
     pub fn add(&self, text: &str, now: i64) -> Result<()> {
         let text: String = text.chars().take(MAX_CHARS).collect();
-        self.conn.execute("DELETE FROM clip WHERE text = ?1", [&text])?;
         self.conn
-            .execute("INSERT INTO clip (text, at) VALUES (?1, ?2)", params![text, now])?;
+            .execute("DELETE FROM clip WHERE text = ?1", [&text])?;
+        self.conn.execute(
+            "INSERT INTO clip (text, at) VALUES (?1, ?2)",
+            params![text, now],
+        )?;
         self.conn.execute(
             "DELETE FROM clip WHERE id NOT IN (SELECT id FROM clip ORDER BY id DESC LIMIT ?1)",
             [MAX_ITEMS as i64],
@@ -134,16 +145,11 @@ fn time_hint(q: &str) -> Option<(i64, i64, Vec<String>)> {
     for (i, w) in words.iter().enumerate() {
         let unit = match w.as_str() {
             "minute" | "minutes" | "min" | "mins" | "minuten" | "minutos" => 60,
-            "hour" | "hours" | "heure" | "heures" | "stunde" | "stunden" | "hora" | "horas" => {
-                3600
-            }
+            "hour" | "hours" | "heure" | "heures" | "stunde" | "stunden" | "hora" | "horas" => 3600,
             _ => 0,
         };
         if unit > 0 {
-            let n = i
-                .checked_sub(1)
-                .and_then(|j| num(&words[j]))
-                .unwrap_or(1);
+            let n = i.checked_sub(1).and_then(|j| num(&words[j])).unwrap_or(1);
             let mut used = vec![w.clone(), "ago".into(), "il".into(), "y".into(), "a".into()];
             if let Some(j) = i.checked_sub(1) {
                 used.push(words[j].clone());
@@ -167,7 +173,13 @@ fn stems(text: &str, skip: &[String]) -> Vec<String> {
     fold(text)
         .split_whitespace()
         .filter(|w| w.chars().count() >= 3 && !skip.iter().any(|s| s == w))
-        .filter(|w| !["the", "what", "did", "copy", "copied", "about", "that", "from", "les", "des", "une"].contains(w))
+        .filter(|w| {
+            ![
+                "the", "what", "did", "copy", "copied", "about", "that", "from", "les", "des",
+                "une",
+            ]
+            .contains(w)
+        })
         .map(|w| w.chars().take(5).collect())
         .collect()
 }
@@ -272,7 +284,10 @@ mod tests {
         s.add("b", 2).unwrap();
         s.add("a", 3).unwrap();
         let l = s.list().unwrap();
-        assert_eq!(l.iter().map(|i| i.text.as_str()).collect::<Vec<_>>(), ["a", "b"]);
+        assert_eq!(
+            l.iter().map(|i| i.text.as_str()).collect::<Vec<_>>(),
+            ["a", "b"]
+        );
         assert_eq!(l[0].when, 3);
         assert_eq!(s.get(l[0].id).unwrap().as_deref(), Some("a"));
         for i in 0..(MAX_ITEMS + 20) {
@@ -290,7 +305,10 @@ mod tests {
     #[test]
     fn password_managers_and_private_copies_are_never_kept() {
         assert!(keep("hello", false, "notepad.exe"));
-        assert!(!keep("hunter2", true, "chrome.exe"), "marked private by the app");
+        assert!(
+            !keep("hunter2", true, "chrome.exe"),
+            "marked private by the app"
+        );
         assert!(!keep("hunter2", false, "KeePassXC.exe"));
         assert!(!keep("hunter2", false, "1Password.exe"));
         assert!(!keep("hunter2", false, "Bitwarden.exe"));
@@ -306,7 +324,12 @@ mod tests {
             item(2, "Invoice 2026-090 total 120 EUR", now - 5 * 86_400),
             item(1, "https://example.com/report", now - 2 * 3600),
         ];
-        let ids = |q: &str| search(&items, q, now).iter().map(|i| i.id).collect::<Vec<_>>();
+        let ids = |q: &str| {
+            search(&items, q, now)
+                .iter()
+                .map(|i| i.id)
+                .collect::<Vec<_>>()
+        };
         assert_eq!(ids("what did I copy an hour ago about the invoice")[0], 3);
         assert_eq!(ids("invoice"), [3, 2], "both match, newest first");
         assert_eq!(ids("2 hours ago")[0], 1);
@@ -319,7 +342,10 @@ mod tests {
     #[test]
     fn the_ai_sees_numbered_items_and_only_real_ids_come_back() {
         let now = 10_000;
-        let items = vec![item(7, "a  b\nc", now - 120), item(5, "old", now - 3 * 86_400)];
+        let items = vec![
+            item(7, "a  b\nc", now - 120),
+            item(5, "old", now - 3 * 86_400),
+        ];
         let (_, user) = ai_prompt(&items, "the abc thing", now);
         assert!(user.contains("[7] (2 min ago) a b c"));
         assert!(user.contains("[5] (3 days ago) old"));

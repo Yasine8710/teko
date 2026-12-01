@@ -1,7 +1,7 @@
 //! Pure Teko logic: no Windows API, fully unit-tested.
 pub mod actions;
-pub mod backup;
 pub mod along;
+pub mod backup;
 pub mod cheatsheet;
 pub mod cliphist;
 pub mod command;

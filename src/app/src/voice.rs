@@ -353,9 +353,10 @@ pub(crate) async fn transcribe_with(
 /// The words from the engine on this PC, or a plain reason.
 pub(crate) async fn local_words(wav: &[u8], lang: &str) -> Result<String, String> {
     let (wav, l) = (wav.to_vec(), lang.to_string());
-    let out = tauri::async_runtime::spawn_blocking(move || crate::local_voice::transcribe(&wav, &l))
-        .await
-        .map_err(|e| e.to_string())?;
+    let out =
+        tauri::async_runtime::spawn_blocking(move || crate::local_voice::transcribe(&wav, &l))
+            .await
+            .map_err(|e| e.to_string())?;
     match out {
         Ok(t) => clean_transcript(&t).ok_or_else(|| "no_speech".to_string()),
         Err(e) => {

@@ -159,7 +159,10 @@ mod tests {
         let mut e = Endpoint::dictation();
         feed(&mut e, 0.0, 300);
         assert!(has(&feed(&mut e, 0.3, 600), Event::Speaking));
-        assert!(!has(&feed(&mut e, 0.0, 2500), Event::Done), "a 2.5 s pause is thinking");
+        assert!(
+            !has(&feed(&mut e, 0.0, 2500), Event::Done),
+            "a 2.5 s pause is thinking"
+        );
         feed(&mut e, 0.3, 500);
         assert!(has(&feed(&mut e, 0.0, 3100), Event::Done));
     }

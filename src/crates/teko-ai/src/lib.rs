@@ -113,10 +113,20 @@ pub enum Role {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Part {
     Text(String),
-    Image { mime: String, data_b64: String },
-    Audio { mime: String, data_b64: String },
+    Image {
+        mime: String,
+        data_b64: String,
+    },
+    Audio {
+        mime: String,
+        data_b64: String,
+    },
     /// A PDF (or another document type the provider reads natively), with its file name.
-    Document { mime: String, name: String, data_b64: String },
+    Document {
+        mime: String,
+        name: String,
+        data_b64: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -413,7 +423,7 @@ async fn one_provider(
                         model: model.clone(),
                         fell_back: i > 0,
                         provider: cfg.provider,
-                    })
+                    });
                 }
                 Err(e @ (AiError::Busy | AiError::Quota)) if !started => e,
                 Err(e) => return Err(e),

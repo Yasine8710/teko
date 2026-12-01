@@ -180,7 +180,11 @@ impl Streamed {
             let total = *p.weights.last().unwrap_or(&1.0);
             if played < acc + len {
                 let at = (played - acc) / len.max(1.0) * total;
-                let k = p.weights.iter().position(|&w| at < w).unwrap_or(p.weights.len() - 1);
+                let k = p
+                    .weights
+                    .iter()
+                    .position(|&w| at < w)
+                    .unwrap_or(p.weights.len() - 1);
                 return Some(p.first + k);
             }
             acc += len;
@@ -286,7 +290,11 @@ impl Live {
         }
         let sure = agree.min(cur.len().saturating_sub(HOLD));
         let n = self.typed.len();
-        let new: Vec<String> = if sure > n { cur[n..sure].to_vec() } else { Vec::new() };
+        let new: Vec<String> = if sure > n {
+            cur[n..sure].to_vec()
+        } else {
+            Vec::new()
+        };
         let type_now = joined(&new, n > 0);
         self.typed.extend(new);
         // Shown from the first word the app does not hold yet (a replaced word shows its new form).
@@ -334,10 +342,18 @@ mod tests {
     #[test]
     fn words_keep_utf16_places() {
         let w = words("  Hi  café 😀ok\tend");
-        let t: Vec<_> = w.iter().map(|w| (w.text.as_str(), w.start, w.end)).collect();
+        let t: Vec<_> = w
+            .iter()
+            .map(|w| (w.text.as_str(), w.start, w.end))
+            .collect();
         assert_eq!(
             t,
-            vec![("Hi", 2, 4), ("café", 6, 10), ("😀ok", 11, 15), ("end", 16, 19)]
+            vec![
+                ("Hi", 2, 4),
+                ("café", 6, 10),
+                ("😀ok", 11, 15),
+                ("end", 16, 19)
+            ]
         );
         assert!(words(" \n ").is_empty());
     }
@@ -399,10 +415,25 @@ mod tests {
 
     #[test]
     fn the_card_sits_right_of_kumo_or_left_when_no_room() {
-        let work = Rect { left: 0, top: 0, right: 1920, bottom: 1040 };
-        let kumo = Rect { left: 500, top: 300, right: 580, bottom: 380 };
+        let work = Rect {
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 1040,
+        };
+        let kumo = Rect {
+            left: 500,
+            top: 300,
+            right: 580,
+            bottom: 380,
+        };
         assert_eq!(card_beside(kumo, (400, 200), 10, work), (590, 292));
-        let edge = Rect { left: 1700, top: 950, right: 1780, bottom: 1030 };
+        let edge = Rect {
+            left: 1700,
+            top: 950,
+            right: 1780,
+            bottom: 1030,
+        };
         assert_eq!(card_beside(edge, (400, 200), 10, work), (1290, 840));
     }
 
@@ -456,7 +487,14 @@ mod tests {
         l.heard("one two three four five");
         assert_eq!(l.typed(), "one two three");
         let h = l.heard("one two");
-        assert_eq!(h, Heard { erase: 0, type_now: String::new(), waiting: String::new() });
+        assert_eq!(
+            h,
+            Heard {
+                erase: 0,
+                type_now: String::new(),
+                waiting: String::new()
+            }
+        );
     }
 
     #[test]
@@ -475,12 +513,25 @@ mod tests {
         l.heard("all good here");
         l.heard("all good here now");
         let f = l.finish("all good here now.");
-        assert_eq!((f.erase, f.add.as_str(), f.tail.as_str()), (0, " here now.", " here now."));
+        assert_eq!(
+            (f.erase, f.add.as_str(), f.tail.as_str()),
+            (0, " here now.", " here now.")
+        );
 
         let mut l = Live::new();
         let f = l.finish("Only at the end.");
-        assert_eq!((f.erase, f.add.as_str(), f.tail.as_str()), (0, "Only at the end.", "Only at the end."));
+        assert_eq!(
+            (f.erase, f.add.as_str(), f.tail.as_str()),
+            (0, "Only at the end.", "Only at the end.")
+        );
         let mut l = Live::new();
-        assert_eq!(l.finish(""), Fix { erase: 0, add: String::new(), tail: String::new() });
+        assert_eq!(
+            l.finish(""),
+            Fix {
+                erase: 0,
+                add: String::new(),
+                tail: String::new()
+            }
+        );
     }
 }

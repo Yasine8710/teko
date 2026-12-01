@@ -3,6 +3,7 @@
 // events: the ring fans out, the action under the cursor grows, and a drop plays the catch
 // (Mist or Inhale) into Kumo before Rust does the file work (drop_run).
 import { init, t } from "../i18n.js";
+import { openRun } from "./fan.js";
 
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
@@ -49,12 +50,38 @@ let lastLook = 0;
 let timer = 0;
 const K = () => ({ x: S.kumo[0], y: S.kumo[1], s: S.kumo[2] });
 
+const PETAL_AIR = 44; // half a petal at its 1.25 aimed size, plus room to breathe at the screen edge
+const PETAL_GAP = 62; // centre to centre along the ring
+
+/** The ring's radius and angles: 120 degrees centred toward the middle of the screen, but only in
+ *  directions where a whole petal stays on screen (Kumo docked in a corner or at an edge), a
+ *  little wider when the open directions are too narrow to hold them all. */
+export function fan(room, n, base, toward) {
+  const want = (2 * Math.PI) / 3;
+  for (let R = base; R <= base + 240; R += 8) {
+    const run = openRun(room, R, PETAL_AIR);
+    if (!run) continue;
+    const need = n < 2 ? 0 : ((n - 1) * PETAL_GAP) / R;
+    if (run.span < need) continue;
+    const span = Math.min(run.span, Math.max(need, want));
+    if (run.full) return { R, from: toward - span / 2, span };
+    // as close to `toward` as the open directions allow
+    const lo = run.from + span / 2;
+    const hi = run.from + run.span - span / 2;
+    const d = (((toward - lo) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI); // toward, going round from lo
+    const mid = d <= hi - lo ? lo + d : d - (hi - lo) < 2 * Math.PI - d ? hi : lo;
+    return { R, from: mid - span / 2, span };
+  }
+  return { R: base, from: toward - want / 2, span: want }; // a screen too small for any of this
+}
+
 function layout() {
   const k = K();
   const n = S.ring.length;
-  const R = Math.max(96, k.s * 0.9 + 52);
+  const room = { left: k.x, right: innerWidth - k.x, up: k.y, down: innerHeight - k.y };
+  const { R, from, span } = fan(room, n, Math.max(96, k.s * 0.9 + 52), S.toward);
   petals = S.ring.map((id, i) => {
-    const a = S.toward + (n < 2 ? 0 : ((i / (n - 1)) - 0.5) * (Math.PI * 2 / 3));
+    const a = from + (n < 2 ? span / 2 : (i / (n - 1)) * span);
     return { id, x: Math.cos(a) * R, y: Math.sin(a) * R };
   });
   $("ring").style.left = `${k.x}px`;
@@ -101,8 +128,10 @@ function move(x, y) {
   if (h) {
     tag.textContent = h === "smart" ? t("drop.ask") : h === "shred" ? t("drop.shred_tag") : t(`drop.a.${h}`);
     tag.classList.toggle("red", h === "shred");
-    tag.style.left = `${x}px`;
-    tag.style.top = `${y - 30}px`;
+    // centred above the cursor (CSS), kept inside the screen
+    const w = tag.offsetWidth, th = tag.offsetHeight;
+    tag.style.left = `${Math.min(Math.max(x, w / 2 + 8), innerWidth - w / 2 - 8)}px`;
+    tag.style.top = `${Math.max(y - 30, th + 8)}px`;
   }
   const now = Date.now();
   if (now - lastLook > 60) { lastLook = now; invoke("drop_look").catch(() => {}); }

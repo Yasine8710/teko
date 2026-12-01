@@ -80,6 +80,41 @@ def test_the_ring_fans_toward_the_screen_and_dims_what_the_file_cannot_do(browse
     d.page.screenshot(path=str(OUT / "99-drop-ring.png"))
 
 
+# Kumo docked bottom-right on a 1920x1080 screen (centre 72 px from both edges): the page is
+# clipped to the screen there, and the middle of the screen is up and to the left.
+CORNERS = {
+    "bottom-right": ([568, 568, 72], math.atan2(540 - 1008, 960 - 1848)),
+    "top-left": ([72, 72, 72], math.atan2(540 - 72, 960 - 72)),
+    "bottom-left": ([72, 568, 72], math.atan2(540 - 1008, 960 - 72)),
+    "right-edge": ([568, 320, 72], math.pi),
+}
+
+
+def test_every_action_stays_on_screen_when_kumo_sits_in_a_corner(browser, base):
+    for where, (kumo, toward) in CORNERS.items():
+        for ring in (SCENE["ring"], SCENE["ring"] + ["read"]):
+            d = Drop(browser, base, [TXT], scene={**SCENE, "kumo": kumo, "toward": toward, "ring": ring})
+            d.drag("enter", kumo[0] - 40, kumo[1] - 40, [TXT["path"]])
+            d.page.wait_for_timeout(450)
+            pts = [d.petal(a) for a in ring]
+            for a, (x, y) in zip(ring, pts):
+                # whole petal on the page, even at its 1.25 aimed size (26 px radius x 1.25)
+                assert 33 <= x <= 640 - 33 and 33 <= y <= 640 - 33, f"{where}: {a} at {(x, y)} is off screen"
+                assert ((x - kumo[0]) ** 2 + (y - kumo[1]) ** 2) ** 0.5 >= 36 + 26, f"{where}: {a} touches Kumo"
+            for i, p in enumerate(pts):
+                for q in pts[i + 1:]:
+                    assert ((p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2) ** 0.5 >= 56, f"{where}: petals overlap {pts}"
+            x, y = d.petal(ring[-1])
+            d.drag("over", x, y)
+            assert d.js("document.querySelector('.petal.hot')?.dataset.a") == ring[-1], "the last action can still be aimed at"
+            tag = d.js("(() => { const r = document.getElementById('tag').getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; })()")
+            assert tag[0] >= 0 and tag[1] >= 0 and tag[2] <= 640 and tag[3] <= 640, f"{where}: the name is cut off {tag}"
+            if where == "bottom-right" and len(ring) == 6:
+                d.page.screenshot(path=str(OUT / "99-drop-corner.png"))
+            d.page.close()
+            OPEN.remove(d)
+
+
 def test_dropping_on_shred_runs_it_after_the_catch_and_undo_brings_it_back(browser, base):
     d = Drop(browser, base, [TXT], run={"action": "shred", "count": 1, "out": [], "text": None, "undo": 77, "secs": 5})
     d.drag("enter", 500, 500, [TXT["path"]])

@@ -415,3 +415,8 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] With text selected, Ask "make this shorter": answered about the text, never a job.
 - [ ] Voice "show me how to change the wallpaper" still offers the choice screen (or follows Settings); voice "do it for me" jobs skip it.
 - [ ] Two monitors and 150% scale: Kumo lands beside the right control, the frame fits the window.
+
+## Kumo in a corner: choices stay on screen
+- [ ] Kumo docked bottom-right: drag a file onto Kumo. Every drop choice is fully on screen (fanned up-left), the name above the cursor is never cut off.
+- [ ] Same with Kumo docked top-left and bottom-left, and with 6 drop actions in Settings.
+- [ ] Kumo docked in a corner: open the Teko menu in each style (Ring, Arc, Dial). No choice is cut off; the selected choice's name does not cover another choice.

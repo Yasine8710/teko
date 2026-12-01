@@ -253,6 +253,55 @@ def test_dial_shows_five_turns_with_arrows_and_wheel(browser, base):
     assert runs(b) == [{"kind": "run", "id": "summarize"}], "a digit picks that numbered choice even when it is hidden"
 
 
+# Pebble docked in each corner and at an edge: room is what the screen leaves on each side of its centre.
+CORNERS = {
+    "bottom-right": {"left": 1800, "right": 60, "up": 960, "down": 60, "half": 32},
+    "top-left": {"left": 60, "right": 1800, "up": 60, "down": 960, "half": 32},
+    "bottom-left": {"left": 60, "right": 1800, "up": 960, "down": 60, "half": 32},
+    "right-edge": {"left": 1800, "right": 60, "up": 480, "down": 480, "half": 32},
+}
+
+
+def test_every_choice_stays_on_screen_when_pebble_sits_in_a_corner(browser, base):
+    for style in ["ring", "dial", "arc"]:
+        for where, room in CORNERS.items():
+            b = menu(browser, base, style, room=room)
+            need = need_of(b)
+            assert need[0] <= room["left"] and need[1] <= room["right"] and need[2] <= room["up"] and need[3] <= room["down"], (style, where, need)
+            a = anchor(b)
+            shown = [i for i in items(b) if i["scale"] in ("none", "") or float(i["scale"]) > 0.01]
+            for i in shown:
+                # window edges are the screen edges here: the window is exactly `need` around Pebble
+                assert i["cx"] - i["w"] / 2 >= a["x"] - need[0] - 1 and i["cx"] + i["w"] / 2 <= a["x"] + need[1] + 1, (style, where, i)
+                assert i["cy"] - i["h"] / 2 >= a["y"] - need[2] - 1 and i["cy"] + i["h"] / 2 <= a["y"] + need[3] + 1, (style, where, i)
+                assert ((i["cx"] - a["x"]) ** 2 + (i["cy"] - a["y"]) ** 2) ** 0.5 >= 32 + 23, f"{style} {where}: {i['label']} touches Pebble"
+            if style != "arc":
+                for n, x in enumerate(shown):
+                    for y in shown[n + 1:]:
+                        assert ((x["cx"] - y["cx"]) ** 2 + (x["cy"] - y["cy"]) ** 2) ** 0.5 >= 46 * 0.72, f"{style} {where}: {x['label']} overlaps {y['label']}"
+                say = b.page.evaluate("() => { const r = document.querySelector('.menu-say').getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }")
+                assert say[0] >= a["x"] - need[0] - 1 and say[2] <= a["x"] + need[1] + 1, (style, where, say)
+                assert say[1] >= a["y"] - need[2] - 1 and say[3] <= a["y"] + need[3] + 1, (style, where, say)
+                for i in shown:
+                    clear = say[2] <= i["cx"] - i["w"] / 2 or say[0] >= i["cx"] + i["w"] / 2 or say[3] <= i["cy"] - i["h"] / 2 or say[1] >= i["cy"] + i["h"] / 2
+                    assert clear, f"{style} {where}: the name covers {i['label']}"
+            if where == "bottom-right":
+                b.shot(f"73-menu-{style}-corner.png")
+            b.page.close()
+            OPEN.remove(b)
+
+
+def test_a_corner_ring_still_picks_by_direction(browser, base):
+    b = menu(browser, base, room=CORNERS["bottom-right"])
+    a, got = anchor(b), items(b)
+    assert all(i["cx"] <= a["x"] + 30 and i["cy"] <= a["y"] + 30 for i in got), "the ring fans up and to the left"
+    b.page.mouse.move(a["x"] - 50, a["y"] - 50)
+    b.page.mouse.move(a["x"] - 53, a["y"] - 52)
+    target = got[4]
+    b.page.mouse.move(target["cx"], target["cy"], steps=4)
+    assert selected(b) == [target["label"]]
+
+
 def test_a_pick_hands_the_window_to_the_card(browser, base):
     b = menu(browser, base)
     resizes = len(b.calls("bubble_resize"))

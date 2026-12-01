@@ -128,6 +128,14 @@ pub struct Settings {
     pub pebble_life: crate::life::LifeConfig,
     /// Which mascot floats beside the text: kumo, pebble, sprout, nova or mochi (anything else is kumo).
     pub pebble_mascot: String,
+    /// Kumo catches files dragged onto it (Settings > Kumo). Off by default.
+    pub pebble_drop: bool,
+    /// How Kumo takes a dropped file in: "mist" or "inhale" (anything else is mist).
+    pub pebble_drop_catch: String,
+    /// The actions in the ring, in order, at most `drop::MAX_RING` (see `drop::Action`).
+    pub pebble_drop_actions: Vec<String>,
+    /// Seconds Shred waits before deleting for good; 0 deletes at once.
+    pub pebble_drop_undo: u32,
     /// 0 for a file written before Orbit's shortcuts were adopted; `load` migrates it once.
     #[serde(default = "no_keys_version")]
     pub keys_version: u32,
@@ -194,6 +202,13 @@ impl Default for Settings {
             menu_style: MenuStyle::Ring,
             pebble_life: crate::life::LifeConfig::default(),
             pebble_mascot: "kumo".into(),
+            pebble_drop: false,
+            pebble_drop_catch: "mist".into(),
+            pebble_drop_actions: crate::drop::DEFAULT_RING
+                .iter()
+                .map(|a| a.to_string())
+                .collect(),
+            pebble_drop_undo: 5,
             keys_version: KEYS_VERSION,
         }
     }
@@ -604,6 +619,34 @@ mod tests {
         };
         save(&p, &s).unwrap();
         assert_eq!(load(&p).pebble_mascot, "mochi");
+    }
+
+    #[test]
+    fn kumo_drop_is_off_by_default_and_round_trips() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("settings.json");
+        fs::write(&p, r#"{"dock":"top_left"}"#).unwrap();
+        let old = load(&p);
+        assert!(
+            !old.pebble_drop,
+            "an older file never starts catching files"
+        );
+        assert_eq!(old.pebble_drop_catch, "mist");
+        assert_eq!(old.pebble_drop_actions, crate::drop::DEFAULT_RING);
+        assert_eq!(old.pebble_drop_undo, 5);
+        let s = Settings {
+            pebble_drop: true,
+            pebble_drop_catch: "inhale".into(),
+            pebble_drop_actions: vec!["zip".into(), "read".into()],
+            pebble_drop_undo: 10,
+            ..Default::default()
+        };
+        save(&p, &s).unwrap();
+        let back = load(&p);
+        assert!(back.pebble_drop);
+        assert_eq!(back.pebble_drop_catch, "inhale");
+        assert_eq!(back.pebble_drop_actions, ["zip", "read"]);
+        assert_eq!(back.pebble_drop_undo, 10);
     }
 
     #[test]

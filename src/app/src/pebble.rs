@@ -275,3 +275,24 @@ pub fn rest(show: bool) {
         }
     });
 }
+
+/// Eyes on screen point `at`, or straight ahead.
+pub fn look(at: Option<(i32, i32)>) {
+    with(|p| {
+        let _ = p.look_at(at);
+    });
+}
+
+/// One of Kumo's moves now (the catch of a dropped file).
+pub fn play(g: Gesture) {
+    with(|p| p.play(g));
+}
+
+/// Kumo takes file drags (with a hook) or stops (None). Main thread.
+pub fn accept_drops(hook: Option<Box<dyn Fn(teko_pebble::drop::Drag)>>) {
+    with(|p| {
+        if let Err(e) = teko_pebble::drop::accept(p.hwnd(), hook) {
+            log(&format!("kumo drop target failed: {e}"));
+        }
+    });
+}

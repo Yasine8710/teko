@@ -68,6 +68,21 @@ pub fn user_folders() -> Vec<PathBuf> {
     .collect()
 }
 
+/// Where Kumo drop tidies things to (the known folders, wherever Windows or OneDrive moved them).
+pub fn homes() -> teko_core::drop::Homes {
+    let home = std::env::var_os("USERPROFILE")
+        .map(PathBuf::from)
+        .unwrap_or_default();
+    let get = |id: &GUID, name: &str| known_folder(id).unwrap_or_else(|| home.join(name));
+    teko_core::drop::Homes {
+        documents: get(&FOLDERID_Documents, "Documents"),
+        pictures: get(&FOLDERID_Pictures, "Pictures"),
+        videos: get(&FOLDERID_Videos, "Videos"),
+        music: get(&FOLDERID_Music, "Music"),
+        downloads: get(&FOLDERID_Downloads, "Downloads"),
+    }
+}
+
 /// Windows Search only, over the same user folders. None when the index did not answer in
 /// time or failed.
 pub fn find_indexed(query: &str, limit: usize, timeout: Duration) -> Option<Vec<FileHit>> {

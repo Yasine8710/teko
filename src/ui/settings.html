@@ -67,6 +67,8 @@
   .life-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px 20px; margin-top: 12px; }
   .life-groups h4 { margin: 0 0 4px; font-size: 11.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
   .life-groups label { display: flex; gap: 8px; align-items: center; padding: 3px 0; font-size: 13px; }
+  .drop-ring { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 4px 20px; margin-top: 10px; }
+  .drop-ring label { display: flex; gap: 8px; align-items: center; padding: 3px 0; font-size: 13px; }
   .life-show { display: block; }
   #life-moves { display: grid; gap: 10px; margin-top: 10px; }
   #life-moves .group { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
@@ -404,6 +406,28 @@
           <option value="dial" data-i18n="menu.dial"></option>
         </select>
       </div>
+    </div>
+    </div></div>
+    <div class="grp"><h2 data-i18n="set.grp.drop"></h2><div class="gcard">
+    <div class="row">
+      <div><label class="label" for="pebble_drop" data-i18n="set.drop"></label><div class="help" data-i18n="set.drop.help"></div></div>
+      <div class="ctl"><input type="checkbox" id="pebble_drop"></div>
+    </div>
+    <div class="row drop-more">
+      <div><label class="label" for="pebble_drop_catch" data-i18n="set.drop_catch"></label><div class="help" data-i18n="set.drop_catch.help"></div></div>
+      <div class="ctl">
+        <select id="pebble_drop_catch">
+          <option value="mist" data-i18n="drop.catch.mist"></option>
+          <option value="inhale" data-i18n="drop.catch.inhale"></option>
+        </select>
+      </div>
+    </div>
+    <div class="row drop-more">
+      <div style="width: 100%"><div class="label" id="drop-ring-label" data-i18n="set.drop_ring"></div><div class="help" id="drop-ring-help"></div><div class="drop-ring" id="drop-ring" role="group" aria-labelledby="drop-ring-label"></div></div>
+    </div>
+    <div class="row drop-more">
+      <div><label class="label" for="pebble_drop_undo" data-i18n="set.drop_undo"></label><div class="help" data-i18n="set.drop_undo.help"></div></div>
+      <div class="ctl"><select id="pebble_drop_undo"><option value="0"></option><option value="3"></option><option value="5"></option><option value="10"></option></select></div>
     </div>
     </div></div>
     <div class="grp"><h2 data-i18n="set.grp.personality"></h2><div class="gcard">

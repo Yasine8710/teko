@@ -1,16 +1,19 @@
 //! Chat: threads and messages in the local SQLite history, streamed answers and attachments.
-//! Image bytes are sent to the provider once and never stored; only a descriptor is kept.
+//! Image, PDF and voice bytes are sent to the provider once and never stored; only a descriptor
+//! is kept (a voice note keeps its transcript). Office files arrive as their extracted text.
 
 use crate::{log, State};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 use teko_ai::{stream_resilient, AiError, CancellationToken, ChatRequest, Message, Part, Role};
 use teko_core::history::{self, Store};
+use teko_core::office::{self, OfficeError};
 use teko_core::settings::Settings;
+use teko_win::audio::{AudioError, Recorder};
 
 const LABEL: &str = "chat";
 const SYSTEM: &str = "You are Teko, a friendly assistant on the user's Windows PC. Answer clearly \
@@ -22,6 +25,13 @@ const MAX_ATTACHMENTS: usize = 6;
 /// Base64 length of a 5 MB image.
 const MAX_IMAGE_B64: usize = 7_000_000;
 const MAX_TEXT_BYTES: usize = 200_000;
+/// Base64 length of a 10 MB PDF.
+const MAX_PDF_B64: usize = 14_000_000;
+/// Base64 length of a 15 MB Word, PowerPoint or Excel file.
+const MAX_OFFICE_B64: usize = 21_000_000;
+const MAX_VOICE_CHARS: usize = 20_000;
+const MAX_WAVE_BARS: usize = 64;
+const MAX_VOICE_MS: u32 = 15 * 60 * 1000;
 const MAX_NAME_CHARS: usize = 120;
 const IMAGE_TYPES: [&str; 4] = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 /// Screenshots are shrunk to this longest edge, then further until the PNG is small enough.
@@ -34,6 +44,8 @@ pub struct ChatState {
     runs: Mutex<HashMap<u64, CancellationToken>>,
     /// A thread "Continue in chat" made before the window existed; the window takes it on load.
     pending: Mutex<Option<i64>>,
+    /// The voice note being recorded and when it started.
+    rec: Mutex<Option<(Recorder, Instant)>>,
 }
 
 impl ChatState {
@@ -140,10 +152,12 @@ fn message_text(content: &str, attachments: &Value) -> String {
         match (a["kind"].as_str(), a["text"].as_str()) {
             (Some("text"), Some(t)) => out.push_str(&format!("\n\n[File: {name}]\n{t}")),
             (Some("image"), _) => out.push_str(&format!("\n\n[An image was attached: {name}]")),
+            (Some("pdf"), _) => out.push_str(&format!("\n\n[A PDF was attached: {name}]")),
+            (Some("voice"), Some(t)) => out.push_str(&format!("\n\n[Voice note]\n{t}")),
             _ => {}
         }
     }
-    out
+    out.trim_start().to_string()
 }
 
 const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -179,12 +193,17 @@ fn is_base64(s: &str) -> bool {
 
 #[derive(Deserialize, Serialize, Clone, Debug)]
 pub struct AttachmentIn {
-    /// "image" (base64 `data` + `mime`) or "text" (the file's text in `data`).
+    /// "image" or "pdf" (base64 `data` + `mime`), "text" (the file's text in `data`) or "voice"
+    /// (the transcript in `data`, plus its length and level bars for the bubble).
     pub kind: String,
     pub name: String,
     #[serde(default)]
     pub mime: Option<String>,
     pub data: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dur_ms: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wave: Option<Vec<u8>>,
 }
 
 /// Refuses anything the UI should not have sent. Err is a UI code: too_big or generic.
@@ -212,22 +231,56 @@ fn validate_attachments(list: &[AttachmentIn]) -> Result<(), &'static str> {
                     return Err("too_big");
                 }
             }
+            "pdf" => {
+                if a.mime.as_deref() != Some("application/pdf") || !is_base64(&a.data) {
+                    return Err("generic");
+                }
+                if a.data.len() > MAX_PDF_B64 {
+                    return Err("too_big");
+                }
+            }
+            "voice" => {
+                if a.data.trim().is_empty()
+                    || a.data.chars().count() > MAX_VOICE_CHARS
+                    || a.wave.as_ref().is_some_and(|w| w.len() > MAX_WAVE_BARS)
+                    || a.dur_ms.is_some_and(|d| d > MAX_VOICE_MS)
+                {
+                    return Err("generic");
+                }
+            }
             _ => return Err("generic"),
         }
     }
     Ok(())
 }
 
-/// What is stored: image bytes never, text files in full (later turns still need them).
+/// What is stored: image and PDF bytes never, text files and voice transcripts in full (later
+/// turns still need them).
 fn descriptors(list: &[AttachmentIn]) -> Value {
     Value::Array(
         list.iter()
             .map(|a| match a.kind.as_str() {
                 "text" => json!({"kind": "text", "name": a.name, "text": a.data}),
+                "pdf" => json!({"kind": "pdf", "name": a.name}),
+                "voice" => json!({
+                    "kind": "voice", "name": a.name, "text": a.data,
+                    "dur_ms": a.dur_ms.unwrap_or(0), "wave": a.wave.clone().unwrap_or_default()
+                }),
                 _ => json!({"kind": "image", "name": a.name}),
             })
             .collect(),
     )
+}
+
+/// What names a new thread: the typed text, else a voice note's words, else the first file name.
+fn title_source<'a>(text: &'a str, list: &'a [AttachmentIn]) -> &'a str {
+    if !text.trim().is_empty() {
+        return text;
+    }
+    list.iter()
+        .find(|a| a.kind == "voice")
+        .or(list.first())
+        .map_or("", |a| if a.kind == "voice" { &a.data } else { &a.name })
 }
 
 // ---------- DTOs ----------
@@ -291,6 +344,7 @@ fn current_provider(state: &State) -> String {
 pub fn open_window(app: &AppHandle) {
     if let Some(w) = app.get_webview_window(LABEL) {
         let _ = w.unminimize();
+        let _ = w.center();
         let _ = w.show();
         let _ = w.set_focus();
         let _ = app.emit_to(LABEL, "chat://show", ());
@@ -308,8 +362,9 @@ pub fn open_window(app: &AppHandle) {
     .decorations(false)
     .transparent(true)
     .shadow(false)
-    .inner_size(1000.0, 720.0)
-    .min_inner_size(700.0, 540.0)
+    // A fixed card in the middle of the screen (centred again on every open).
+    .inner_size(760.0, 700.0)
+    .resizable(false)
     .disable_drag_drop_handler()
     .center()
     .build();
@@ -526,7 +581,10 @@ pub fn chat_send(
                     Some((t, msgs)) => (t, msgs),
                     None => return Ok(None),
                 },
-                None => (st.new_thread(&title_from(&text), &new_model)?, vec![]),
+                None => (
+                    st.new_thread(&title_from(title_source(&text, &attachments)), &new_model)?,
+                    vec![],
+                ),
             };
             st.add_message(t.id, "user", &text, &descriptors(&attachments))?;
             let turns: Vec<Turn> = earlier
@@ -547,12 +605,18 @@ pub fn chat_send(
         cfg.model = m;
     }
 
-    // The new message: its text and text files inline, images as image parts.
+    // The new message: its text, text files and voice transcripts inline, images and PDFs as parts.
     let mut now_text = text.clone();
     let mut parts = Vec::new();
     for a in &attachments {
         match a.kind.as_str() {
             "text" => now_text.push_str(&format!("\n\n[File: {}]\n{}", a.name, a.data)),
+            "voice" => now_text.push_str(&format!("\n\n[Voice note]\n{}", a.data)),
+            "pdf" => parts.push(Part::Document {
+                mime: "application/pdf".into(),
+                name: a.name.clone(),
+                data_b64: a.data.clone(),
+            }),
             _ => parts.push(Part::Image {
                 mime: a.mime.clone().unwrap_or_default(),
                 data_b64: a.data.clone(),
@@ -562,7 +626,7 @@ pub fn chat_send(
     let mut turns = history_turns;
     turns.push(Turn {
         role: Role::User,
-        text: now_text.clone(),
+        text: now_text.trim_start().to_string(),
     });
     let turns = trim_context(turns, MAX_CONTEXT_MSGS, MAX_CONTEXT_CHARS);
     let last = turns.len().saturating_sub(1);
@@ -696,10 +760,168 @@ pub async fn chat_screenshot(app: AppHandle) -> Result<AttachmentIn, String> {
                 name: "screenshot.png".into(),
                 mime: Some("image/png".into()),
                 data: base64(&png),
+                dur_ms: None,
+                wave: None,
             });
         }
         edge = edge * 3 / 4;
     }
+}
+
+/// A Word, PowerPoint or Excel file from the window (base64) as a text attachment. Errors are UI
+/// codes: too_big, empty_file, unreadable.
+#[tauri::command]
+pub async fn chat_read_file(name: String, data: String) -> Result<AttachmentIn, String> {
+    if data.len() > MAX_OFFICE_B64 {
+        return Err("too_big".into());
+    }
+    let ext = name
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    let text = tauri::async_runtime::spawn_blocking(move || {
+        let bytes = office::decode_base64(&data).ok_or(OfficeError::Broken)?;
+        office::extract(&ext, &bytes)
+    })
+    .await
+    .map_err(|_| "unreadable".to_string())?
+    .map_err(|e| {
+        match e {
+            OfficeError::Empty => "empty_file",
+            _ => "unreadable",
+        }
+        .to_string()
+    })?;
+    Ok(AttachmentIn {
+        kind: "text".into(),
+        name,
+        mime: None,
+        data: cut_bytes(text, MAX_TEXT_BYTES),
+        dur_ms: None,
+        wave: None,
+    })
+}
+
+/// `s` cut to at most `max` bytes on a character boundary.
+fn cut_bytes(mut s: String, max: usize) -> String {
+    if s.len() > max {
+        let mut i = max;
+        while !s.is_char_boundary(i) {
+            i -= 1;
+        }
+        s.truncate(i);
+    }
+    s
+}
+
+/// Opens the microphone for a voice note. The level goes to the window as `chat://level` about
+/// 20 times a second. Errors are UI codes (`err.<code>`): voice_provider, no_key, no_mic,
+/// mic_blocked, mic_muted, mic_failed.
+#[tauri::command]
+pub async fn chat_rec_start(app: AppHandle) -> Result<(), String> {
+    let s = app
+        .state::<State>()
+        .0
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    if s.provider != "gemini" {
+        return Err("voice_provider".into());
+    }
+    if crate::bubble::needs_key(&s.provider) {
+        return Err("no_key".into());
+    }
+    let device = (!s.mic.is_empty()).then(|| s.mic.clone());
+    let app2 = app.clone();
+    let rec = tauri::async_runtime::spawn_blocking(move || {
+        let meter = |app: AppHandle| {
+            move |level: f32| {
+                let _ = app.emit_to(LABEL, "chat://level", level);
+            }
+        };
+        // A chosen microphone that is gone falls back to the default.
+        Recorder::start(device.clone(), meter(app2.clone())).or_else(|e| match (&device, &e) {
+            (Some(_), AudioError::NoMicrophone) => Recorder::start(None, meter(app2)),
+            _ => Err(e),
+        })
+    })
+    .await
+    .map_err(|_| "mic_failed".to_string())?
+    .map_err(|e| {
+        log(&format!("chat voice note: microphone failed: {e:?}"));
+        crate::voice::mic_notice(&e).to_string()
+    })?;
+    *app.state::<ChatState>()
+        .rec
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = Some((rec, Instant::now()));
+    Ok(())
+}
+
+#[derive(Serialize)]
+pub struct VoiceNote {
+    transcript: String,
+    dur_ms: u32,
+    /// The recording as base64 WAV, for playing it back in this window only.
+    audio: String,
+}
+
+/// Stops the voice note and writes down what was said. Errors: no_speech, a microphone code, or
+/// the AI's own words.
+#[tauri::command]
+pub async fn chat_rec_stop(app: AppHandle) -> Result<VoiceNote, String> {
+    let taken = app
+        .state::<ChatState>()
+        .rec
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take();
+    let Some((rec, started)) = taken else {
+        return Err("generic".into());
+    };
+    let dur_ms = u32::try_from(started.elapsed().as_millis()).unwrap_or(MAX_VOICE_MS);
+    let wav = tauri::async_runtime::spawn_blocking(move || rec.stop())
+        .await
+        .map_err(|_| "mic_failed".to_string())?
+        .map_err(|e| crate::voice::mic_notice(&e).to_string())?;
+    if crate::voice::too_short(wav.len()) {
+        return Err("no_speech".into());
+    }
+    let transcript = crate::voice::transcribe(&app, &wav).await?;
+    Ok(VoiceNote {
+        transcript: transcript.chars().take(MAX_VOICE_CHARS).collect(),
+        dur_ms: dur_ms.min(MAX_VOICE_MS),
+        audio: base64(&wav),
+    })
+}
+
+/// The person's mascot in each mood the chat shows, as SVG markup Teko draws itself.
+#[tauri::command]
+pub fn chat_mascot(state: tauri::State<State>) -> HashMap<&'static str, String> {
+    use teko_pebble::Mood;
+    let id = state
+        .0
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .pebble_mascot
+        .clone();
+    let m = teko_pebble::Mascot::from_id(&id);
+    [
+        ("idle", Mood::Idle),
+        ("listening", Mood::Listening),
+        ("thinking", Mood::Thinking),
+        ("happy", Mood::Happy),
+        ("oops", Mood::Oops),
+    ]
+    .into_iter()
+    .map(|(k, mood)| (k, teko_pebble::mood::mood_svg(m, mood, (0, 0), false)))
+    .collect()
+}
+
+/// Throws the voice note away.
+#[tauri::command]
+pub fn chat_rec_cancel(chat: tauri::State<ChatState>) {
+    chat.rec.lock().unwrap_or_else(|e| e.into_inner()).take();
 }
 
 #[cfg(test)]
@@ -792,7 +1014,69 @@ mod tests {
             name: name.into(),
             mime: mime.map(String::from),
             data: data.into(),
+            dur_ms: None,
+            wave: None,
         }
+    }
+
+    fn voice(text: &str) -> AttachmentIn {
+        AttachmentIn {
+            dur_ms: Some(4200),
+            wave: Some(vec![10, 80, 40]),
+            ..att("voice", "Voice note", None, text)
+        }
+    }
+
+    #[test]
+    fn pdfs_and_voice_notes_are_checked() {
+        let pdf = |mime, data: &str| att("pdf", "r.pdf", mime, data);
+        assert!(validate_attachments(&[pdf(Some("application/pdf"), "JVBE")]).is_ok());
+        assert_eq!(validate_attachments(&[pdf(None, "JVBE")]), Err("generic"));
+        assert_eq!(validate_attachments(&[pdf(Some("application/pdf"), "%PDF")]), Err("generic"));
+        let big = pdf(Some("application/pdf"), &"A".repeat(MAX_PDF_B64 + 4));
+        assert_eq!(validate_attachments(&[big]), Err("too_big"));
+        assert!(validate_attachments(&[voice("call mum")]).is_ok());
+        assert_eq!(validate_attachments(&[voice("  ")]), Err("generic"));
+        let long = AttachmentIn { wave: Some(vec![1; MAX_WAVE_BARS + 1]), ..voice("x") };
+        assert_eq!(validate_attachments(&[long]), Err("generic"));
+        let slow = AttachmentIn { dur_ms: Some(MAX_VOICE_MS + 1), ..voice("x") };
+        assert_eq!(validate_attachments(&[slow]), Err("generic"));
+    }
+
+    #[test]
+    fn pdfs_and_voice_notes_are_stored_without_bytes_and_read_back() {
+        let d = descriptors(&[
+            att("pdf", "r.pdf", Some("application/pdf"), "JVBE"),
+            voice("call mum"),
+        ]);
+        assert_eq!(
+            d,
+            json!([{"kind":"pdf","name":"r.pdf"},
+                   {"kind":"voice","name":"Voice note","text":"call mum","dur_ms":4200,"wave":[10,80,40]}])
+        );
+        assert_eq!(
+            message_text("", &d),
+            "[A PDF was attached: r.pdf]
+
+[Voice note]
+call mum"
+        );
+    }
+
+    #[test]
+    fn a_new_thread_is_named_by_text_then_voice_then_file() {
+        let list = [att("pdf", "r.pdf", Some("application/pdf"), "JVBE"), voice("call mum")];
+        assert_eq!(title_source("hi", &list), "hi");
+        assert_eq!(title_source(" ", &list), "call mum");
+        assert_eq!(title_source("", &list[..1]), "r.pdf");
+        assert_eq!(title_source("", &[]), "");
+    }
+
+    #[test]
+    fn cut_bytes_keeps_whole_characters() {
+        assert_eq!(cut_bytes("héllo".into(), 2), "h");
+        assert_eq!(cut_bytes("héllo".into(), 3), "hé");
+        assert_eq!(cut_bytes("abc".into(), 10), "abc");
     }
 
     #[test]

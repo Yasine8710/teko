@@ -298,7 +298,7 @@ fn open_bubble(app: &AppHandle, voice: u64, notice: Option<&'static str>) {
 }
 
 /// Plain-words error for the bubble.
-async fn transcribe(app: &AppHandle, wav: &[u8]) -> Result<String, String> {
+pub(crate) async fn transcribe(app: &AppHandle, wav: &[u8]) -> Result<String, String> {
     transcribe_with(app, wav, SYSTEM).await
 }
 

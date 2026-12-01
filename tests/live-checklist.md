@@ -407,3 +407,11 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Tidy up a screenshot from the Desktop: it moves to Pictures, Undo moves it back.
 - [ ] Zip a folder: folder.zip appears beside it. Copy path pastes the full path. Extract text on a screenshot shows its words, Copy copies them.
 - [ ] Drag a file away from Kumo without dropping: the ring closes and Kumo goes back to rest. Clicking the empty area closes a card or note.
+
+## Ask: do it for me, show me where (Kumo flies)
+- [ ] Nothing selected, open the menu, Ask: "show me where dark mode is" in Settings. Kumo flies beside the control, it lights up, Kumo looks at it; you click; next step.
+- [ ] Ask in Notepad: "save this as a file for me" (or "export this as a PDF for me" in an app that has it). A glowing frame says "Teko is doing it · Esc to stop", each press ripples, Esc stops at once.
+- [ ] Ask "open spotify" (any app): the command card opens it. Ask "what is the capital of Peru?": answered in the bubble as before.
+- [ ] With text selected, Ask "make this shorter": answered about the text, never a job.
+- [ ] Voice "show me how to change the wallpaper" still offers the choice screen (or follows Settings); voice "do it for me" jobs skip it.
+- [ ] Two monitors and 150% scale: Kumo lands beside the right control, the frame fits the window.

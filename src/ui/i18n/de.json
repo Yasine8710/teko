@@ -633,6 +633,7 @@
   "find.off": "Finder ist in den Einstellungen ausgeschaltet.",
   "guide.step": "Schritt {n}",
   "guide.stop": "stoppen",
+  "guide.driving": "Teko erledigt es · Esc zum Stoppen",
   "set.guide_enabled": "Zeig mir, wie (Anleitung)",
   "set.guide_enabled.help": "Wenn du fragst, wie etwas geht, zeigt Teko Schritt für Schritt auf die Bedienelemente deines Bildschirms. Die KI bekommt dein Ziel, den Fenstertitel und die Namen der sichtbaren Schaltflächen und Felder (nie, was du getippt hast, nie Passwortfelder). Du klickst jeden Schritt, oder Teko klickt die sicheren für dich (unten).",
   "guide.choose.q": "Wie möchtest du es machen?",

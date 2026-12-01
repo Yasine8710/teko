@@ -611,6 +611,24 @@ pub fn continue_in_chat(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 pub fn run_action(app: AppHandle, id: u64, action: Action) -> Result<(), String> {
     let s = settings(&app);
+    // Ask with nothing selected and a job in it: Teko does it, or shows where it is, in the
+    // window the person was using (the voice command's plan and steps, from typed words).
+    if let Action::Ask { question } = &action {
+        let job = session()
+            .as_ref()
+            .filter(|x| {
+                x.open.mode == "ask"
+                    && x.open.source == "selection"
+                    && x.history.is_empty()
+                    && x.hwnd != 0
+            })
+            .map(|x| x.hwnd);
+        if let Some(hwnd) = job.filter(|_| teko_core::command::is_job(question)) {
+            close(&app);
+            crate::agent::from_text(&app, question.trim().to_string(), hwnd);
+            return Ok(());
+        }
+    }
     let (selection, lang) = match session().as_ref() {
         Some(x) => (x.open.selection.clone(), x.open.lang.clone()),
         None => return Err("generic".into()),

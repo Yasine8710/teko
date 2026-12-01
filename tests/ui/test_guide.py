@@ -3,7 +3,6 @@
 Run: python tests/ui/test_guide.py   (screenshots go to results/ui/)
 """
 import json
-import math
 import pathlib
 import re
 import sys
@@ -39,55 +38,40 @@ class Guide:
         return self.page.evaluate("s => { const r = document.querySelector(s).getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; }", sel)
 
 
-def test_a_step_shows_the_tip_ring_and_a_curve_to_the_control(browser, base):
+def test_a_step_lights_the_control_as_kumo_lands_beside_it(browser, base):
     g = Guide(browser, base)
     g.emit("guide://show", SHOW)
+    assert not g.on("#ring"), "the control lights up when Kumo lands, not before"
     wait_for(g.page, "document.querySelector('#ring').classList.contains('on')")
     assert g.page.inner_text("#num") == "Step 2"
     assert g.page.inner_text("#say") == "Click Personalization, then Background."
-    assert g.on("#tip") and g.on("#curve")
-    ring = g.box("#ring")
-    assert abs(ring[0] - 635) < 2 and abs(ring[2] - 190) < 2, ring  # the control with 5 px around it
-    d = g.page.get_attribute("#curve", "d")
-    assert d.startswith("M150,560 Q"), d
-    wait_for(g.page, "document.querySelector('#curve').classList.contains('flow')")
+    assert g.on("#tip")
+    ring = [float(g.page.get_attribute("#ring", a)) for a in ("x", "y", "width", "height")]
+    assert ring == [635, 215, 190, 54], ring  # the control with 5 px around it
+    assert g.page.evaluate("getComputedStyle(document.querySelector('#ring')).animationName").startswith("lit")
+    assert not g.page.query_selector("#curve") and not g.page.query_selector("#comet"), "Kumo flies there: no drawn line"
+    assert not g.on("#frame"), "only Do it for me frames the window"
+    g.page.wait_for_timeout(500)
     g.page.screenshot(path=str(OUT / "97-guide-step.png"))
 
 
-COMET_FRAMES = """() => { window.__f = []; const loop = () => { const c = document.getElementById('comet');
-  if (c.classList.contains('on')) window.__f.push([+c.getAttribute('cx'), +c.getAttribute('cy')]);
-  if (window.__f.length < 300) requestAnimationFrame(loop); }; requestAnimationFrame(loop); }"""
-
-
-def test_the_comet_starts_at_the_cursor_and_glides_after_a_stall(browser, base):
+def test_do_it_for_me_frames_the_window_and_ripples_each_press(browser, base):
     g = Guide(browser, base)
-    g.page.evaluate(COMET_FRAMES)
-    # a window that was just shown paints its first frame late: the comet must still start at the cursor
-    g.page.evaluate("p => { __emit('guide://show', p); const t = performance.now(); while (performance.now() - t < 300); }", SHOW)
-    wait_for(g.page, "document.querySelector('#curve').classList.contains('flow')")
-    f = g.page.evaluate("() => window.__f")
-    assert f, "the comet showed"
-    x, y = SHOW["from"]["x"], SHOW["from"]["y"]
-    assert abs(f[0][0] - x) < 25 and abs(f[0][1] - y) < 25, f"first comet frame {f[0]} is not at the cursor"
-    steps = [((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2) ** 0.5 for a, b in zip(f, f[1:])]
-    assert max(steps) < 120, f"the comet jumped {max(steps):.0f} px in one frame"
-
-
-def test_the_line_ends_just_outside_the_ring_pointing_at_the_control(browser, base):
-    g = Guide(browser, base)
-    g.emit("guide://show", SHOW)
-    wait_for(g.page, "document.querySelector('#curve').classList.contains('flow')")
-    a, e = g.page.evaluate("""() => { const c = document.getElementById('curve'), L = c.getTotalLength();
-      const a = c.getPointAtLength(L - 3), e = c.getPointAtLength(L); return [[a.x, a.y], [e.x, e.y]]; }""")
-    to = SHOW["to"]
-    cx, cy = to["x"] + to["w"] / 2, to["y"] + to["h"] / 2
-    tx, ty, ux, uy = e[0] - a[0], e[1] - a[1], cx - e[0], cy - e[1]
-    off = math.degrees(math.acos((tx * ux + ty * uy) / (math.hypot(tx, ty) * math.hypot(ux, uy))))
-    assert off < 10, f"the line arrives {off:.0f} deg off the control"
-    # outside the ring at its pulse peak (5 px pad, 7 % bigger), but close to it
-    hw, hh = (to["w"] / 2 + 5) * 1.07, (to["h"] / 2 + 5) * 1.07
-    gap = max(abs(e[0] - cx) - hw, abs(e[1] - cy) - hh)
-    assert 0 < gap < 14, f"the line ends {gap:.1f} px from the ring"
+    win = {"x": 400, "y": 120, "w": 560, "h": 460}
+    g.emit("guide://show", {**SHOW, "by": "teko", "read": 900, "frame": win})
+    wait_for(g.page, "document.querySelector('#ring').classList.contains('on')")
+    assert g.on("#frame")
+    assert g.box("#frame") == [400, 120, 560, 460]
+    assert g.page.inner_text("#frame") == "Teko is doing it · Esc to stop"
+    g.emit("guide://tap", {})
+    assert g.on("#ripple")
+    x, y, w, h = g.box("#ripple")
+    assert abs(x + w / 2 - 730) < 30 and abs(y + h / 2 - 242) < 30, "the ripple starts in the middle of the control"
+    g.page.screenshot(path=str(OUT / "98-guide-do-it.png"))
+    g.emit("guide://show", {**SHOW, "by": "teko", "read": 900, "frame": win})
+    assert g.on("#frame"), "the frame stays between steps"
+    g.emit("guide://end", {"ok": True, "text": "That's it. You're done."})
+    assert not g.on("#frame"), "the frame goes when Teko is done"
 
 
 def test_the_tip_sits_below_the_control_and_stays_on_screen(browser, base):
@@ -118,7 +102,7 @@ def test_a_step_without_a_control_shows_only_the_tip(browser, base):
     g.emit("guide://show", TEXT_ONLY)
     wait_for(g.page, "document.querySelector('#tip').classList.contains('on')")
     assert g.page.inner_text("#num") == "Step 3"
-    assert not g.on("#ring") and not g.on("#curve")
+    assert not g.on("#ring")
 
 
 def test_a_new_step_clears_the_old_one(browser, base):
@@ -127,7 +111,7 @@ def test_a_new_step_clears_the_old_one(browser, base):
     wait_for(g.page, "document.querySelector('#ring').classList.contains('on')")
     g.emit("guide://show", TEXT_ONLY)
     wait_for(g.page, "document.querySelector('#say').textContent.startsWith('Scroll')")
-    assert not g.on("#ring") and not g.on("#curve")
+    assert not g.on("#ring")
 
 
 def test_the_end_card_says_done_or_the_problem(browser, base):
@@ -147,12 +131,12 @@ def test_a_page_that_loads_late_draws_the_last_event(browser, base):
     assert g.page.inner_text("#say").startswith("Click Personalization")
 
 
-def test_reduced_motion_shows_the_final_line_at_once(browser, base):
+def test_reduced_motion_lights_the_control_at_once_without_moving(browser, base):
     g = Guide(browser, base, reduced=True)
-    g.emit("guide://show", SHOW)
-    wait_for(g.page, "document.querySelector('#curve').classList.contains('on')")
-    assert g.page.evaluate("getComputedStyle(document.querySelector('#curve')).animationName") == "none"
-    assert g.page.evaluate("document.querySelector('#curve').style.strokeDasharray") == ""
+    g.emit("guide://show", {**SHOW, "frame": {"x": 400, "y": 120, "w": 560, "h": 460}})
+    wait_for(g.page, "document.querySelector('#ring').classList.contains('on')")
+    assert g.page.evaluate("getComputedStyle(document.querySelector('#ring')).animationName") == "none"
+    assert g.page.evaluate("getComputedStyle(document.querySelector('#frame')).animationName") == "none"
 
 
 def test_the_overlay_is_translated_and_has_no_raw_keys(browser, base):

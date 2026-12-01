@@ -633,6 +633,7 @@
   "find.off": "Finder est désactivé dans les réglages.",
   "guide.step": "Étape {n}",
   "guide.stop": "arrêter",
+  "guide.driving": "Teko s'en occupe · Échap pour arrêter",
   "set.guide_enabled": "Me montrer comment (Guide)",
   "set.guide_enabled.help": "Quand vous demandez comment faire quelque chose, Teko désigne les commandes à l’écran, étape par étape. Il envoie à l’IA votre objectif, le titre de la fenêtre et les noms des boutons et champs visibles (jamais ce que vous avez tapé, jamais les mots de passe). Vous cliquez à chaque étape, ou Teko clique les étapes sûres pour vous (ci-dessous).",
   "guide.choose.q": "Comment voulez-vous le faire ?",

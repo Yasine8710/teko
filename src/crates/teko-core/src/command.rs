@@ -85,8 +85,13 @@ pub enum Step {
         label: String,
     },
     Lock,
-    /// Show the person the way to `goal` on their screen (the Guide feature).
-    Guide(String),
+    /// Show the person the way to `goal` on their screen (the Guide feature). `teko`: the person
+    /// asked Teko to do it for them, so Teko presses the safe controls itself (Do it for me);
+    /// otherwise Guide asks or follows the `guide_mode` setting.
+    Guide {
+        goal: String,
+        teko: bool,
+    },
     /// Let the person mark something on screen, then ask about it (Highlight and ask).
     Highlight,
     /// Make (or reuse) a folder; the file steps after it work inside it.
@@ -338,7 +343,10 @@ impl Step {
             }
             "lock" => Step::Lock,
             "highlight" => Step::Highlight,
-            "guide" => Step::Guide(text_arg(a, "goal", 200)?),
+            "guide" => Step::Guide {
+                goal: text_arg(a, "goal", 200)?,
+                teko: a["by"].as_str() == Some("teko"),
+            },
             "folder" => {
                 let name = text_arg(a, "name", 80)?;
                 if !plain_name(&name) {
@@ -496,7 +504,8 @@ impl Step {
             ),
             Step::Lock => "Lock the PC".into(),
             Step::Highlight => "Mark something on screen".into(),
-            Step::Guide(goal) => format!("Show you how: {goal}"),
+            Step::Guide { goal, teko: false } => format!("Show you how: {goal}"),
+            Step::Guide { goal, teko: true } => format!("Do it for you: {goal}"),
             Step::Folder { place, name } => format!(
                 "Make the folder “{name}” in {}",
                 match place {
@@ -884,15 +893,149 @@ pub fn declarations() -> Value {
         {"name": "write_file", "description": "Write one new file in the folder: its full, complete, working content (never a placeholder or a summary). One call per file.", "parameters": {"type": "object", "properties": {"name": s("file name, may include a subfolder, e.g. index.html or css/style.css"), "content": s("the whole file")}, "required": ["name", "content"]}},
         {"name": "open_folder", "description": "Open the folder in VS Code (a code editor) or in File Explorer.", "parameters": {"type": "object", "properties": {"app": {"type": "string", "enum": ["vscode", "explorer"]}}, "required": ["app"]}},
         {"name": "serve", "description": "Run the folder as a local website on this PC and open a page of it in the browser (\"open it in a local website\", \"run it on localhost\", \"preview it\").", "parameters": {"type": "object", "properties": {"page": s("the page to open, default index.html")}}},
-        {"name": "guide", "description": "Use when the person asks HOW to do something, WHERE something is, or asks to be shown, guided or taught a program or setting (\"show me how to\", \"where do I find\", \"teach me\", \"guide me\"). Teko then points at the controls on their screen step by step. Do not use it when they only want something done for them.", "parameters": {"type": "object", "properties": {"goal": s("what they want to learn to do, in their words")}, "required": ["goal"]}},
+        {"name": "guide", "description": "Use when the person asks HOW to do something, WHERE something is, or asks to be shown, guided or taught a program or setting (\"show me how to\", \"where do I find\", \"teach me\", \"guide me\"). Teko then points at the controls on their screen step by step. Also use it with by=teko when they want something done FOR them inside a program that takes several clicks and no other function does it (\"export this as a PDF for me\", \"turn on dark mode in this app for me\"): Teko then presses the controls itself.", "parameters": {"type": "object", "properties": {"goal": s("what they want to learn or get done, in their words"), "by": {"type": "string", "enum": ["show", "teko"], "description": "show: point and let the person click (how, where, show me). teko: Teko clicks it for them (do it for me)."}}, "required": ["goal"]}},
         {"name": "refuse", "description": "Use when the request is unsafe or impossible: payments, banking, passwords, administrator windows, running programs by path.", "parameters": {"type": "object", "properties": {"reason": s("one plain sentence for the person")}, "required": ["reason"]}}
     ]}])
+}
+
+/// Typed in Ask with nothing selected: does it ask Teko to act on the PC ("export this as a PDF
+/// for me", "show me where the wifi settings are", "open Spotify") rather than ask a question
+/// to answer in the bubble? English, French, Spanish, German and Arabic.
+/// shortcut: words, not the AI; a job phrased as a plain question gets an answer instead. Move
+/// to an AI choice if people miss it often.
+pub fn is_job(text: &str) -> bool {
+    const PHRASES: &[&str] = &[
+        "for me",
+        "show me",
+        "where is",
+        "where are",
+        "where do i",
+        "where can i",
+        "how do i",
+        "pour moi",
+        "montre-moi",
+        "montre moi",
+        "où est",
+        "où sont",
+        "où se trouve",
+        "comment je",
+        "por mí",
+        "por mi",
+        "muéstrame",
+        "dónde está",
+        "dónde están",
+        "cómo puedo",
+        "für mich",
+        "zeig mir",
+        "wo ist",
+        "wo sind",
+        "wo finde",
+        "wie kann ich",
+        "نيابة عني",
+        "بدلا عني",
+        "أرني",
+        "ارني",
+        "وريني",
+        "أين",
+        "وين",
+        "كيف أ",
+    ];
+    const VERBS: &[&str] = &[
+        "do",
+        "open",
+        "close",
+        "click",
+        "press",
+        "turn",
+        "switch",
+        "set",
+        "change",
+        "export",
+        "save",
+        "go",
+        "enable",
+        "disable",
+        "mute",
+        "unmute",
+        "start",
+        "launch",
+        "rename",
+        "move",
+        "minimize",
+        "maximize",
+        "lock",
+        "play",
+        "pause",
+        "ouvre",
+        "ferme",
+        "clique",
+        "appuie",
+        "active",
+        "désactive",
+        "exporte",
+        "enregistre",
+        "mets",
+        "lance",
+        "change",
+        "renomme",
+        "abre",
+        "cierra",
+        "pulsa",
+        "activa",
+        "desactiva",
+        "exporta",
+        "guarda",
+        "pon",
+        "cambia",
+        "inicia",
+        "renombra",
+        "öffne",
+        "schließe",
+        "klicke",
+        "klick",
+        "drücke",
+        "aktiviere",
+        "deaktiviere",
+        "exportiere",
+        "speichere",
+        "starte",
+        "ändere",
+        "benenne",
+        "افتح",
+        "أغلق",
+        "اغلق",
+        "اضغط",
+        "شغل",
+        "شغّل",
+        "فعل",
+        "فعّل",
+        "عطل",
+        "احفظ",
+        "صدر",
+        "صدّر",
+        "غير",
+        "غيّر",
+    ];
+    let t = text.trim().to_lowercase();
+    if t.is_empty() || (t.ends_with('?') && !PHRASES.iter().any(|p| t.contains(p))) {
+        return false;
+    }
+    let first = t
+        .trim_start_matches(|c: char| !c.is_alphanumeric())
+        .split(|c: char| c.is_whitespace() || c == ',')
+        .next()
+        .unwrap_or("");
+    // "please open...", "s'il te plaît ouvre..." start one word later.
+    let second = t.split_whitespace().nth(1).unwrap_or("");
+    let polite =
+        matches!(first, "please" | "pls" | "bitte" | "porfavor") && VERBS.contains(&second);
+    PHRASES.iter().any(|p| t.contains(p)) || VERBS.contains(&first) || polite
 }
 
 /// The instruction that goes with the function list.
 pub const SYSTEM: &str = "You control a Windows PC for the person who is speaking to you. Answer ONLY with function calls, in the order they must run. \
 Always call `heard` first. Work out EVERY separate thing the person asked for and make one call for each; a request with two parts needs two calls. \
-When the person asks how to do something, where something is, or to be shown or taught, call `guide` with their goal instead of doing it. Prefer the simplest function: `open` for apps, sites and settings pages, `volume`/`mute`/`media`/`window` for those, `files` for anything about a file, `press` for a button in the current window. \
+When the person asks how to do something, where something is, or to be shown or taught, call `guide` with their goal and by=show instead of doing it. When they want a job done inside a program and no simpler function does it, call `guide` with by=teko. Prefer the simplest function: `open` for apps, sites and settings pages, `volume`/`mute`/`media`/`window` for those, `files` for anything about a file, `press` for a button in the current window. \
 To build something (a website, a small app, a page, a script): call `folder`, then `write_file` once for EVERY file with its complete working content, then `open_folder` and `serve` when asked. Never type code into an editor with `type_text`; write it with `write_file`. \
 Plan the WHOLE request to the end in this one answer: never stop after the first part. After `open`, the next `type_text`, `press` and `keys` act in the window that opened. \
 Never invent file paths, passwords or addresses you do not know. If the request is unsafe or impossible, call `refuse` with a short plain reason.";
@@ -923,6 +1066,60 @@ mod tests {
     }
 
     #[test]
+    fn do_it_for_me_asks_guide_to_press_the_controls_itself() {
+        let p = Plan::from_calls(&[
+            heard(),
+            call(
+                "guide",
+                json!({"goal": "export this as a PDF", "by": "teko"}),
+            ),
+        ])
+        .unwrap();
+        let steps = p.actions().cloned().collect::<Vec<_>>();
+        assert_eq!(
+            steps,
+            vec![Step::Guide {
+                goal: "export this as a PDF".into(),
+                teko: true
+            }]
+        );
+        assert_eq!(steps[0].describe(), "Do it for you: export this as a PDF");
+        assert!(p.needs_ok().is_empty(), "Guide only presses safe controls");
+        assert!(SYSTEM.contains("by=teko"));
+    }
+
+    #[test]
+    fn typed_jobs_are_told_from_questions() {
+        for job in [
+            "export this as a PDF for me",
+            "show me where the wifi settings are",
+            "Where is the dark mode switch?",
+            "open spotify",
+            "please turn on dark mode",
+            "Do it",
+            "ouvre les paramètres",
+            "montre-moi où est l'export",
+            "abre la calculadora",
+            "zeig mir wo die Einstellungen sind",
+            "افتح الإعدادات",
+            "how do I change the wallpaper?",
+        ] {
+            assert!(is_job(job), "{job}");
+        }
+        for question in [
+            "what is the capital of Peru?",
+            "explain quantum tunnelling simply",
+            "is open source software safe?",
+            "write a poem about rain",
+            "",
+            "translate good morning to German",
+            "qu'est-ce qu'un trou noir ?",
+        ] {
+            assert!(!is_job(question), "{question}");
+        }
+    }
+
+    #[test]
     fn a_how_to_request_becomes_one_safe_guide_step() {
         let p = Plan::from_calls(&[
             heard(),
@@ -930,7 +1127,13 @@ mod tests {
         ])
         .unwrap();
         let steps = p.actions().cloned().collect::<Vec<_>>();
-        assert_eq!(steps, vec![Step::Guide("change the wallpaper".into())]);
+        assert_eq!(
+            steps,
+            vec![Step::Guide {
+                goal: "change the wallpaper".into(),
+                teko: false
+            }]
+        );
         assert_eq!(steps[0].describe(), "Show you how: change the wallpaper");
         assert!(
             p.needs_ok().is_empty(),

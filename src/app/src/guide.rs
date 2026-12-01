@@ -33,6 +33,8 @@ const LINGER: Duration = Duration::from_millis(3200);
 const SLACK: i32 = 6;
 /// Pebble's size in pixels, as far as placing it beside a control needs.
 const PEBBLE: i32 = 96;
+/// Kumo's flight beside a control takes about 300 ms and a squash: then it looks at the control.
+const LANDED: Duration = Duration::from_millis(420);
 /// In Do it for me, how long a step shows before Teko presses it.
 const TEKO_BEAT: Duration = Duration::from_millis(900);
 /// Let Teko's press take effect before the screen is read again.
@@ -71,11 +73,13 @@ enum End {
 }
 
 /// Starts showing the way to `goal` in the window the person is using. Returns at once.
-pub fn begin(app: &AppHandle, target: isize, goal: String) {
+/// `mode`: how the person already said it should run ("do it for me"); `None` asks or follows
+/// the `guide_mode` setting.
+pub fn begin(app: &AppHandle, target: isize, goal: String, mode: Option<Mode>) {
     let id = RUN.fetch_add(1, SeqCst) + 1;
     let app = app.clone();
     std::thread::spawn(move || {
-        let text = match run(&app, id, target, &goal) {
+        let text = match run(&app, id, target, &goal, mode) {
             End::Superseded => return,
             End::Stopped => None,
             End::Done => Some((true, "That's it. You're done.".to_string())),
@@ -100,6 +104,7 @@ fn hide(app: &AppHandle) {
     }
     *LAST.lock().unwrap_or_else(|e| e.into_inner()) = None;
     pebble::fly(app, None);
+    let _ = app.run_on_main_thread(|| pebble::look(None));
     read_aloud::stop_speech(app.clone());
 }
 
@@ -123,7 +128,7 @@ pub fn guide_start(app: AppHandle, goal: String) -> Result<(), String> {
     if goal.is_empty() || goal.chars().count() > 200 {
         return Err("Say what you want to learn, in a few words.".into());
     }
-    begin(&app, foreground::get(), goal.to_string());
+    begin(&app, foreground::get(), goal.to_string(), None);
     Ok(())
 }
 
@@ -145,7 +150,7 @@ pub fn guide_stop(app: AppHandle) {
     hide(&app);
 }
 
-fn run(app: &AppHandle, id: u64, target: isize, goal: &str) -> End {
+fn run(app: &AppHandle, id: u64, target: isize, goal: &str, said: Option<Mode>) -> End {
     let s = settings(app);
     if !s.guide_enabled {
         return End::Notice("Guide is off. Turn it on in Settings > Voice.".into());
@@ -159,7 +164,7 @@ fn run(app: &AppHandle, id: u64, target: isize, goal: &str) -> End {
         std::thread::spawn(move || look(target, &cfg, &goal, &lang, &[]))
     };
     std::thread::sleep(SETTLE);
-    let mode = match Mode::from_setting(&s.guide_mode) {
+    let mode = match said.unwrap_or_else(|| Mode::from_setting(&s.guide_mode)) {
         Mode::Ask => match choose(app, id, goal) {
             Ok(m) => m,
             Err(end) => return end,
@@ -184,7 +189,7 @@ fn run(app: &AppHandle, id: u64, target: isize, goal: &str) -> End {
                 look(h, &cfg, goal, &s.ui_lang, &shown)
             }
         };
-        let (h, title, els, reply) = match looked {
+        let (h, title, frame, els, reply) = match looked {
             Ok(l) => l,
             Err(m) => return End::Notice(m),
         };
@@ -210,6 +215,7 @@ fn run(app: &AppHandle, id: u64, target: isize, goal: &str) -> End {
                 step,
                 el.as_ref(),
                 by,
+                (mode == Mode::Teko).then_some(frame).flatten(),
             ) {
                 Wait::Next | Wait::Due => {}
                 Wait::Stop => return End::Stopped,
@@ -231,20 +237,33 @@ fn run(app: &AppHandle, id: u64, target: isize, goal: &str) -> End {
     End::Notice("That took more steps than I can follow. Try a smaller goal.".into())
 }
 
-/// Reads window `h` and asks the AI for the next steps: the window, its title, the controls
-/// the AI may name, and the reply.
+/// What one look at the window found: the window, its title, its rectangle (x, y, w, h), the
+/// controls the AI may name, and the AI's reply.
+type Looked = (
+    isize,
+    String,
+    Option<(i32, i32, i32, i32)>,
+    Vec<Element>,
+    Reply,
+);
+
+/// Reads window `h` and asks the AI for the next steps.
 fn look(
     h: isize,
     cfg: &teko_ai::ProviderConfig,
     goal: &str,
     lang: &str,
     shown: &[String],
-) -> Result<(isize, String, Vec<Element>, Reply), String> {
+) -> Result<Looked, String> {
     let nodes = uia::snapshot(h, NODES).unwrap_or_else(|e| {
         log(&format!("guide: could not read the window: {e}"));
         Vec::new()
     });
     let title = nodes.first().map(|n| n.name.clone()).unwrap_or_default();
+    let frame = nodes
+        .first()
+        .filter(|n| n.rect.w > 0 && n.rect.h > 0)
+        .map(|n| (n.rect.x, n.rect.y, n.rect.w, n.rect.h));
     let raw: Vec<Raw> = nodes
         .iter()
         .map(|n| Raw {
@@ -261,7 +280,7 @@ fn look(
     let els = guide::select(&raw);
     let prompt = guide::prompt(goal, lang, &title, shown, &els);
     let reply = ask(cfg, &prompt, &els)?;
-    Ok((h, title, els, reply))
+    Ok((h, title, frame, els, reply))
 }
 
 /// Asks the AI for the next steps; one more try when the answer cannot be read.
@@ -443,6 +462,7 @@ fn point_at(
     step: &Step,
     el: Option<&Element>,
     by: By,
+    frame: Option<(i32, i32, i32, i32)>,
 ) -> Wait {
     let cursor = input::cursor_pos();
     let anchor = el.map_or(cursor.unwrap_or((0, 0)), |e| (e.x + e.w / 2, e.y + e.h / 2));
@@ -474,6 +494,10 @@ fn point_at(
                     By::Yours => json!("yours"),
                 },
                 "read": read.as_millis() as u64,
+                // Do it for me: the window Teko is driving gets a glowing frame.
+                "frame": frame.map_or(Value::Null, |(x, y, w, h)| json!({
+                    "x": x - origin.x, "y": y - origin.y, "w": w, "h": h,
+                })),
             }),
         )
     };
@@ -488,6 +512,11 @@ fn point_at(
         };
         let y = (e.y + e.h / 2 - PEBBLE / 2).clamp(origin.y, (bottom - PEBBLE).max(origin.y));
         pebble::fly(app, Some((x, y)));
+        let (at, a) = ((e.x + e.w / 2, e.y + e.h / 2), app.clone());
+        std::thread::spawn(move || {
+            std::thread::sleep(LANDED);
+            let _ = a.run_on_main_thread(move || pebble::look(Some(at)));
+        });
     }
     if s.guide_voice {
         read_aloud::narrate(app, &step.say);

@@ -226,13 +226,61 @@ fn notice(app: &AppHandle, id: u64, text: &str, sound: Sfx) {
     linger(app, id);
 }
 
+fn next_id() -> u64 {
+    let mut n = NEXT.lock().unwrap_or_else(|e| e.into_inner());
+    *n += 1;
+    *n
+}
+
+/// A job typed in Ask ("export this as a PDF for me", "show me where dark mode is"): the same
+/// card, plan and steps as the voice command, planned from the typed words, for the window
+/// `target` the person was using when they opened the menu. Any provider can plan from words.
+pub fn from_text(app: &AppHandle, text: String, target: isize) {
+    let s = settings(app);
+    let id = next_id();
+    let landed = pebble::summon(Mood::Thinking);
+    let pebble_rect = bubble::anchor_or_cursor(landed);
+    *run() = Some(Run {
+        id,
+        token: CancellationToken::new(),
+        target,
+        phase: Phase::Thinking,
+        recorder: None,
+        undo: Vec::new(),
+        decide: None,
+        pebble: pebble_rect,
+        log: Vec::new(),
+    });
+    match window(app) {
+        Ok(w) => {
+            let _ = w.show();
+        }
+        Err(e) => log(&format!("agent window failed: {e}")),
+    }
+    watch_escape(app, id);
+    if !s.command_enabled {
+        return notice(
+            app,
+            id,
+            "Commands are switched off in Settings > Voice.",
+            Sfx::Oops,
+        );
+    }
+    if bubble::ai_config(&s).is_err() {
+        return notice(app, id, "Add an AI key in Settings first.", Sfx::Oops);
+    }
+    state(app, id, "thinking", "");
+    pebble::mood(Mood::Thinking);
+    pebble::react(app, TekoEvent::Thinking);
+    let app = app.clone();
+    tauri::async_runtime::spawn(
+        async move { plan_and_run(&app, id, Vec::new(), Some(text)).await },
+    );
+}
+
 fn start(app: &AppHandle) {
     let s = settings(app);
-    let id = {
-        let mut n = NEXT.lock().unwrap_or_else(|e| e.into_inner());
-        *n += 1;
-        *n
-    };
+    let id = next_id();
     let target = foreground::get();
     // Pebble flies in first so the card opens around it.
     crate::sfx::play(app, Sfx::ListenStart);
@@ -459,7 +507,7 @@ fn finish_listening(app: &AppHandle, id: u64, silent: bool) {
     pebble::mood(Mood::Thinking);
     pebble::react(app, TekoEvent::Thinking);
     let app = app.clone();
-    tauri::async_runtime::spawn(async move { plan_and_run(&app, id, wav).await });
+    tauri::async_runtime::spawn(async move { plan_and_run(&app, id, wav, None).await });
 }
 
 fn to_calls(calls: Vec<ai::FunctionCall>) -> Vec<Call> {
@@ -476,7 +524,8 @@ fn plain_error(e: &teko_ai::AiError, lang: &str) -> String {
     e.user_message(lang)
 }
 
-async fn plan_and_run(app: &AppHandle, id: u64, wav: Vec<u8>) {
+/// Plans from the recorded `wav`, or from `typed` words (Ask) when there are some.
+async fn plan_and_run(app: &AppHandle, id: u64, wav: Vec<u8>, typed: Option<String>) {
     let s = settings(app);
     let Ok(cfg) = bubble::ai_config(&s) else {
         return notice(app, id, "Add your Gemini key in Settings first.", Sfx::Oops);
@@ -493,7 +542,7 @@ async fn plan_and_run(app: &AppHandle, id: u64, wav: Vec<u8>) {
     let note = ctx
         .map(|(c, a)| command::context_note(&c, &s.ui_lang, a))
         .unwrap_or_default();
-    let local = s.voice_input == "local";
+    let local = s.voice_input == "local" || typed.is_some();
     let heard = if local {
         Err(teko_ai::AiError::Quota) // not asked: go straight to the words below
     } else {
@@ -513,21 +562,26 @@ async fn plan_and_run(app: &AppHandle, id: u64, wav: Vec<u8>) {
         Err(teko_ai::AiError::Busy | teko_ai::AiError::Quota)
             if local || crate::local_voice::ready() =>
         {
-            let words = match crate::voice::local_words(&wav, &s.ui_lang).await {
-                Ok(w) => w,
-                Err(m) if m == "no_speech" => {
-                    return notice(app, id, "I didn't hear anything.", Sfx::Oops)
-                }
-                Err(m) => return notice(app, id, &m, Sfx::Oops),
+            let words = match typed {
+                Some(t) => t,
+                None => match crate::voice::local_words(&wav, &s.ui_lang).await {
+                    Ok(w) => w,
+                    Err(m) if m == "no_speech" => {
+                        return notice(app, id, "I didn't hear anything.", Sfx::Oops)
+                    }
+                    Err(m) => return notice(app, id, &m, Sfx::Oops),
+                },
             };
             emit(app, id, "agent://partial", json!({ "text": words }));
             match ai::plan(
                 &cfg,
                 command::SYSTEM,
                 &command::declarations(),
-                ai::Input::Text(&format!("{words}
+                ai::Input::Text(&format!(
+                    "{words}
 
-{note}")),
+{note}"
+                )),
                 &token,
             )
             .await
@@ -1015,8 +1069,9 @@ fn run_step(
             crate::screen_tools::highlight(app);
             Ok("Mark it on screen".into())
         }
-        Step::Guide(goal) => {
-            crate::guide::begin(app, target, goal.clone());
+        Step::Guide { goal, teko } => {
+            let mode = teko.then_some(teko_core::guide::Mode::Teko);
+            crate::guide::begin(app, target, goal.clone(), mode);
             Ok("Showing you how".into())
         }
         Step::Heard(_) | Step::Refuse(_) => Ok(String::new()),

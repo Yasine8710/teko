@@ -4,28 +4,45 @@
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-static SERVED: Mutex<Vec<(PathBuf, u16)>> = Mutex::new(Vec::new());
+static SERVED: Mutex<Vec<(PathBuf, u16, Arc<AtomicBool>)>> = Mutex::new(Vec::new());
 
-/// Serves `root` and returns its port.
-pub fn serve(root: &Path) -> std::io::Result<u16> {
+/// Serves `root` and returns its port, and true when this call started it (an Undo may stop it).
+pub fn serve(root: &Path) -> std::io::Result<(u16, bool)> {
     let root = root.canonicalize()?;
     let mut served = SERVED.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((_, port)) = served.iter().find(|(r, _)| *r == root) {
-        return Ok(*port);
+    if let Some((_, port, _)) = served.iter().find(|(r, _, _)| *r == root) {
+        return Ok((*port, false));
     }
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let port = listener.local_addr()?.port();
-    served.push((root.clone(), port));
+    let stop = Arc::new(AtomicBool::new(false));
+    served.push((root.clone(), port, stop.clone()));
     std::thread::spawn(move || {
         // shortcut: one request at a time, enough for a small page and its files.
         for stream in listener.incoming().flatten() {
+            if stop.load(Ordering::Acquire) {
+                break;
+            }
             let _ = answer(stream, &root);
         }
     });
-    Ok(port)
+    Ok((port, true))
+}
+
+/// Stops the website for `root` (Undo of a voice command). The port closes at once.
+pub fn stop(root: &Path) {
+    let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let mut served = SERVED.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(i) = served.iter().position(|(r, _, _)| *r == root) {
+        let (_, port, flag) = served.remove(i);
+        flag.store(true, Ordering::Release);
+        // Wake the blocking accept so the thread sees the flag and drops the listener.
+        let _ = TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(300));
+    }
 }
 
 fn answer(mut s: TcpStream, root: &Path) -> std::io::Result<()> {
@@ -139,8 +156,9 @@ mod tests {
         std::fs::write(site.join("index.html"), "<h1>calc</h1>").unwrap();
         std::fs::write(site.join("css").join("a b.css"), "body{}").unwrap();
         std::fs::write(base.join("secret.txt"), "no").unwrap();
-        let port = serve(&site).unwrap();
-        assert_eq!(serve(&site).unwrap(), port, "same folder, same site");
+        let (port, new) = serve(&site).unwrap();
+        assert!(new);
+        assert_eq!(serve(&site).unwrap(), (port, false), "same folder, same site");
         let home = get(port, "/");
         assert!(
             home.starts_with("HTTP/1.1 200")
@@ -157,6 +175,12 @@ mod tests {
         ] {
             assert!(get(port, bad).starts_with("HTTP/1.1 404"), "{bad}");
         }
+        // Undo stops it: the port no longer answers, and serving again starts a new one.
+        stop(&site);
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(300)).is_err());
+        assert!(serve(&site).unwrap().1);
+        stop(&site);
         std::fs::remove_dir_all(&base).unwrap();
     }
 }

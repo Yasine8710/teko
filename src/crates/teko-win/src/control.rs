@@ -37,6 +37,12 @@ pub enum Undo {
     Mute(bool),
     Window(isize, WINDOWPLACEMENT),
     Rename { from: PathBuf, to: PathBuf },
+    /// A file the command wrote new, with the fingerprint of what it wrote.
+    RemoveFile { path: PathBuf, fingerprint: u64 },
+    /// A folder the command made; removed only while empty.
+    RemoveDir(PathBuf),
+    /// A local website the command started (the app stops it; see `serve.rs`).
+    StopServer(PathBuf),
 }
 
 // ---------------------------------------------------------------- sound
@@ -359,6 +365,26 @@ pub fn undo(u: &Undo) -> Plain<()> {
         Undo::Rename { from, to } => {
             std::fs::rename(to, from).map_err(|_| "I couldn't rename it back.".to_string())
         }
+        Undo::RemoveFile { path, fingerprint } => {
+            use teko_core::undo::{file_undo, FileUndo};
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("a file");
+            match file_undo(*fingerprint, std::fs::read(path).ok().as_deref()) {
+                FileUndo::Gone => Ok(()),
+                FileUndo::Keep => Err(format!("{name} changed since I wrote it, so I kept it.")),
+                FileUndo::Remove => std::fs::remove_file(path)
+                    .map_err(|_| format!("Windows wouldn't let me delete {name}.")),
+            }
+        }
+        Undo::RemoveDir(dir) => match std::fs::remove_dir(dir) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            // Not empty: something else is in it now, so it stays.
+            Err(_) => Err(format!(
+                "I kept the folder {} because it has other files in it.",
+                dir.file_name().and_then(|n| n.to_str()).unwrap_or("")
+            )),
+        },
+        Undo::StopServer(_) => Ok(()), // stopped by the app, which owns the server
     }
 }
 
@@ -624,7 +650,8 @@ pub fn open_file(p: &Path) -> Plain<String> {
 }
 
 /// Makes `name` on the Desktop, in Documents or in Downloads (an existing folder is used as is).
-pub fn make_folder(place: Place, name: &str) -> Plain<PathBuf> {
+/// Makes (or reuses) the folder; the undo removes only the folders that were not there before.
+pub fn make_folder(place: Place, name: &str) -> Plain<(PathBuf, Vec<Undo>)> {
     use windows::Win32::UI::Shell::{FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads};
     let id = match place {
         Place::Desktop => FOLDERID_Desktop,
@@ -633,13 +660,20 @@ pub fn make_folder(place: Place, name: &str) -> Plain<PathBuf> {
     };
     let base = crate::search::known_folder(&id).ok_or("I couldn't find that folder.")?;
     let dir = base.join(name);
+    let made = teko_core::undo::missing_dirs(&base, &dir, |p| p.exists());
     std::fs::create_dir_all(&dir).map_err(|_| "Windows wouldn't let me make that folder.")?;
-    Ok(dir)
+    Ok((dir, made.into_iter().map(Undo::RemoveDir).collect()))
 }
 
 /// Writes `rel` ("index.html", "css/style.css") inside `folder`. An existing file is only replaced
-/// when `may_replace` (this command wrote it), so nothing the person made is overwritten.
-pub fn write_file(folder: &Path, rel: &str, content: &str, may_replace: bool) -> Plain<PathBuf> {
+/// when `may_replace` (this command wrote it), so nothing the person made is overwritten. The undo
+/// removes the folders it made and the file, while it still holds these bytes.
+pub fn write_file(
+    folder: &Path,
+    rel: &str,
+    content: &str,
+    may_replace: bool,
+) -> Plain<(PathBuf, Vec<Undo>)> {
     let path = folder.join(rel);
     if !path.starts_with(folder) || rel.contains("..") {
         return Err("That file would land outside the folder.".into());
@@ -649,11 +683,21 @@ pub fn write_file(folder: &Path, rel: &str, content: &str, may_replace: bool) ->
             "{rel} already exists there, and I don't overwrite your files."
         ));
     }
+    let mut undo: Vec<Undo> = Vec::new();
     if let Some(dir) = path.parent() {
+        undo.extend(
+            teko_core::undo::missing_dirs(folder, dir, |p| p.exists())
+                .into_iter()
+                .map(Undo::RemoveDir),
+        );
         std::fs::create_dir_all(dir).map_err(|_| "Windows wouldn't let me make that folder.")?;
     }
     std::fs::write(&path, content).map_err(|_| format!("Windows wouldn't let me write {rel}."))?;
-    Ok(path)
+    undo.push(Undo::RemoveFile {
+        path: path.clone(),
+        fingerprint: teko_core::undo::fingerprint(content.as_bytes()),
+    });
+    Ok((path, undo))
 }
 
 /// VS Code's program, from its usual install places (user and machine installs).
@@ -767,7 +811,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("teko-write-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let p = write_file(&dir, "css/style.css", "body{}", false).unwrap();
+        let (p, _) = write_file(&dir, "css/style.css", "body{}", false).unwrap();
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "body{}");
         assert!(write_file(&dir, "css/style.css", "x", false)
             .unwrap_err()
@@ -776,6 +820,32 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "b{}");
         assert!(write_file(&dir, "../out.txt", "x", false).is_err());
         assert!(!dir.parent().unwrap().join("out.txt").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn undo_removes_only_what_the_command_made_and_keeps_edits() {
+        let dir = std::env::temp_dir().join(format!("teko-undo-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("old")).unwrap();
+        std::fs::write(dir.join("old").join("mine.txt"), "mine").unwrap();
+        let mut stack = Vec::new();
+        for (rel, body) in [("css/a.css", "a{}"), ("old/new.txt", "n"), ("index.html", "<p>")] {
+            stack.extend(write_file(&dir, rel, body, false).unwrap().1);
+        }
+        // The person edits one file Teko wrote.
+        std::fs::write(dir.join("index.html"), "<p>edited").unwrap();
+        let errors: Vec<String> = stack.iter().rev().filter_map(|u| undo(u).err()).collect();
+        assert!(!dir.join("css").exists(), "made folder and its file are gone");
+        assert!(!dir.join("old").join("new.txt").exists());
+        assert_eq!(std::fs::read_to_string(dir.join("old").join("mine.txt")).unwrap(), "mine");
+        assert_eq!(std::fs::read_to_string(dir.join("index.html")).unwrap(), "<p>edited");
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        // A made folder that got the person's file in it stays.
+        let (_, u) = write_file(&dir, "js/x.js", "x", false).unwrap();
+        std::fs::write(dir.join("js").join("theirs.js"), "t").unwrap();
+        let errs: Vec<String> = u.iter().rev().filter_map(|u| undo(u).err()).collect();
+        assert!(dir.join("js").join("theirs.js").exists() && errs.len() == 1, "{errs:?}");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

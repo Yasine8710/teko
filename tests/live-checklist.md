@@ -350,3 +350,8 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Settings > Privacy > Export: Explorer opens on Documents with "Teko backup <date>.json"; open it in Notepad: no API key, no microphone id.
 - [ ] On another PC (or after changing a few settings and memory lines): Import… that file: the list shows what will change, nothing changes until Apply; Apply updates the settings and adds the missing memory lines; your keys still work.
 - [ ] Import a random .json: "That file is not a Teko backup."
+
+## Voice command undo (#82)
+- [ ] Ctrl+Alt+G "make a small calculator website on the desktop and run it locally": then press Undo on the card: the new folder, its files and the local site are gone (the browser tab shows it cannot connect).
+- [ ] Same, but edit index.html before Undo: the card says it kept index.html; the other files go.
+- [ ] Ask it to write a file into a folder that already has your files: Undo removes only the new file, your files stay.

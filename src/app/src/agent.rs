@@ -883,13 +883,18 @@ fn run_step(
     let folder = work.folder.clone().ok_or("I lost track of the folder.");
     match step {
         Step::Folder { place, name } => {
-            work.folder = Some(control::make_folder(*place, name)?);
+            let (dir, made) = control::make_folder(*place, name)?;
+            undo.extend(made);
+            work.folder = Some(dir);
             Ok(format!("Made the folder {name}"))
         }
         Step::WriteFile { name, content } => {
             let dir = folder?;
             let again = work.written.contains(&dir.join(name));
-            let path = control::write_file(&dir, name, content, again)?;
+            let (path, made) = control::write_file(&dir, name, content, again)?;
+            // Written again by this command: the newest bytes are what Undo checks.
+            undo.retain(|u| !matches!(u, Undo::RemoveFile { path: p, .. } if *p == path));
+            undo.extend(made);
             if !again {
                 work.written.push(path);
             }
@@ -897,10 +902,14 @@ fn run_step(
         }
         Step::OpenFolder(opener) => control::open_folder_in(&folder?, *opener),
         Step::Serve(page) => {
-            let port = crate::serve::serve(&folder?).map_err(|e| {
+            let dir = folder?;
+            let (port, started) = crate::serve::serve(&dir).map_err(|e| {
                 log(&format!("local website failed: {e}"));
                 "I couldn't start the local website."
             })?;
+            if started {
+                undo.push(Undo::StopServer(dir));
+            }
             let url = format!("http://127.0.0.1:{port}/{page}");
             control::open(&url)?;
             Ok(format!("Opened {url}"))
@@ -1107,10 +1116,16 @@ pub fn agent_undo(app: AppHandle) {
         (r.id, std::mem::take(&mut r.undo))
     };
     let mut failed = false;
+    let mut kept: Vec<String> = Vec::new();
     for u in stack.iter().rev() {
+        if let Undo::StopServer(root) = u {
+            crate::serve::stop(root);
+            continue;
+        }
         if let Err(e) = control::undo(u) {
-            log(&format!("undo failed: {e}"));
+            log("undo step failed");
             failed = true;
+            kept.push(e);
         }
     }
     crate::sfx::play(&app, Sfx::Undo);
@@ -1118,7 +1133,7 @@ pub fn agent_undo(app: AppHandle) {
         &app,
         id,
         "agent://result",
-        json!({"ok": !failed, "text": if failed { "Some of it couldn't be undone." } else { "Undone." }, "undoable": false}),
+        json!({"ok": !failed, "text": if failed { format!("Undone, except: {}", kept.join(" ")) } else { "Undone.".to_string() }, "undoable": false}),
     );
     linger(&app, id);
 }

@@ -1,6 +1,7 @@
 // Settings window: five tabs, every change saves at once, "Check my PC" runs the self-tests.
 import { init, t, apply } from "../i18n.js";
 import { createLangPicker } from "./langpicker.js";
+import { watchNames } from "./a11y.js";
 
 const { invoke } = window.__TAURI__.core;
 const $ = (id) => document.getElementById(id);
@@ -1139,6 +1140,7 @@ async function main() {
   await loadModels();
   await loadMics();
   await loadAutostart();
+  watchNames();
   document.body.dataset.ready = "1";
 }
 

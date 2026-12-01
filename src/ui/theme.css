@@ -267,3 +267,25 @@ input[type="checkbox"]:checked::after { transform: translateX(18px); }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+
+/* Windows high contrast (#86): the system colors win; keep every control's edge and the focus
+   ring visible, and drop gradients and glows that would hide text. */
+@media (forced-colors: active) {
+  body, .wash, .card, .gcard, .bubble, .pill, .finder, .menu-stage, .mi .g {
+    background-image: none !important;
+    box-shadow: none !important;
+  }
+  .btn, button, input, select, textarea, .keycap, .mi .g, .row, .card, .gcard, kbd {
+    border: 1px solid ButtonText !important;
+  }
+  .btn.primary, .mi.on .g, [aria-current="true"] .g, [aria-selected="true"] {
+    forced-color-adjust: none;
+    background: Highlight !important;
+    color: HighlightText !important;
+  }
+  :focus-visible {
+    outline: 3px solid Highlight !important;
+    outline-offset: 2px;
+  }
+  svg { forced-color-adjust: auto; }
+}

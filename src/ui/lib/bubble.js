@@ -35,6 +35,7 @@ const menu = createMenu({
   reduced: () => matchMedia("(prefers-reduced-motion: reduce)").matches,
   onPick: (id) => leaveMenu(id),
   onClose: () => close(),
+  label: "Teko",
 });
 
 /** A selection that is one http(s) link. */

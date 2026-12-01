@@ -43,9 +43,11 @@ function icon(id) {
 const dialOffset = (i, sel, n) => ((i - sel + n + n / 2) % n) - n / 2;
 const dialPoint = (k, r) => ({ x: Math.sin(k * STEP) * r, y: -Math.cos(k * STEP) * r });
 
-export function createMenu({ root, invoke, reduced, onPick, onClose }) {
+export function createMenu({ root, invoke, reduced, onPick, onClose, label = "Teko" }) {
   const stage = document.createElement("div");
   stage.className = "menu-stage";
+  stage.setAttribute("role", "menu");
+  stage.setAttribute("aria-label", label);
   const say = document.createElement("div");
   say.className = "menu-say";
   root.replaceChildren(stage);
@@ -134,7 +136,12 @@ export function createMenu({ root, invoke, reduced, onPick, onClose }) {
   const pointerMoved = () => !!origin && !!lastPoint && Math.hypot(lastPoint.x - origin.x, lastPoint.y - origin.y) > 6;
 
   function paintSelection() {
-    items.forEach((it, i) => it.el.classList.toggle("on", i === selected));
+    items.forEach((it, i) => {
+      it.el.classList.toggle("on", i === selected);
+      // The selected choice is what a screen reader announces (the window keeps focus on the page).
+      if (i === selected) it.el.setAttribute("aria-current", "true");
+      else it.el.removeAttribute("aria-current");
+    });
     if (style === "dial") dialApply();
     const it = items[selected];
     if (it && it.round) {

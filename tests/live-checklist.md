@@ -375,3 +375,9 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Describe it in a sentence ("the address I copied for the delivery"): after a pause the AI picks it ("Picked by the AI").
 - [ ] Copy a password from KeePassXC, Bitwarden or 1Password: it never appears.
 - [ ] Delete history empties it at once; %APPDATA%\Teko\clipboard.db holds no old text.
+
+## #86 Accessibility
+- [ ] NVDA on: open Settings, Tab through each page. Every box and switch reads its row name and help (not "edit, blank").
+- [ ] NVDA on: select text, open the Teko menu. NVDA says "Teko, menu" and reads the selected choice as arrows move.
+- [ ] Keyboard only: Settings, chat, Finder and the menu all work without the mouse; a focus ring is always visible.
+- [ ] Windows high contrast (Settings > Accessibility > Contrast themes, "Night sky" and "Desert"): Settings, bubble, chat and Finder text readable, buttons have edges, no gradients.

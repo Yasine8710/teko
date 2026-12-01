@@ -657,5 +657,20 @@
   "sheet.find": "Trouver des fichiers",
   "sheet.brook": "Télécharger (Brook)",
   "sheet.dictate": "Dicter",
-  "sheet.highlight": "Surligner et demander"
+  "sheet.highlight": "Surligner et demander",
+  "set.clip": "Historique du presse-papiers",
+  "set.clip.help": "Garde ce que tu copies (texte seulement, les 300 derniers) sur ce PC pour le retrouver dans Finder : appuie sur Tab. Les gestionnaires de mots de passe et les copies privées ne sont jamais gardés.",
+  "set.clip.wipe": "Effacer l'historique",
+  "set.clip.wiped": "Historique du presse-papiers effacé.",
+  "clip.placeholder": "Qu'as-tu copié ? ex. la facture il y a une heure",
+  "clip.hint.title": "Historique du presse-papiers",
+  "clip.hint.body": "Tape un mot ou décris-le, comme « l'adresse copiée hier ». Entrée la recopie. Tab revient aux fichiers.",
+  "clip.off.title": "L'historique du presse-papiers est désactivé",
+  "clip.off.body": "Active-le dans Paramètres > Confidentialité. Tab revient aux fichiers.",
+  "clip.none.title": "Rien de tel",
+  "clip.none.body": "Essaie d'autres mots ou décris-le en une phrase.",
+  "clip.copied": "Copié. Colle-le avec Ctrl+V.",
+  "clip.min": "il y a {n} min",
+  "clip.hours": "il y a {n} h",
+  "clip.asked_ai": "Choisi par l'IA"
 }

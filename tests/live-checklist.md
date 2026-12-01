@@ -368,3 +368,10 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 ## Actions per app (#81)
 - [ ] Settings > Actions > Edit Summarize > Programs: msedge.exe. Select text in Edge and open the menu: Summarize is first; in Notepad the usual order.
 - [ ] A custom action "Explain code" bound to code.exe comes first in VS Code.
+
+## Clipboard history (#85)
+- [ ] Off by default: copy some text, Finder (Ctrl+Alt+F) > Tab says the history is off.
+- [ ] Settings > Privacy > Clipboard history on. Copy a few texts over an hour, then Finder > Tab > "invoice an hour ago": the right copy is first; Enter puts it back on the clipboard (Ctrl+V pastes it).
+- [ ] Describe it in a sentence ("the address I copied for the delivery"): after a pause the AI picks it ("Picked by the AI").
+- [ ] Copy a password from KeePassXC, Bitwarden or 1Password: it never appears.
+- [ ] Delete history empties it at once; %APPDATA%\Teko\clipboard.db holds no old text.

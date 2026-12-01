@@ -3,6 +3,7 @@ pub mod actions;
 pub mod backup;
 pub mod along;
 pub mod cheatsheet;
+pub mod cliphist;
 pub mod command;
 pub mod crash;
 pub mod dictation;

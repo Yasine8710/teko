@@ -657,5 +657,20 @@
   "sheet.find": "Find files",
   "sheet.brook": "Download (Brook)",
   "sheet.dictate": "Dictate",
-  "sheet.highlight": "Highlight and ask"
+  "sheet.highlight": "Highlight and ask",
+  "set.clip": "Clipboard history",
+  "set.clip.help": "Keep what you copy (text only, the last 300) on this PC, so you can find it in Finder: press Tab there. Password managers and private copies are never kept.",
+  "set.clip.wipe": "Delete history",
+  "set.clip.wiped": "Clipboard history deleted.",
+  "clip.placeholder": "What did you copy? e.g. the invoice an hour ago",
+  "clip.hint.title": "Clipboard history",
+  "clip.hint.body": "Type a word or describe it, like \"the address I copied yesterday\". Enter copies it back. Tab goes back to files.",
+  "clip.off.title": "Clipboard history is off",
+  "clip.off.body": "Turn it on in Settings > Privacy. Tab goes back to files.",
+  "clip.none.title": "Nothing like that",
+  "clip.none.body": "Try other words, or describe it in a sentence.",
+  "clip.copied": "Copied. Paste it with Ctrl+V.",
+  "clip.min": "{n} min ago",
+  "clip.hours": "{n} h ago",
+  "clip.asked_ai": "Picked by the AI"
 }

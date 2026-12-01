@@ -52,6 +52,8 @@ pub struct Settings {
     pub find_enabled: bool,
     /// Relevant remembered lines go inside prompts (Settings > Memory).
     pub memory_enabled: bool,
+    /// Keep text copies in a local clipboard history, searchable in Finder (#85). Off by default.
+    pub clip_history: bool,
     /// "light", "dark", or "system" (follows Windows, live).
     pub theme: String,
     /// The Screenshot action also saves a file in Pictures\Teko (it always copies to the clipboard).
@@ -152,6 +154,7 @@ impl Default for Settings {
             find_shortcut: "Ctrl+Alt+F".into(),
             find_enabled: true,
             memory_enabled: true,
+            clip_history: false,
             theme: "system".into(),
             screenshot_save: false,
             brook_folder: String::new(),

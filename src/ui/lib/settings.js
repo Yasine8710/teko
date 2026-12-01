@@ -65,6 +65,7 @@ function fill() {
   $("brook-connections-value").textContent = String(cur.brook_connections ?? 8);
   $("brook_limit_kbps").value = String(cur.brook_limit_kbps ?? 0);
   $("usage_daily_limit").value = String(cur.usage_daily_limit ?? 0);
+  $("clip_history").checked = cur.clip_history ?? false;
   $("brook_watch_clipboard").checked = cur.brook_watch_clipboard ?? false;
   $("sfx_volume").value = cur.sfx_volume ?? 60;
   $("sfx-volume-value").textContent = `${cur.sfx_volume ?? 60}%`;
@@ -1058,6 +1059,10 @@ async function main() {
     loadUsage();
   });
   $("usage-refresh").addEventListener("click", loadUsage);
+  $("clip_history").addEventListener("change", (e) => save({ clip_history: e.target.checked }));
+  $("clip-wipe").addEventListener("click", () =>
+    invoke("clip_wipe").then(() => say(t("set.clip.wiped"), "ok"), (e) => say(String(e), "oops"))
+  );
   loadUsage();
   $("brook_watch_clipboard").addEventListener("change", (e) => save({ brook_watch_clipboard: e.target.checked }));
   $("sfx_volume").addEventListener("input", (e) => { $("sfx-volume-value").textContent = `${e.target.value}%`; });

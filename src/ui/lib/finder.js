@@ -25,6 +25,8 @@ let seq = 0;
 let aiTimer = 0;
 let plainTimer = 0;
 let toastTimer = 0;
+// "files", or "clip" for the clipboard history (#85); Tab switches.
+let mode = "files";
 
 const wordsOf = (s) => s.trim().split(/\s+/).filter(Boolean).length;
 const el = (tag, cls, text) => {
@@ -51,8 +53,84 @@ function hint(title, body) {
 }
 
 function idle() {
-  hint(t("find.hint.title"), t("find.hint.body"));
+  if (mode === "clip") hint(t("clip.hint.title"), t("clip.hint.body"));
+  else hint(t("find.hint.title"), t("find.hint.body"));
   $("speed").textContent = "";
+}
+
+function ago(secs) {
+  const m = Math.max(0, Math.round((Date.now() / 1000 - secs) / 60));
+  if (m < 60) return t("clip.min", { n: m });
+  if (m < 48 * 60) return t("clip.hours", { n: Math.round(m / 60) });
+  return when(secs);
+}
+
+function setMode(next) {
+  mode = next;
+  finder.dataset.mode = mode;
+  input.placeholder = t(mode === "clip" ? "clip.placeholder" : "find.placeholder");
+  input.setAttribute("aria-label", input.placeholder);
+  rows = [];
+  if (input.value.trim()) search(false);
+  else idle();
+}
+
+function drawClips(animate) {
+  box.replaceChildren();
+  rows.forEach((r, i) => {
+    const row = el("div", animate ? "row" : "row still");
+    row.setAttribute("role", "option");
+    row.setAttribute("aria-selected", String(i === sel));
+    const lines = r.text.trim().split(/\n+/);
+    const url = /^https?:\/\//i.test(r.text.trim());
+    const tile = el("div", "tile", url ? "url" : "txt");
+    tile.style.background = url ? COLORS.vid : COLORS.doc;
+    const col = el("div", "col");
+    const rest = lines.slice(1).join(" ");
+    col.append(el("div", "nm", lines[0].slice(0, 160)), el("div", "pa", rest.slice(0, 200)));
+    row.append(tile, col, el("div", "dt", ago(r.when)));
+    row.addEventListener("click", () => {
+      sel = i;
+      drawClips(false);
+    });
+    row.addEventListener("dblclick", () => copyClip());
+    box.append(row);
+  });
+  box.classList.add("has");
+  box.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
+}
+
+function copyClip() {
+  const r = rows[sel];
+  if (!r) return;
+  invoke("clip_copy", { id: r.id }).then(
+    () => toast(t("clip.copied")),
+    () => toast(t("find.fail")),
+  );
+}
+
+async function searchClips(describe) {
+  const text = input.value;
+  const mine = ++seq;
+  finder.classList.toggle("busy", describe);
+  if (describe) $("speed").textContent = t("find.thinking");
+  let f;
+  try {
+    f = await invoke("clip_search", { text, describe });
+  } catch (e) {
+    finder.classList.remove("busy");
+    return toast(String(e));
+  }
+  if (mine !== seq) return;
+  finder.classList.remove("busy");
+  if (f.note === "off") return hint(t("clip.off.title"), t("clip.off.body"));
+  rows = f.items;
+  sel = 0;
+  $("speed").textContent = describe ? t("clip.asked_ai") : "";
+  if (!rows.length) hint(t("clip.none.title"), t("clip.none.body"));
+  else drawClips(true);
+  if (f.note === "ai_failed") toast(t("find.ai_failed"));
+  else if (f.note === "no_key") toast(t("find.no_key"));
 }
 
 function act(action) {
@@ -117,6 +195,7 @@ function speed(f, described) {
 }
 
 async function search(describe) {
+  if (mode === "clip") return searchClips(describe);
   const text = input.value;
   const mine = ++seq;
   if (!text.trim()) return idle();
@@ -150,6 +229,10 @@ input.addEventListener("input", () => {
 });
 
 document.addEventListener("keydown", (e) => {
+  if (e.key === "Tab") {
+    e.preventDefault();
+    return setMode(mode === "files" ? "clip" : "files");
+  }
   if (e.key === "Escape") {
     e.preventDefault();
     return void invoke("finder_close");
@@ -158,7 +241,7 @@ document.addEventListener("keydown", (e) => {
     if (!rows.length) return;
     e.preventDefault();
     sel = (sel + (e.key === "ArrowDown" ? 1 : rows.length - 1)) % rows.length;
-    return draw(false);
+    return mode === "clip" ? drawClips(false) : draw(false);
   }
   if (e.key === "Enter") {
     e.preventDefault();
@@ -169,7 +252,7 @@ document.addEventListener("keydown", (e) => {
       aiTimer = 0;
       return void search(true);
     }
-    return act("open");
+    return mode === "clip" ? copyClip() : act("open");
   }
   if (e.key.toLowerCase() === "c" && e.ctrlKey && !e.shiftKey && input.selectionStart === input.selectionEnd && rows.length) {
     e.preventDefault();
@@ -179,6 +262,9 @@ document.addEventListener("keydown", (e) => {
 
 function opened() {
   finder.classList.remove("open");
+  mode = "files";
+  finder.dataset.mode = mode;
+  input.placeholder = t("find.placeholder");
   input.value = "";
   rows = [];
   box.classList.remove("has");

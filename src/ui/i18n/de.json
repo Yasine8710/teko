@@ -657,5 +657,20 @@
   "sheet.find": "Dateien finden",
   "sheet.brook": "Herunterladen (Brook)",
   "sheet.dictate": "Diktieren",
-  "sheet.highlight": "Markieren und fragen"
+  "sheet.highlight": "Markieren und fragen",
+  "set.clip": "Zwischenablage-Verlauf",
+  "set.clip.help": "Behält, was du kopierst (nur Text, die letzten 300), auf diesem PC, damit du es im Finder findest: drück dort Tab. Passwortmanager und private Kopien werden nie behalten.",
+  "set.clip.wipe": "Verlauf löschen",
+  "set.clip.wiped": "Zwischenablage-Verlauf gelöscht.",
+  "clip.placeholder": "Was hast du kopiert? z. B. die Rechnung vor einer Stunde",
+  "clip.hint.title": "Zwischenablage-Verlauf",
+  "clip.hint.body": "Tipp ein Wort oder beschreib es, etwa „die Adresse von gestern“. Enter kopiert es wieder. Tab geht zurück zu Dateien.",
+  "clip.off.title": "Der Zwischenablage-Verlauf ist aus",
+  "clip.off.body": "Schalte ihn unter Einstellungen > Datenschutz ein. Tab geht zurück zu Dateien.",
+  "clip.none.title": "Nichts Passendes",
+  "clip.none.body": "Versuch andere Wörter oder beschreib es in einem Satz.",
+  "clip.copied": "Kopiert. Füge es mit Strg+V ein.",
+  "clip.min": "vor {n} Min.",
+  "clip.hours": "vor {n} Std.",
+  "clip.asked_ai": "Von der KI gewählt"
 }

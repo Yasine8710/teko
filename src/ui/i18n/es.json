@@ -657,5 +657,20 @@
   "sheet.find": "Buscar archivos",
   "sheet.brook": "Descargar (Brook)",
   "sheet.dictate": "Dictar",
-  "sheet.highlight": "Resaltar y preguntar"
+  "sheet.highlight": "Resaltar y preguntar",
+  "set.clip": "Historial del portapapeles",
+  "set.clip.help": "Guarda lo que copias (solo texto, los últimos 300) en este PC para encontrarlo en Finder: pulsa Tab allí. Nunca se guardan gestores de contraseñas ni copias privadas.",
+  "set.clip.wipe": "Borrar historial",
+  "set.clip.wiped": "Historial del portapapeles borrado.",
+  "clip.placeholder": "¿Qué copiaste? p. ej. la factura hace una hora",
+  "clip.hint.title": "Historial del portapapeles",
+  "clip.hint.body": "Escribe una palabra o descríbelo, como «la dirección que copié ayer». Intro lo vuelve a copiar. Tab vuelve a los archivos.",
+  "clip.off.title": "El historial del portapapeles está apagado",
+  "clip.off.body": "Actívalo en Ajustes > Privacidad. Tab vuelve a los archivos.",
+  "clip.none.title": "Nada parecido",
+  "clip.none.body": "Prueba otras palabras o descríbelo en una frase.",
+  "clip.copied": "Copiado. Pégalo con Ctrl+V.",
+  "clip.min": "hace {n} min",
+  "clip.hours": "hace {n} h",
+  "clip.asked_ai": "Elegido por la IA"
 }

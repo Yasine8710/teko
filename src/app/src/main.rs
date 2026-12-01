@@ -8,6 +8,7 @@ mod brook;
 mod bubble;
 mod chat;
 mod cheatsheet;
+mod cliphist;
 mod commands;
 mod crash;
 mod dictate;
@@ -116,6 +117,9 @@ fn main() {
             about::feedback_send,
             usage::usage_today,
             cheatsheet::sheet_rows,
+            cliphist::clip_search,
+            cliphist::clip_copy,
+            cliphist::clip_wipe,
             backup::backup_export,
             backup::backup_preview,
             backup::backup_import,
@@ -371,6 +375,7 @@ fn main() {
             crash::offer_if_pending(app.handle());
             usage::init(app.handle());
             cheatsheet::start(app.handle());
+            cliphist::start(app.handle());
             brook::watch_clipboard(app.handle());
             pebble::watch(app.handle());
             Ok(())

@@ -18,7 +18,7 @@ DEFAULTS = {
     "chat_shortcut": "Alt+Q", "speak_shortcut": "Ctrl+Alt+R", "translate_shortcut": "Ctrl+Alt+T", "command_shortcut": "Ctrl+Alt+G", "command_enabled": True, "find_shortcut": "Ctrl+Alt+F", "find_enabled": True, "dictate_shortcut": "Ctrl+Alt+M", "dictate_enabled": True, "highlight_shortcut": "Ctrl+Alt+P", "highlight_mouse": "off", "memory_enabled": True, "theme": "system", "actions": {"overrides": {}, "custom": []}, "brook_shortcut": "Ctrl+Alt+J", "brook_folder": "", "brook_connections": 8, "brook_limit_kbps": 0, "brook_watch_clipboard": False,
     "voice_engine": "provider", "provider_voice": "", "sfx_enabled": True, "sfx_volume": 60,
     "pebble_mascot": "kumo", "pebble_life": {"personality": "playful", "custom": [], "energy": 6},
-    "provider": "gemini", "model": "", "provider_fallback": True, "usage_daily_limit": 0, "ui_lang": "en", "mic": "", "voice_input": "provider", "crash_reports": False, "rewrite_tone": "default", "translate_target": "", "auto_close_secs": 0,
+    "provider": "gemini", "model": "", "provider_fallback": True, "clip_history": False, "usage_daily_limit": 0, "ui_lang": "en", "mic": "", "voice_input": "provider", "crash_reports": False, "rewrite_tone": "default", "translate_target": "", "auto_close_secs": 0,
 }
 MODELS = {"default": "gemini-3.8-flash", "models": ["gemini-3.8-flash", "gemini-3.8-pro"], "error": None}
 PROVIDER_VOICES = {"provider": "Gemini", "available": True, "voices": ["Zephyr", "Puck", "Kore", "Fenrir"]}
@@ -608,6 +608,17 @@ def test_an_action_can_be_bound_to_programs(browser, base):
     s.page.fill("#action-apps", "code.exe, Outlook.exe code.exe")
     s.page.click("#action-save")
     assert last_actions(s)["overrides"]["rewrite"]["apps"] == ["code.exe", "Outlook.exe"]
+
+
+def test_clipboard_history_is_off_by_default_and_wipes_in_one_click(browser, base):
+    s = Settings(browser, base)
+    s.tab("privacy")
+    assert not s.page.is_checked("#clip_history")
+    s.page.check("#clip_history")
+    assert s.calls("save_settings")[-1]["new"]["clip_history"] is True
+    s.page.click("#clip-wipe")
+    wait_for(s.page, "document.querySelector('#msg').textContent === 'Clipboard history deleted.'")
+    assert len(s.calls("clip_wipe")) == 1
 
 
 def test_unplugged_saved_microphone_stays_listed_and_no_mics_says_so(browser, base):

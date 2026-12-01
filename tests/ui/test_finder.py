@@ -174,6 +174,51 @@ def test_switched_off_says_so(browser, base):
     assert f.page.inner_text(".hint b") == "Finder is switched off in Settings."
 
 
+CLIPS = [
+    {"id": 9, "text": "Invoice 2026-114\ntotal 480 EUR", "when": 1773300000},
+    {"id": 7, "text": "https://example.com/report", "when": 1773200000},
+]
+
+
+def clip_finder(browser, base, found):
+    f = Finder(browser, base)
+    f.page.evaluate("r => { __responses.clip_search = r; __responses.clip_copy = null; }", found)
+    f.open()
+    f.page.keyboard.press("Tab")
+    return f
+
+
+def test_tab_switches_to_the_clipboard_and_enter_copies_an_item_back(browser, base):
+    f = clip_finder(browser, base, {"items": CLIPS, "note": ""})
+    wait_for(f.page, "document.querySelector('.hint b').textContent === 'Clipboard history'")
+    assert "copy" in f.page.get_attribute("#q", "placeholder").lower()
+    f.type("invoice")
+    wait_for(f.page, "document.querySelectorAll('#res .row').length === 2")
+    assert f.calls("clip_search")[-1] == {"text": "invoice", "describe": False}
+    assert f.calls("finder_search") == []
+    names = f.page.locator("#res .nm").all_inner_texts()
+    assert names == ["Invoice 2026-114", "https://example.com/report"], names
+    assert f.page.locator("#res .tile").all_inner_texts() == ["TXT", "URL"]
+    f.page.keyboard.press("ArrowDown")
+    f.page.keyboard.press("Enter")
+    wait_for(f.page, "__calls.some(([c]) => c === 'clip_copy')")
+    assert f.calls("clip_copy")[-1] == {"id": 7}
+    wait_for(f.page, "document.querySelector('.toast') && document.querySelector('.toast').textContent.startsWith('Copied')")
+    f.shot("72-finder-clipboard.png")
+    f.page.keyboard.press("Tab")
+    wait_for(f.page, "__calls.some(([c, a]) => c === 'finder_search' && a.text === 'invoice')")
+
+
+def test_a_description_asks_the_ai_and_off_says_where_to_turn_it_on(browser, base):
+    f = clip_finder(browser, base, {"items": CLIPS[:1], "note": ""})
+    f.type("the invoice I copied an hour ago")
+    wait_for(f.page, "__calls.some(([c, a]) => c === 'clip_search' && a.describe)")
+    wait_for(f.page, "document.querySelector('#speed').textContent === 'Picked by the AI'")
+    off = clip_finder(browser, base, {"items": [], "note": "off"})
+    off.type("x")
+    wait_for(off.page, "document.querySelector('.hint b').textContent === 'Clipboard history is off'")
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     srv = serve()

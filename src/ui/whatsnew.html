@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Teko</title>
+<link rel="stylesheet" href="theme.css">
+<style>
+  html, body { height: 100%; }
+  body { display: flex; flex-direction: column; padding: 26px 28px 22px; gap: 14px; }
+  .top { display: flex; align-items: center; gap: 14px; }
+  .top img { width: 52px; height: 52px; }
+  h1 { font-size: 21px; font-weight: 700; letter-spacing: -0.01em; }
+  .ver { color: var(--muted); font-size: 13px; }
+  ul { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; }
+  li { padding: 12px 14px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); font-size: 13.5px; line-height: 1.5; }
+  .actions { display: flex; justify-content: flex-end; gap: 10px; }
+  .btn { height: 38px; padding: 0 18px; }
+</style>
+<script type="module" src="lib/theme.js"></script>
+</head>
+<body class="wash">
+  <div class="top">
+    <img src="pebble/happy.svg" alt="">
+    <div>
+      <h1 id="title" data-i18n="whatsnew.title"></h1>
+      <div class="ver" id="ver"></div>
+    </div>
+  </div>
+  <ul id="items" aria-labelledby="title"></ul>
+  <div class="actions">
+    <button class="btn primary" id="close" data-i18n="whatsnew.close"></button>
+  </div>
+<script type="module" src="lib/whatsnew.js"></script>
+</body>
+</html>

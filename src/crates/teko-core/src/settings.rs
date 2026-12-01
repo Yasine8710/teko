@@ -116,6 +116,8 @@ pub struct Settings {
     pub crash_reports: bool,
     /// Set by the last onboarding step. An older settings file lacks it, so it shows once.
     pub onboarded: bool,
+    /// The Teko version that last started; a different one shows "What's new" once (#79).
+    pub last_version: String,
     /// Ring, arc or dial (Settings > Pebble).
     pub menu_style: MenuStyle,
     /// How alive Pebble looks in its corner: a personality, or the person's own switches.
@@ -182,6 +184,7 @@ impl Default for Settings {
             sfx_volume: 60,
             crash_reports: false,
             onboarded: false,
+            last_version: String::new(),
             menu_style: MenuStyle::Ring,
             pebble_life: crate::life::LifeConfig::default(),
             pebble_mascot: "kumo".into(),
@@ -194,6 +197,12 @@ impl Default for Settings {
 const FALLBACK_ORDER: [&str; 4] = ["openai", "anthropic", "gemini", "ollama"];
 
 impl Settings {
+    /// "What's new" shows on the first start of a new version for someone already set up; a
+    /// fresh install gets the tour instead.
+    pub fn whats_new_due(&self, current: &str) -> bool {
+        self.onboarded && self.last_version != current
+    }
+
     /// Providers to try after `provider` (#77): those with a key, in a fixed order, then Ollama,
     /// which needs none (when it is not running the call fails and is skipped).
     pub fn fallback_providers(&self, mut has_key: impl FnMut(&str) -> bool) -> Vec<&'static str> {
@@ -275,6 +284,17 @@ pub fn save(path: &Path, s: &Settings) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn whats_new_shows_once_per_version_and_not_on_a_fresh_install() {
+        let mut s = super::Settings::default();
+        assert!(!s.whats_new_due("1.0.0"), "fresh install: the tour, not the card");
+        s.onboarded = true;
+        assert!(s.whats_new_due("1.0.0"), "an older file has no version yet");
+        s.last_version = "1.0.0".into();
+        assert!(!s.whats_new_due("1.0.0"));
+        assert!(s.whats_new_due("1.1.0"));
+    }
+
     #[test]
     fn fallback_providers_follow_the_order_and_need_a_key() {
         let s = super::Settings::default(); // gemini, fallback on

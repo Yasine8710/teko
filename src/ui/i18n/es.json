@@ -615,5 +615,10 @@
   "mark.q.explain": "Explica lo que muestra esto.",
   "mark.q.translate": "Traduce el texto de esta imagen al español.",
   "mark.q.summarize": "Resume esto en unas pocas líneas cortas.",
-  "mark.copied": "Texto copiado. Pégalo donde quieras."
+  "mark.copied": "Texto copiado. Pégalo donde quieras.",
+  "whatsnew.title": "Novedades de Teko",
+  "whatsnew.version": "Versión {version}",
+  "whatsnew.close": "Entendido",
+  "whatsnew.item1": "¿Ocupado o sin cuota? Teko ahora pregunta a tu otro proveedor de IA y te dice quién respondió.",
+  "whatsnew.item2": "Voz a texto en este PC: descarga el motor de voz gratuito en Ajustes > Voz y habla con Teko sin internet."
 }

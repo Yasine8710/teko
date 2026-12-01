@@ -615,5 +615,10 @@
   "mark.q.explain": "Explique ce que cela montre.",
   "mark.q.translate": "Traduis le texte de cette image en français.",
   "mark.q.summarize": "Résume ceci en quelques lignes courtes.",
-  "mark.copied": "Texte copié. Collez-le où vous voulez."
+  "mark.copied": "Texte copié. Collez-le où vous voulez.",
+  "whatsnew.title": "Quoi de neuf dans Teko",
+  "whatsnew.version": "Version {version}",
+  "whatsnew.close": "Compris",
+  "whatsnew.item1": "Occupé ou à court de quota ? Teko demande maintenant à ton autre fournisseur IA et te dit qui a répondu.",
+  "whatsnew.item2": "Reconnaissance vocale sur ce PC : télécharge le moteur vocal gratuit dans Paramètres > Voix et parle à Teko sans internet."
 }

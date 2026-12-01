@@ -1,1 +1,1 @@
-{ "identifier": "default", "windows": ["bubble", "agent", "finder", "settings", "onboarding", "chat", "brook", "guide", "along", "crash", "region-*"], "permissions": ["core:default", "core:window:allow-start-dragging"] }
+{ "identifier": "default", "windows": ["bubble", "agent", "finder", "settings", "onboarding", "chat", "brook", "guide", "along", "crash", "whatsnew", "region-*"], "permissions": ["core:default", "core:window:allow-start-dragging"] }

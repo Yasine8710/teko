@@ -615,5 +615,10 @@
   "mark.q.explain": "Explain what this shows.",
   "mark.q.translate": "Translate the text in this picture into English.",
   "mark.q.summarize": "Summarize this in a few short lines.",
-  "mark.copied": "Text copied. Paste it anywhere."
+  "mark.copied": "Text copied. Paste it anywhere.",
+  "whatsnew.title": "What's new in Teko",
+  "whatsnew.version": "Version {version}",
+  "whatsnew.close": "Got it",
+  "whatsnew.item1": "Busy or out of quota? Teko now asks your other AI provider and tells you who answered.",
+  "whatsnew.item2": "Speech to text on this PC: download the free voice engine in Settings > Voice and talk to Teko without internet."
 }

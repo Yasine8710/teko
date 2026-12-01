@@ -27,6 +27,7 @@ mod shortcut;
 mod updater;
 mod voice;
 mod watchdog;
+mod whatsnew;
 
 use std::cell::RefCell;
 use std::io::Write;
@@ -109,6 +110,8 @@ fn main() {
         }))
         .invoke_handler(tauri::generate_handler![
             about::about_version,
+            whatsnew::whatsnew_version,
+            whatsnew::whatsnew_close,
             local_voice::local_voice_state,
             local_voice::local_voice_install,
             local_voice::local_voice_remove,
@@ -211,7 +214,15 @@ fn main() {
                     settings::default_path().display()
                 ));
             }
-            let s = settings::load(&settings::default_path());
+            let mut s = settings::load(&settings::default_path());
+            let version = env!("CARGO_PKG_VERSION");
+            let whats_new = s.whats_new_due(version);
+            if s.last_version != version {
+                s.last_version = version.into();
+                if let Err(e) = settings::save(&settings::default_path(), &s) {
+                    log(&format!("settings save failed: {e}"));
+                }
+            }
 
             pebble::init(&s);
             watchdog::start(app.handle().clone());
@@ -339,6 +350,8 @@ fn main() {
             }
             if first_run {
                 onboarding::open(app.handle());
+            } else if whats_new {
+                whatsnew::open(app.handle());
             }
             crash::offer_if_pending(app.handle());
             brook::watch_clipboard(app.handle());

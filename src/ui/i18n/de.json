@@ -615,5 +615,10 @@
   "mark.q.explain": "Erkläre, was das zeigt.",
   "mark.q.translate": "Übersetze den Text in diesem Bild ins Deutsche.",
   "mark.q.summarize": "Fasse das in wenigen kurzen Zeilen zusammen.",
-  "mark.copied": "Text kopiert. Füge ihn überall ein."
+  "mark.copied": "Text kopiert. Füge ihn überall ein.",
+  "whatsnew.title": "Neu in Teko",
+  "whatsnew.version": "Version {version}",
+  "whatsnew.close": "Verstanden",
+  "whatsnew.item1": "Ausgelastet oder Kontingent aufgebraucht? Teko fragt jetzt deinen anderen KI-Anbieter und sagt dir, wer geantwortet hat.",
+  "whatsnew.item2": "Sprache zu Text auf diesem PC: Lade die kostenlose Sprach-Engine unter Einstellungen > Stimme und sprich ohne Internet mit Teko."
 }

@@ -337,3 +337,7 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Back on Gemini with the engine downloaded and Gemini out of quota: voice ask, dictation and voice command still work (the engine writes the words; another provider plans if one has a key).
 - [ ] Remove deletes %APPDATA%\Teko\voice; choosing "On this PC" again without it says to download the engine first.
 - [ ] Task Manager while transcribing: whisper-cli.exe runs for a moment, no console window flashes.
+
+## What's new card (#79)
+- [ ] Install a new version over an older one: the "What's new in Teko" card shows once at start; Esc or Got it closes it; the next start shows nothing.
+- [ ] A fresh install shows the tour, not the card.

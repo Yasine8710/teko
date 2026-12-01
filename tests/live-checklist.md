@@ -395,3 +395,15 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Close and reopen the chat, open that thread from the clock button: the voice note shows its words, play is greyed out.
 - [ ] Clock button: drawer with New chat, search, your chats, this chat's model, Rename, Delete, Delete all history.
 - [ ] Light and dark theme both readable (Settings > Look).
+
+## Kumo drop (0.22.0)
+- [ ] Settings > Kumo > Drop files on Kumo: off by default; switch on: catch animation, ring actions and the Shred undo window appear.
+- [ ] Drag a file from Explorer onto Kumo: Kumo listens and its eyes follow, the pearl halo turns and the actions fan out toward the middle of the screen.
+- [ ] Hover an action: it grows and its name shows by the cursor; Shred says "gone for good" in red; actions a file can't do (Extract text on a video) are dimmed.
+- [ ] Drop on Kumo itself: Kumo thinks, then suggests up to three things with a reason each; Shred there needs a second click.
+- [ ] Catch: Mist (droplets swirl in) and, after picking it in Settings, Inhale (wind, the file stretches and is sucked in); Kumo bounces as it lands.
+- [ ] Shred a test file: it disappears, the note counts down with Undo; Undo brings it back; letting it run out deletes it (not in the Recycle Bin).
+- [ ] Shred a folder: a "Hold to shred" card first; Keep it cancels.
+- [ ] Tidy up a screenshot from the Desktop: it moves to Pictures, Undo moves it back.
+- [ ] Zip a folder: folder.zip appears beside it. Copy path pastes the full path. Extract text on a screenshot shows its words, Copy copies them.
+- [ ] Drag a file away from Kumo without dropping: the ring closes and Kumo goes back to rest. Clicking the empty area closes a card or note.

@@ -802,6 +802,27 @@ pub fn recycle(paths: &[PathBuf]) -> Plain<()> {
     }
 }
 
+/// Hides (or shows again) a file or folder in Explorer with the hidden attribute. Best effort.
+pub fn set_hidden(path: &Path, hidden: bool) {
+    use windows::Win32::Storage::FileSystem::{
+        GetFileAttributesW, SetFileAttributesW, FILE_ATTRIBUTE_HIDDEN, FILE_FLAGS_AND_ATTRIBUTES,
+        INVALID_FILE_ATTRIBUTES,
+    };
+    let w = windows::core::HSTRING::from(path.as_os_str());
+    unsafe {
+        let a = GetFileAttributesW(&w);
+        if a == INVALID_FILE_ATTRIBUTES {
+            return;
+        }
+        let a = if hidden {
+            a | FILE_ATTRIBUTE_HIDDEN.0
+        } else {
+            a & !FILE_ATTRIBUTE_HIDDEN.0
+        };
+        let _ = SetFileAttributesW(&w, FILE_FLAGS_AND_ATTRIBUTES(a));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

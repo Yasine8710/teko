@@ -175,6 +175,7 @@ pub fn save_settings(
     crate::sync_tray(&app, &new);
     crate::crash::set_enabled(new.crash_reports);
     pebble::apply(&new); // never under the lock: apply() may re-enter via the display hook
+    crate::drop::apply(&app, &new);
     if old.theme != new.theme {
         apply_theme(&app, &new.theme);
     }

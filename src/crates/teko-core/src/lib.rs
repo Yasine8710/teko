@@ -9,6 +9,7 @@ pub mod crash;
 pub mod dictation;
 pub mod diff;
 pub mod dock;
+pub mod drop;
 pub mod endpoint;
 pub mod find;
 pub mod guide;

@@ -12,6 +12,7 @@ mod cliphist;
 mod commands;
 mod crash;
 mod dictate;
+mod drop;
 mod finder;
 mod guide;
 mod local_voice;
@@ -129,6 +130,15 @@ fn main() {
             local_voice::local_voice_install,
             local_voice::local_voice_remove,
             along::along_state,
+            drop::drop_scene,
+            drop::drop_close,
+            drop::drop_look,
+            drop::drop_mood,
+            drop::drop_info,
+            drop::drop_picks,
+            drop::drop_run,
+            drop::drop_undo,
+            drop::drop_copy,
             about::replay_tutorial,
             about::open_chat_thread,
             commands::actions_info,
@@ -298,6 +308,7 @@ fn main() {
             });
             let first_run = !s.onboarded;
             crash::set_enabled(s.crash_reports);
+            drop::start(app.handle(), &s);
             app.manage(State(Mutex::new(s)));
 
             TrayIconBuilder::with_id("teko")

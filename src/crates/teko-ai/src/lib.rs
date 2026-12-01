@@ -112,6 +112,8 @@ pub enum Part {
     Text(String),
     Image { mime: String, data_b64: String },
     Audio { mime: String, data_b64: String },
+    /// A PDF (or another document type the provider reads natively), with its file name.
+    Document { mime: String, name: String, data_b64: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

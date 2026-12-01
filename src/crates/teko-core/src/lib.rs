@@ -13,6 +13,7 @@ pub mod history;
 pub mod languages;
 pub mod life;
 pub mod memory;
+pub mod office;
 pub mod region;
 pub mod settings;
 pub mod sfx;

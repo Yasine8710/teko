@@ -521,6 +521,7 @@ async function main() {
     renderText(running.el, payload.text);
     if (!payload.text) running.el.remove();
     if (payload.stopped) addNote(t("chat.stopped"));
+    if (payload.note) addNote(t("status.fallback", { model: payload.note }));
     finishRun();
     if (payload.stopped || !payload.text) mood("idle", "chat.sub.idle");
     else mood("happy", "chat.sub.done", 2400);

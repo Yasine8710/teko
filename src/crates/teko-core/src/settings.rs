@@ -77,6 +77,8 @@ pub struct Settings {
     pub provider: String,
     /// Empty: the provider's default model.
     pub model: String,
+    /// When the provider is busy or out of quota, try the others that have a key, then Ollama.
+    pub provider_fallback: bool,
     /// UI language code: en, fr, ar, es or de.
     pub ui_lang: String,
     /// Close the bubble this many seconds after an answer when nothing is going on; 0 is never.
@@ -157,6 +159,7 @@ impl Default for Settings {
             dictate_enabled: true,
             provider: "gemini".into(),
             model: String::new(),
+            provider_fallback: true,
             ui_lang: "en".into(),
             auto_close_secs: 0,
             actions: ActionsConfig::default(),
@@ -184,7 +187,22 @@ impl Default for Settings {
     }
 }
 
+/// The order other providers are tried in when the chosen one is busy or out of quota.
+const FALLBACK_ORDER: [&str; 4] = ["openai", "anthropic", "gemini", "ollama"];
+
 impl Settings {
+    /// Providers to try after `provider` (#77): those with a key, in a fixed order, then Ollama,
+    /// which needs none (when it is not running the call fails and is skipped).
+    pub fn fallback_providers(&self, mut has_key: impl FnMut(&str) -> bool) -> Vec<&'static str> {
+        if !self.provider_fallback {
+            return Vec::new();
+        }
+        FALLBACK_ORDER
+            .into_iter()
+            .filter(|p| *p != self.provider && (*p == "ollama" || has_key(p)))
+            .collect()
+    }
+
     pub fn shortcuts(&self) -> [&str; 9] {
         [
             &self.shortcut,
@@ -254,6 +272,29 @@ pub fn save(path: &Path, s: &Settings) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn fallback_providers_follow_the_order_and_need_a_key() {
+        let s = super::Settings::default(); // gemini, fallback on
+        assert_eq!(s.fallback_providers(|_| true), ["openai", "anthropic", "ollama"]);
+        assert_eq!(s.fallback_providers(|p| p == "anthropic"), ["anthropic", "ollama"]);
+        assert_eq!(s.fallback_providers(|_| false), ["ollama"]);
+        let claude = super::Settings {
+            provider: "anthropic".into(),
+            ..super::Settings::default()
+        };
+        assert_eq!(claude.fallback_providers(|_| true), ["openai", "gemini", "ollama"]);
+        let ollama = super::Settings {
+            provider: "ollama".into(),
+            ..super::Settings::default()
+        };
+        assert_eq!(ollama.fallback_providers(|p| p == "gemini"), ["gemini"]);
+        let off = super::Settings {
+            provider_fallback: false,
+            ..super::Settings::default()
+        };
+        assert!(off.fallback_providers(|_| true).is_empty());
+    }
+
     use super::*;
     use std::fs;
 

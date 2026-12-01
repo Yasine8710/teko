@@ -571,6 +571,19 @@ pub(crate) fn ai_config(s: &teko_core::settings::Settings) -> Result<ProviderCon
     if !s.model.trim().is_empty() {
         cfg.model = s.model.trim().to_string();
     }
+    // Keys are read once here, so the order only lists providers whose key exists.
+    let mut keys = std::collections::HashMap::new();
+    for name in s.fallback_providers(|n| {
+        let k = key_for(n).ok().flatten();
+        let has = k.is_some();
+        keys.insert(n.to_string(), k);
+        has
+    }) {
+        if let Some(p) = provider(name) {
+            cfg.fallbacks
+                .push(ProviderConfig::new(p, keys.remove(name).flatten()));
+        }
+    }
     Ok(cfg)
 }
 
@@ -667,7 +680,7 @@ pub fn run_action(app: AppHandle, id: u64, action: Action) -> Result<(), String>
             let _ = app.emit_to(LABEL, "ai://delta", Delta { id, text: d });
         })
         .await;
-        finish(&app, id, &ran, res);
+        finish(&app, id, &ran, res, cfg.provider);
     });
     Ok(())
 }
@@ -706,13 +719,15 @@ struct Ran {
     lang: String,
 }
 
-fn finish(app: &AppHandle, id: u64, ran: &Ran, res: Result<teko_ai::Answer, AiError>) {
-    // The model that answered, when the one asked for was busy or out of quota.
-    let note = res
-        .as_ref()
-        .ok()
-        .filter(|a| a.fell_back)
-        .map(|a| a.model.clone());
+fn finish(
+    app: &AppHandle,
+    id: u64,
+    ran: &Ran,
+    res: Result<teko_ai::Answer, AiError>,
+    chosen: Provider,
+) {
+    // Who answered, when the model asked for was busy or out of quota.
+    let note = res.as_ref().ok().and_then(|a| a.fallback_note(chosen));
     let res = res.map(|a| a.text);
     let Ran {
         kind,

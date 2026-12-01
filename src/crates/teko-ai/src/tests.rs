@@ -1765,3 +1765,108 @@ async fn plan_latency_probe() {
         .await;
     }
 }
+
+// ---------- another provider steps in (#77) ----------
+
+const QUOTA_BODY: &str = "{\"error\":{\"status\":\"RESOURCE_EXHAUSTED\"}}";
+const OPENAI_OK: &str = "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\ndata: [DONE]\n\n";
+
+async fn chained(cfg: &ProviderConfig) -> (Result<Answer, AiError>, Vec<String>) {
+    let client = build_client().unwrap();
+    let mut deltas = Vec::new();
+    let r = stream_resilient_with(
+        &client,
+        cfg,
+        &hello(),
+        &CancellationToken::new(),
+        |d| deltas.push(d.to_string()),
+        IDLE_TIMEOUT,
+        FAST,
+    )
+    .await;
+    (r, deltas)
+}
+
+#[tokio::test]
+async fn gemini_out_of_quota_falls_through_to_the_next_provider() {
+    // Both Gemini models out of quota (the last one retried once), then OpenAI answers.
+    let (g, g_reqs) = mock_seq(vec![
+        ("429 Too Many Requests", vec![QUOTA_BODY]),
+        ("429 Too Many Requests", vec![QUOTA_BODY]),
+        ("429 Too Many Requests", vec![QUOTA_BODY]),
+    ])
+    .await;
+    let (o, o_reqs) = mock_seq(vec![("200 OK", vec![OPENAI_OK])]).await;
+    let c = ProviderConfig {
+        fallbacks: vec![cfg(Provider::OpenAI, &o)],
+        ..cfg(Provider::Gemini, &g)
+    };
+    let (r, deltas) = chained(&c).await;
+    let a = r.unwrap();
+    assert_eq!((a.text.as_str(), a.provider, a.fell_back), ("hi", Provider::OpenAI, true));
+    assert_eq!(
+        a.fallback_note(Provider::Gemini).as_deref(),
+        Some("OpenAI (gpt-6-luna)")
+    );
+    assert_eq!(deltas, ["hi"]);
+    assert_eq!(g_reqs.await.unwrap().len(), 3);
+    assert_eq!(o_reqs.await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_fallback_that_cannot_answer_is_skipped_and_the_first_error_is_kept() {
+    let (g, _g) = mock_seq(vec![
+        ("429 Too Many Requests", vec![QUOTA_BODY]),
+        ("429 Too Many Requests", vec![QUOTA_BODY]),
+        ("429 Too Many Requests", vec![QUOTA_BODY]),
+    ])
+    .await;
+    let (o, _o) = mock_seq(vec![("200 OK", vec![OPENAI_OK])]).await;
+    // Ollama is not running (nothing listens on port 1), so the next one answers.
+    let c = ProviderConfig {
+        fallbacks: vec![
+            cfg(Provider::Ollama, "http://127.0.0.1:1"),
+            cfg(Provider::OpenAI, &o),
+        ],
+        ..cfg(Provider::Gemini, &g)
+    };
+    let (r, _) = chained(&c).await;
+    assert_eq!(r.unwrap().provider, Provider::OpenAI);
+
+    let (g, _g) = mock_seq(vec![
+        ("429 Too Many Requests", vec![QUOTA_BODY]),
+        ("429 Too Many Requests", vec![QUOTA_BODY]),
+        ("429 Too Many Requests", vec![QUOTA_BODY]),
+    ])
+    .await;
+    let c = ProviderConfig {
+        fallbacks: vec![cfg(Provider::Ollama, "http://127.0.0.1:1")],
+        ..cfg(Provider::Gemini, &g)
+    };
+    assert_eq!(chained(&c).await.0, Err(AiError::Quota));
+}
+
+#[tokio::test]
+async fn a_bad_key_does_not_switch_provider() {
+    let (g, _g) = mock_seq(vec![("401 Unauthorized", vec!["{}"])]).await;
+    let (o, o_reqs) = mock_seq(vec![("200 OK", vec![OPENAI_OK])]).await;
+    let c = ProviderConfig {
+        fallbacks: vec![cfg(Provider::OpenAI, &o)],
+        ..cfg(Provider::Gemini, &g)
+    };
+    assert_eq!(chained(&c).await.0, Err(AiError::BadKey));
+    drop(o_reqs); // never called
+}
+
+#[test]
+fn the_note_names_the_provider_only_when_it_changed() {
+    let a = Answer {
+        text: String::new(),
+        model: "gemini-flash-latest".into(),
+        fell_back: true,
+        provider: Provider::Gemini,
+    };
+    assert_eq!(a.fallback_note(Provider::Gemini).as_deref(), Some("gemini-flash-latest"));
+    let none = Answer { fell_back: false, ..a };
+    assert_eq!(none.fallback_note(Provider::Gemini), None);
+}

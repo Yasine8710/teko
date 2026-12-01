@@ -120,6 +120,8 @@
   "set.model.help": "نموذج الذكاء الاصطناعي الذي يجيب. الافتراضي: {model}.",
   "set.model.default": "الافتراضي ({model})",
   "set.model.none": "لا توجد قائمة نماذج. اكتب اسم نموذج، أو اتركه فارغًا للافتراضي.",
+  "set.provider_fallback": "جرّب مزوّدًا آخر عند الانشغال",
+  "set.provider_fallback.help": "عندما يكون مزوّدك مشغولًا أو نفدت حصته، يسأل Teko المزوّد التالي الذي له مفتاح (OpenAI وClaude وGemini)، ثم Ollama إن كان يعمل، ويخبرك من أجاب.",
   "set.advanced": "متقدم",
   "ob.hello.title": "مرحبًا، أنا Kumo",
   "ob.hello.body": "سأساعد في إعداد Teko. يستغرق ذلك نحو دقيقة.",

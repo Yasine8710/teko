@@ -120,6 +120,8 @@
   "set.model.help": "El modelo de IA que responde. Por defecto: {model}.",
   "set.model.default": "Por defecto ({model})",
   "set.model.none": "No hay lista de modelos. Escribe un nombre de modelo o déjalo vacío para el predeterminado.",
+  "set.provider_fallback": "Probar otro proveedor si está ocupado",
+  "set.provider_fallback.help": "Cuando tu proveedor está ocupado o sin cuota, Teko pregunta al siguiente que tenga clave (OpenAI, Claude, Gemini) y luego a Ollama si está en marcha, y dice quién respondió.",
   "set.advanced": "Avanzado",
   "ob.hello.title": "Hola, soy Kumo",
   "ob.hello.body": "Ayudaré a configurar Teko. Lleva aproximadamente un minuto.",

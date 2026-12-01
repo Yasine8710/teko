@@ -66,6 +66,8 @@ pub struct ProviderConfig {
     pub base_url: Option<String>,
     /// Gemini only (`generationConfig.thinkingConfig.thinkingLevel`); other providers ignore it.
     pub thinking: Option<ThinkingLevel>,
+    /// Other providers to try, in order, when this one stays busy or out of quota (#77).
+    pub fallbacks: Vec<ProviderConfig>,
 }
 
 impl ProviderConfig {
@@ -78,6 +80,7 @@ impl ProviderConfig {
             model: provider.default_model().to_string(),
             base_url: None,
             thinking: (provider == Provider::Gemini).then_some(ThinkingLevel::Minimal),
+            fallbacks: Vec::new(),
         }
     }
 }
@@ -254,6 +257,20 @@ pub struct Answer {
     pub model: String,
     /// The first model was busy or out of quota and a fallback answered.
     pub fell_back: bool,
+    /// Who answered; another provider than the chosen one when that one was busy or out of quota.
+    pub provider: Provider,
+}
+
+impl Answer {
+    /// What the person is told answered, when it was not their own model: the model, or the
+    /// provider and model when another provider stepped in.
+    pub fn fallback_note(&self, chosen: Provider) -> Option<String> {
+        match (self.fell_back, self.provider == chosen) {
+            (false, _) => None,
+            (true, true) => Some(self.model.clone()),
+            (true, false) => Some(format!("{} ({})", self.provider.name(), self.model)),
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -278,7 +295,49 @@ pub async fn stream_resilient(
     stream_resilient_with(client()?, cfg, req, cancel, on_delta, IDLE_TIMEOUT, delays).await
 }
 
+/// The chosen provider with its lighter models, then each fallback provider the same way, while
+/// they are busy or out of quota and nothing has streamed yet. A fallback that fails for another
+/// reason (Ollama not running, a bad key) is skipped: the person hears the chosen provider's error.
 async fn stream_resilient_with(
+    client: &Client,
+    cfg: &ProviderConfig,
+    req: &ChatRequest,
+    cancel: &CancellationToken,
+    mut on_delta: impl FnMut(&str),
+    idle: Duration,
+    delays: Delays,
+) -> Result<Answer, AiError> {
+    // Atomic, not Cell: the future must stay Send.
+    let started = std::sync::atomic::AtomicBool::new(false);
+    let mut track = |t: &str| {
+        started.store(true, std::sync::atomic::Ordering::Relaxed);
+        on_delta(t)
+    };
+    let first = match one_provider(client, cfg, req, cancel, &mut track, idle, delays).await {
+        Err(e @ (AiError::Busy | AiError::Quota))
+            if !cfg.fallbacks.is_empty() && !started.load(std::sync::atomic::Ordering::Relaxed) =>
+        {
+            e
+        }
+        r => return r,
+    };
+    for next in &cfg.fallbacks {
+        match one_provider(client, next, req, cancel, &mut track, idle, delays).await {
+            Ok(a) => {
+                return Ok(Answer {
+                    fell_back: true,
+                    ..a
+                })
+            }
+            Err(AiError::Cancelled) => return Err(AiError::Cancelled),
+            Err(e) if started.load(std::sync::atomic::Ordering::Relaxed) => return Err(e),
+            Err(_) => {}
+        }
+    }
+    Err(first)
+}
+
+async fn one_provider(
     client: &Client,
     cfg: &ProviderConfig,
     req: &ChatRequest,
@@ -321,6 +380,7 @@ async fn stream_resilient_with(
                         text,
                         model: model.clone(),
                         fell_back: i > 0,
+                        provider: cfg.provider,
                     })
                 }
                 Err(e @ (AiError::Busy | AiError::Quota)) if !started => e,

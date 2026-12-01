@@ -468,6 +468,8 @@ struct ChatDone {
     thread: i64,
     text: String,
     stopped: bool,
+    /// Who answered when the chosen model or provider was busy or out of quota.
+    note: Option<String>,
 }
 
 #[derive(Clone, Serialize)]
@@ -606,8 +608,9 @@ pub fn chat_send(
             acc2.lock().unwrap_or_else(|e| e.into_inner()).push_str(d);
             let _ = app2.emit_to(LABEL, "chat://delta", ChatDelta { run, text: d });
         })
-        .await
-        .map(|a| a.text);
+        .await;
+        let note = res.as_ref().ok().and_then(|a| a.fallback_note(cfg.provider));
+        let res = res.map(|a| a.text);
         let chat = app.state::<ChatState>();
         chat.runs
             .lock()
@@ -652,6 +655,7 @@ pub fn chat_send(
                     thread: tid,
                     text,
                     stopped,
+                    note,
                 },
             );
         }

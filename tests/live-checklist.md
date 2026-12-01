@@ -322,3 +322,9 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Switch to another window while dictating: the card says typing paused and nothing lands in the other window.
 - [ ] A password field: nothing is typed.
 - [ ] A 3-minute dictation on a free Gemini key: live words stop after 2 minutes (no quota errors), the last check types the rest.
+
+## Provider fallback (#77)
+- [ ] With a Gemini key out of quota and an OpenAI or Claude key saved: Ask answers, and the bubble status says "Answered by OpenAI (gpt-...)".
+- [ ] Same in chat (Alt+Q): the answer comes, then a small note says who answered.
+- [ ] Settings > AI > "Try another provider when busy" off: the quota message shows instead, no other provider is called.
+- [ ] Only a Gemini key, Ollama not installed: the usual quota message, no delay beyond a few seconds.

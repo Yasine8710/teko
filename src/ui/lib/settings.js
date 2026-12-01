@@ -34,6 +34,7 @@ function fill() {
   $("tts_speed").value = cur.tts_speed ?? 1;
   $("tts-speed-value").textContent = t("set.tts_speed.value", { speed: cur.tts_speed ?? 1 });
   $("read_answers").checked = cur.read_answers ?? false;
+  $("provider_fallback").checked = cur.provider_fallback ?? true;
   $("read_along").checked = cur.read_along ?? true;
   $("guide_enabled").checked = cur.guide_enabled ?? true;
   $("guide_voice").checked = cur.guide_voice ?? false;
@@ -940,6 +941,7 @@ async function main() {
   $("tts_speed").addEventListener("input", (e) => { $("tts-speed-value").textContent = t("set.tts_speed.value", { speed: e.target.value }); });
   $("tts_speed").addEventListener("change", (e) => save({ tts_speed: Number(e.target.value) }));
   $("read_answers").addEventListener("change", (e) => save({ read_answers: e.target.checked }));
+  $("provider_fallback").addEventListener("change", (e) => save({ provider_fallback: e.target.checked }));
   $("read_along").addEventListener("change", (e) => save({ read_along: e.target.checked }));
   $("guide_enabled").addEventListener("change", (e) => save({ guide_enabled: e.target.checked }));
   $("guide_voice").addEventListener("change", (e) => save({ guide_voice: e.target.checked }));

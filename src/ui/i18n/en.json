@@ -120,6 +120,8 @@
   "set.model.help": "The AI model that answers. Default: {model}.",
   "set.model.default": "Default ({model})",
   "set.model.none": "No model list available. Type a model name, or leave it empty for the default.",
+  "set.provider_fallback": "Try another provider when busy",
+  "set.provider_fallback.help": "When your provider is busy or out of quota, Teko asks the next one that has a key (OpenAI, Claude, Gemini), then Ollama if it runs, and says who answered.",
   "set.advanced": "Advanced",
   "ob.hello.title": "Hi, I'm Kumo",
   "ob.hello.body": "I'll help Teko get set up. It takes about a minute.",

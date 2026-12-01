@@ -120,6 +120,8 @@
   "set.model.help": "Le modèle d'IA qui répond. Par défaut : {model}.",
   "set.model.default": "Par défaut ({model})",
   "set.model.none": "Aucune liste de modèles. Tapez un nom de modèle, ou laissez vide pour le modèle par défaut.",
+  "set.provider_fallback": "Essayer un autre fournisseur s'il est occupé",
+  "set.provider_fallback.help": "Quand ton fournisseur est occupé ou à court de quota, Teko demande au suivant qui a une clé (OpenAI, Claude, Gemini), puis à Ollama s'il tourne, et dit qui a répondu.",
   "set.advanced": "Avancé",
   "ob.hello.title": "Salut, je suis Kumo",
   "ob.hello.body": "Je vais aider Teko à se configurer. Ça prend environ une minute.",

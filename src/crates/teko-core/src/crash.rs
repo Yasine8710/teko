@@ -122,6 +122,22 @@ pub fn percent_encode(s: &str) -> String {
     out
 }
 
+/// How many lines of teko.log go with feedback.
+pub const FEEDBACK_LOG_LINES: usize = 50;
+
+/// The body of a "Send feedback" issue (#80): a space for the person's words, then the version,
+/// Windows and the last lines of teko.log (which never names user content: see `log_audit`),
+/// with the home folder hidden. The person edits all of it on GitHub before sending.
+pub fn feedback_report(version: &str, windows: &str, log: &str, home: Option<&str>) -> String {
+    let lines: Vec<&str> = log.lines().collect();
+    let tail = lines[lines.len().saturating_sub(FEEDBACK_LOG_LINES)..].join("\n");
+    let text = format!(
+        "What happened, or what would you like?\n\n\n\n---\nTeko {version}\n{windows}\n\nLast {} lines of teko.log:\n```\n{tail}\n```\n",
+        FEEDBACK_LOG_LINES
+    );
+    redact(&text, home)
+}
+
 /// A GitHub "new issue" link with the title and report filled in. A long report is cut; the
 /// person sees the whole text in the window and can paste it.
 pub fn issue_url(repo: &str, title: &str, report: &str) -> String {
@@ -152,6 +168,16 @@ mod tests {
             backtrace: "   0: teko::chat\n   1: std::rt".into(),
             when: 1_700_000_000,
         }
+    }
+
+    #[test]
+    fn feedback_carries_version_windows_and_only_the_last_log_lines() {
+        let log: String = (1..=80).map(|i| format!("line {i} at C:\\Users\\Ana\\x\n")).collect();
+        let r = feedback_report("0.21.0", "Windows 10.0.26200", &log, Some("C:\\Users\\Ana"));
+        assert!(r.contains("Teko 0.21.0\nWindows 10.0.26200"));
+        assert!(r.contains("line 31 ") && r.contains("line 80 ") && !r.contains("line 30 "));
+        assert!(!r.contains("Ana") && r.contains("%USERPROFILE%"));
+        assert!(feedback_report("1", "w", "", None).contains("```\n\n```"));
     }
 
     #[test]

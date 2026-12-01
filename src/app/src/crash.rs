@@ -10,7 +10,7 @@ use teko_core::settings;
 
 const LABEL: &str = "crash";
 /// Public, releases-only repo (the source repo is private). Created with #23.
-const ISSUE_REPO: &str = "Yasine8710/teko-releases";
+pub(crate) const ISSUE_REPO: &str = "Yasine8710/teko-releases";
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
 

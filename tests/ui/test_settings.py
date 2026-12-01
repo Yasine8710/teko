@@ -543,6 +543,18 @@ def test_a_failed_voice_engine_download_says_so(browser, base):
     assert not s.page.is_disabled("#voice-local-get")
 
 
+def test_send_feedback_in_about_opens_the_issue_and_shows_a_failure(browser, base):
+    s = Settings(browser, base)
+    s.tab("about")
+    assert s.text("#feedback") == "Send feedback"
+    s.page.click("#feedback")
+    wait_for(s.page, "__calls.some(([c]) => c === 'feedback_send')")
+    f = Settings(browser, base, feedback_send={"reject": "Windows could not open your browser."})
+    f.tab("about")
+    f.page.click("#feedback")
+    wait_for(f.page, "document.querySelector('#msg').textContent === 'Windows could not open your browser.'")
+
+
 def test_unplugged_saved_microphone_stays_listed_and_no_mics_says_so(browser, base):
     s = Settings(browser, base, settings={"mic": "{gone}"})
     s.tab("voice")

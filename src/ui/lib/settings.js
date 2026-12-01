@@ -1033,6 +1033,7 @@ async function main() {
   $("history-wipe").addEventListener("click", deleteHistory);
   $("history-q").addEventListener("input", loadHistory);
   $("tutorial").addEventListener("click", () => invoke("replay_tutorial"));
+  $("feedback").addEventListener("click", () => invoke("feedback_send").catch((e) => say(String(e), "oops")));
   $("check-run").addEventListener("click", runChecks);
   await keyStatus();
   await loadModels();

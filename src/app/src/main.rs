@@ -110,6 +110,7 @@ fn main() {
         }))
         .invoke_handler(tauri::generate_handler![
             about::about_version,
+            about::feedback_send,
             whatsnew::whatsnew_version,
             whatsnew::whatsnew_close,
             local_voice::local_voice_state,
@@ -260,13 +261,15 @@ fn main() {
             let talk = MenuItem::with_id(app, "chat", "Open chat", true, None::<&str>)?;
             let prefs = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
             let tour = MenuItem::with_id(app, "tutorial", "Replay tutorial", true, None::<&str>)?;
+            let feedback =
+                MenuItem::with_id(app, "feedback", "Send feedback…", true, None::<&str>)?;
             let update =
                 MenuItem::with_id(app, "update", updater::CHECK_LABEL, true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit Teko", true, None::<&str>)?;
             let sep = PredefinedMenuItem::separator(app)?;
             let menu = Menu::with_items(
                 app,
-                &[&talk, &show, &dock, &prefs, &tour, &update, &sep, &quit],
+                &[&talk, &show, &dock, &prefs, &tour, &feedback, &update, &sep, &quit],
             )?;
             app.manage(updater::UpdateItem(update));
             updater::start(app.handle().clone());
@@ -305,6 +308,10 @@ fn main() {
                     }
                     if id == "tutorial" {
                         onboarding::open(app);
+                        return;
+                    }
+                    if id == "feedback" {
+                        let _ = about::feedback_send();
                         return;
                     }
                     if id == "update" {

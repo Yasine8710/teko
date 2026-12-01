@@ -102,3 +102,19 @@ fn lists_languages_and_refuses_missing_ones() {
     let first = langs[0].clone();
     assert!(ocr::recognize(&img, Some(&first)).is_ok());
 }
+
+#[test]
+fn reads_text_from_an_image_file() {
+    let img = render("Dropped on Kumo", 640, 100);
+    let f = std::env::temp_dir().join(format!("teko-ocr-{}.png", std::process::id()));
+    std::fs::write(&f, teko_win::screen::encode_png(&img).unwrap()).unwrap();
+    let out = ocr::recognize_file(&f, None).unwrap();
+    std::fs::remove_file(&f).unwrap();
+    let low = out.text.to_lowercase();
+    assert!(
+        low.contains("dropped") && low.contains("kumo"),
+        "got {:?}",
+        out.text
+    );
+    assert!(ocr::recognize_file(std::path::Path::new(r"C:\no\such.png"), None).is_err());
+}

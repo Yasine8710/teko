@@ -275,6 +275,30 @@ def test_show_me_buttons_play_every_move_by_name(browser, base):
     s.shot("83-settings-pebble-life.png")
 
 
+def test_kumo_drop_is_off_until_switched_on_then_saves_catch_ring_and_undo(browser, base):
+    s = Settings(browser, base)
+    s.tab("pebble")
+    assert not s.page.is_checked("#pebble_drop")
+    assert s.page.eval_on_selector_all(".drop-more", "els => els.every(e => e.hidden)"), "details hide while off"
+    s.page.click("#pebble_drop")
+    s.page.wait_for_function("() => [...document.querySelectorAll('.drop-more')].every(e => !e.hidden)")
+    assert s.calls("save_settings")[-1]["new"]["pebble_drop"] is True
+    # The stub's get_settings never changes, so the rest starts from a file with drop already on.
+    s = Settings(browser, base, {"pebble_drop": True})
+    s.tab("pebble")
+    s.page.select_option("#pebble_drop_catch", "inhale")
+    assert s.calls("save_settings")[-1]["new"]["pebble_drop_catch"] == "inhale"
+    labels = s.page.eval_on_selector_all("#drop-ring label", "els => els.map(e => e.textContent.trim())")
+    assert labels == ["Shred", "Tidy up", "Zip", "Copy path", "Extract text", "Read aloud"]
+    s.page.check('[data-drop="read"]')
+    s.page.wait_for_function("() => document.getElementById('drop-ring-help').textContent.startsWith('6 of 6')")
+    assert s.calls("save_settings")[-1]["new"]["pebble_drop_actions"] == ["shred", "tidy", "zip", "copypath", "text", "read"]
+    s.page.select_option("#pebble_drop_undo", "10")
+    assert s.calls("save_settings")[-1]["new"]["pebble_drop_undo"] == 10
+    assert s.text('#pebble_drop_undo option[value="0"]') == "None, delete at once"
+    s.shot("84-settings-kumo-drop.png")
+
+
 def test_mascot_tiles_show_every_mascot_and_save_the_pick(browser, base):
     s = Settings(browser, base)
     s.tab("pebble")

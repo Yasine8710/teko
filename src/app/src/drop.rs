@@ -1,0 +1,581 @@
+//! Kumo drop: files dragged onto Kumo. Kumo's own window notices the drag (OLE, in
+//! `teko_pebble::drop`); this file then shows the drop page (`drop.html`) around Kumo. The page
+//! takes the drag over (Tauri's drag-drop events), draws the ring and the catch, and calls back
+//! here for the file work. Shred and Tidy keep an undo window; Shred deletes when it ends.
+
+use crate::{log, pebble, State};
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::Duration;
+use tauri::{
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder,
+};
+use teko_core::drop::{self as core, Kind, Pick};
+use teko_core::life::Gesture;
+use teko_core::settings::Settings;
+use teko_pebble::drop::Drag;
+use teko_pebble::window::{cursor_pos, work_area_at};
+use teko_pebble::Mood;
+
+const LABEL: &str = "drop";
+/// How far the page reaches from Kumo's centre, in CSS pixels (ring, labels, the picks card).
+const REACH: f64 = 400.0;
+
+/// What the page needs to draw around Kumo. It asks for it on load too (earlier events are lost).
+#[derive(Clone, Default, Serialize)]
+pub struct Scene {
+    /// Kumo's centre and size inside the page, CSS pixels.
+    kumo: (f64, f64, f64),
+    /// Radians (screen axes) from Kumo toward the middle of its screen: the ring fans that way.
+    toward: f64,
+    ring: Vec<&'static str>,
+    catch: &'static str,
+    undo: u32,
+    /// Dropped straight on Kumo before the page was up: the page asks Kumo about them.
+    dropped: Vec<String>,
+}
+
+static SCENE: Mutex<Option<Scene>> = Mutex::new(None);
+
+/// A Shred or Tidy that can still be undone. Shreds are listed on disk so a quit or crash in the
+/// undo window still finishes them at the next start.
+#[derive(Clone, Serialize, Deserialize)]
+struct Pending {
+    id: u64,
+    shred: bool,
+    from: PathBuf,
+    to: PathBuf,
+}
+
+static PENDING: Mutex<Vec<Pending>> = Mutex::new(Vec::new());
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn settings(app: &AppHandle) -> Settings {
+    lock(&app.state::<State>().0).clone()
+}
+
+fn store() -> PathBuf {
+    let base = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    base.join("Teko").join("drop-pending.json")
+}
+
+fn save_pending(list: &[Pending]) {
+    let shreds: Vec<&Pending> = list.iter().filter(|p| p.shred).collect();
+    let f = store();
+    let res = if shreds.is_empty() {
+        std::fs::remove_file(&f).or_else(|e| {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                Ok(())
+            } else {
+                Err(e)
+            }
+        })
+    } else {
+        std::fs::create_dir_all(f.parent().unwrap())
+            .and_then(|_| std::fs::write(&f, serde_json::to_vec(&shreds).unwrap_or_default()))
+    };
+    if let Err(e) = res {
+        log(&format!("drop pending list not saved: {e}"));
+    }
+}
+
+/// Shreds whose undo window was cut short by a quit or a crash are finished now.
+fn finish_leftovers() {
+    let Ok(bytes) = std::fs::read(store()) else {
+        return;
+    };
+    let list: Vec<Pending> = serde_json::from_slice(&bytes).unwrap_or_default();
+    for p in list.iter().filter(|p| p.shred && p.to.exists()) {
+        if let Err(e) = core::delete(&p.to) {
+            log(&format!("leftover shred not deleted: {e}"));
+        }
+    }
+    save_pending(&[]);
+}
+
+fn window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+    if let Some(w) = app.get_webview_window(LABEL) {
+        return Ok(w);
+    }
+    crate::lock::locked(WebviewWindowBuilder::new(
+        app,
+        LABEL,
+        WebviewUrl::App("drop.html".into()),
+    ))
+    .title("Kumo drop")
+    .transparent(true)
+    .decorations(false)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .shadow(false)
+    .resizable(false)
+    .visible(false)
+    .focusable(false)
+    .inner_size(REACH, REACH)
+    .build()
+}
+
+/// At start: finish leftover shreds, then follow the settings.
+pub fn start(app: &AppHandle, s: &Settings) {
+    std::thread::spawn(finish_leftovers);
+    apply(app, s);
+}
+
+/// Kumo takes file drags only while Settings > Kumo says so. The page is built ahead, on a
+/// worker thread (building a window on the main thread can hang Teko), so a drag finds it ready.
+pub fn apply(app: &AppHandle, s: &Settings) {
+    let on = s.pebble_drop;
+    if on {
+        let a = app.clone();
+        std::thread::spawn(move || {
+            if let Err(e) = window(&a) {
+                log(&format!("drop window failed: {e}"));
+            }
+        });
+    }
+    let a = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let hook = on.then(|| {
+            let a = a.clone();
+            Box::new(move |d| on_drag(&a, d)) as Box<dyn Fn(Drag)>
+        });
+        pebble::accept_drops(hook);
+    });
+}
+
+/// Main thread, from Kumo's drop target.
+fn on_drag(app: &AppHandle, d: Drag) {
+    match d {
+        Drag::Enter(pt) => {
+            pebble::mood(Mood::Listening);
+            pebble::look(Some(pt));
+            open(app, Vec::new());
+        }
+        Drag::Over(pt) => pebble::look(Some(pt)),
+        // The page went up over Kumo and took the drag, or the drag left: the page closes itself.
+        Drag::Leave => {
+            if !app
+                .get_webview_window(LABEL)
+                .is_some_and(|w| w.is_visible().unwrap_or(false))
+            {
+                rest();
+            }
+        }
+        Drag::Drop(paths, _) => open(app, paths),
+    }
+}
+
+fn rest() {
+    pebble::look(None);
+    pebble::mood(Mood::Idle);
+}
+
+fn open(app: &AppHandle, dropped: Vec<PathBuf>) {
+    let Some(win) = app.get_webview_window(LABEL) else {
+        let a = app.clone();
+        std::thread::spawn(move || {
+            let _ = window(&a);
+        });
+        return;
+    };
+    let Some((kx, ky, ks)) = pebble::rect() else {
+        return;
+    };
+    let scale = win.scale_factor().unwrap_or(1.0);
+    let (cx, cy) = (kx + ks as i32 / 2, ky + ks as i32 / 2);
+    let work = work_area_at(cx, cy);
+    let r = (REACH * scale) as i32;
+    let (left, top) = ((cx - r).max(work.left), (cy - r).max(work.top));
+    let (right, bottom) = ((cx + r).min(work.right), (cy + r).min(work.bottom));
+    let s = settings(app);
+    let mid = ((work.left + work.right) / 2, (work.top + work.bottom) / 2);
+    let scene = Scene {
+        kumo: (
+            (cx - left) as f64 / scale,
+            (cy - top) as f64 / scale,
+            ks as f64 / scale,
+        ),
+        toward: ((mid.1 - cy) as f64).atan2((mid.0 - cx) as f64),
+        ring: core::ring(&s.pebble_drop_actions),
+        catch: if s.pebble_drop_catch == "inhale" {
+            "inhale"
+        } else {
+            "mist"
+        },
+        undo: s.pebble_drop_undo,
+        dropped: dropped
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect(),
+    };
+    *lock(&SCENE) = Some(scene.clone());
+    let _ = win.set_position(PhysicalPosition::new(left, top));
+    let _ = win.set_size(PhysicalSize::new(
+        (right - left) as u32,
+        (bottom - top) as u32,
+    ));
+    let _ = win.show();
+    let _ = app.emit_to(LABEL, "drop://open", scene);
+}
+
+#[tauri::command]
+pub fn drop_scene() -> Option<Scene> {
+    lock(&SCENE).clone()
+}
+
+/// The page is done (drag left, nothing chosen, or the result was shown).
+#[tauri::command]
+pub fn drop_close(app: AppHandle) {
+    *lock(&SCENE) = None;
+    if let Some(w) = app.get_webview_window(LABEL) {
+        let _ = w.hide();
+    }
+    rest();
+}
+
+/// Kumo's eyes follow the dragged file.
+#[tauri::command]
+pub fn drop_look() {
+    pebble::look(Some(cursor_pos()));
+}
+
+#[tauri::command]
+pub fn drop_mood(mood: String) {
+    match mood.as_str() {
+        "catch" => pebble::play(Gesture::Bounce),
+        "think" => pebble::mood(Mood::Thinking),
+        "happy" => pebble::mood(Mood::Happy),
+        "oops" => pebble::mood(Mood::Oops),
+        "listen" => pebble::mood(Mood::Listening),
+        _ => pebble::mood(Mood::Idle),
+    }
+}
+
+#[derive(Serialize)]
+pub struct Item {
+    path: String,
+    name: String,
+    kind: Kind,
+    /// Why Shred, Tidy and Zip are refused here (an i18n code), if they are.
+    refused: Option<&'static str>,
+}
+
+fn env_dir(k: &str) -> Option<PathBuf> {
+    std::env::var_os(k)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+}
+
+/// Folders Kumo never shreds, tidies or zips from (with everything in them), and the person's
+/// own folders, refused only as themselves.
+fn guarded() -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let mut system: Vec<PathBuf> = [
+        "SystemRoot",
+        "ProgramFiles",
+        "ProgramFiles(x86)",
+        "ProgramData",
+    ]
+    .iter()
+    .filter_map(|k| env_dir(k))
+    .collect();
+    system.extend(env_dir("APPDATA").map(|d| d.join("Teko")));
+    system.extend(env_dir("LOCALAPPDATA").map(|d| d.join("Teko")));
+    if let Some(dir) = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(Path::to_path_buf))
+    {
+        system.push(dir);
+    }
+    let mut homes = teko_win::search::user_folders();
+    homes.extend(env_dir("USERPROFILE"));
+    homes.extend(env_dir("OneDrive"));
+    (system, homes)
+}
+
+fn item(p: &Path) -> Item {
+    let (system, homes) = guarded();
+    Item {
+        path: p.to_string_lossy().into_owned(),
+        name: p
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| p.to_string_lossy().into_owned()),
+        kind: core::kind_of(p, p.is_dir()),
+        refused: core::refuse(p, &system, &homes),
+    }
+}
+
+#[tauri::command]
+pub fn drop_info(paths: Vec<String>) -> Vec<Item> {
+    paths.iter().map(|p| item(Path::new(p))).collect()
+}
+
+/// Ask Kumo: up to three picks for the first dropped item.
+#[tauri::command]
+pub async fn drop_picks(path: String) -> Vec<Pick> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let p = Path::new(&path);
+        let i = item(p);
+        let mut out = core::picks(
+            &core::Seen {
+                path: p,
+                kind: i.kind,
+                copy_of: core::copy_of(p),
+            },
+            &teko_win::search::homes(),
+        );
+        if i.refused.is_some() {
+            out.retain(|k| !matches!(k.action, "shred" | "tidy" | "zip"));
+        }
+        out
+    })
+    .await
+    .unwrap_or_default()
+}
+
+#[derive(Serialize, Default)]
+pub struct Outcome {
+    action: String,
+    count: usize,
+    /// New names (Zip) or the folder things went to (Tidy).
+    out: Vec<String>,
+    text: Option<String>,
+    /// Undo handle and its window in seconds.
+    undo: Option<u64>,
+    secs: u32,
+}
+
+fn new_id() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn text_of(p: &Path) -> Result<String, String> {
+    let kind = core::kind_of(p, p.is_dir());
+    let text = match kind {
+        Kind::Img => teko_win::ocr::recognize_file(p, None).ok().map(|t| t.text),
+        _ => core::text_of(p, kind),
+    };
+    text.filter(|t| !t.trim().is_empty())
+        .ok_or_else(|| "no_text".to_string())
+}
+
+/// Ends an undo window: Shred deletes for good, Tidy just forgets.
+fn finish(id: u64) {
+    let done: Vec<Pending> = {
+        let mut list = lock(&PENDING);
+        let (done, keep) = list.drain(..).partition(|p| p.id == id);
+        *list = keep;
+        save_pending(&list);
+        done
+    };
+    for p in done.iter().filter(|p| p.shred) {
+        if let Err(e) = core::delete(&p.to) {
+            log(&format!("shred delete failed: {e}"));
+        }
+    }
+}
+
+fn keep_for_undo(items: Vec<Pending>, secs: u32) -> Option<u64> {
+    let id = items.first()?.id;
+    {
+        let mut list = lock(&PENDING);
+        list.extend(items);
+        save_pending(&list);
+    }
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(secs as u64));
+        finish(id);
+    });
+    Some(id)
+}
+
+fn shred(paths: &[PathBuf], secs: u32) -> Result<Outcome, String> {
+    let id = new_id();
+    let mut parked = Vec::new();
+    for p in paths {
+        if secs == 0 {
+            core::delete(p).map_err(|_| "failed".to_string())?;
+            continue;
+        }
+        let to = core::staged(p, id);
+        std::fs::rename(p, &to).map_err(|_| "failed".to_string())?;
+        teko_win::control::set_hidden(&to, true);
+        parked.push(Pending {
+            id,
+            shred: true,
+            from: p.clone(),
+            to,
+        });
+    }
+    Ok(Outcome {
+        count: paths.len(),
+        undo: keep_for_undo(parked, secs),
+        secs,
+        ..Default::default()
+    })
+}
+
+fn tidy(paths: &[PathBuf], dest: Option<String>, secs: u32) -> Result<Outcome, String> {
+    let id = new_id();
+    let homes = teko_win::search::homes();
+    let mut moved = Vec::new();
+    let mut dirs = Vec::new();
+    for p in paths {
+        let dir = match &dest {
+            Some(d) => PathBuf::from(d),
+            None => core::home_for(core::kind_of(p, p.is_dir()), &homes),
+        };
+        if p.parent()
+            .is_some_and(|parent| core::same_path(parent, &dir))
+        {
+            continue; // already there
+        }
+        let to = core::move_into(p, &dir).map_err(|e| {
+            if e.to_string() == "cross-drive folder" {
+                "cross_drive"
+            } else {
+                "failed"
+            }
+            .to_string()
+        })?;
+        let shown = dir.to_string_lossy().into_owned();
+        if !dirs.contains(&shown) {
+            dirs.push(shown);
+        }
+        moved.push(Pending {
+            id,
+            shred: false,
+            from: p.clone(),
+            to,
+        });
+    }
+    let count = moved.len();
+    Ok(Outcome {
+        count,
+        out: dirs,
+        undo: keep_for_undo(moved, secs),
+        secs,
+        ..Default::default()
+    })
+}
+
+/// Does `action` on the dropped `paths` (Tidy may say where with `dest`).
+#[tauri::command]
+pub async fn drop_run(
+    app: AppHandle,
+    action: String,
+    paths: Vec<String>,
+    dest: Option<String>,
+) -> Result<Outcome, String> {
+    let s = settings(&app);
+    let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    if paths.is_empty() {
+        return Err("failed".into());
+    }
+    if matches!(action.as_str(), "shred" | "tidy" | "zip") {
+        if let Some(why) = paths.iter().find_map(|p| item(p).refused) {
+            return Err(format!("refused_{why}"));
+        }
+    }
+    let a = app.clone();
+    let act = action.clone();
+    let mut out = tauri::async_runtime::spawn_blocking(move || -> Result<Outcome, String> {
+        match act.as_str() {
+            "shred" => shred(&paths, s.pebble_drop_undo),
+            "tidy" => tidy(&paths, dest, s.pebble_drop_undo.max(4)),
+            "zip" => {
+                let mut made = Vec::new();
+                for p in &paths {
+                    let z = core::zip(p).map_err(|_| "failed".to_string())?;
+                    made.push(
+                        z.file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .into_owned(),
+                    );
+                }
+                Ok(Outcome {
+                    count: made.len(),
+                    out: made,
+                    ..Default::default()
+                })
+            }
+            "copypath" => {
+                let all: Vec<String> = paths
+                    .iter()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .collect();
+                teko_win::clipboard::set_text(&all.join("\r\n"))
+                    .map_err(|_| "failed".to_string())?;
+                Ok(Outcome {
+                    count: all.len(),
+                    out: all,
+                    ..Default::default()
+                })
+            }
+            "text" | "read" => {
+                let text = text_of(&paths[0])?;
+                if act == "read" {
+                    crate::read_aloud::narrate(&a, &text);
+                }
+                Ok(Outcome {
+                    count: 1,
+                    text: Some(text),
+                    ..Default::default()
+                })
+            }
+            _ => Err("failed".into()),
+        }
+    })
+    .await
+    .map_err(|_| "failed".to_string())??;
+    out.action = action;
+    Ok(out)
+}
+
+/// Undo inside the window: a Shred comes back from hiding, a Tidy moves back.
+#[tauri::command]
+pub fn drop_undo(id: u64) -> Result<(), String> {
+    let back: Vec<Pending> = {
+        let mut list = lock(&PENDING);
+        let (back, keep) = list.drain(..).partition(|p| p.id == id);
+        *list = keep;
+        save_pending(&list);
+        back
+    };
+    if back.is_empty() {
+        return Err("too_late".into());
+    }
+    for p in back {
+        let to = if p.from.exists() {
+            core::unique(
+                p.from.parent().unwrap_or(Path::new(".")),
+                &p.from.file_name().unwrap_or_default().to_string_lossy(),
+                |q| q.exists(),
+            )
+        } else {
+            p.from.clone()
+        };
+        std::fs::rename(&p.to, &to).map_err(|_| "failed".to_string())?;
+        if p.shred {
+            teko_win::control::set_hidden(&to, false);
+        }
+    }
+    Ok(())
+}
+
+/// Copies text Kumo read (Extract text) to the clipboard.
+#[tauri::command]
+pub fn drop_copy(text: String) -> Result<(), String> {
+    teko_win::clipboard::set_text(&text).map_err(|_| "failed".to_string())
+}

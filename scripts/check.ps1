@@ -15,5 +15,6 @@ try {
   python (Join-Path $PSScriptRoot '..\tests\ui\test_i18n.py'); if ($LASTEXITCODE) { throw 'ui i18n' }
   python (Join-Path $PSScriptRoot '..\tests\ui\test_theme.py'); if ($LASTEXITCODE) { throw 'ui theme' }
   python (Join-Path $PSScriptRoot '..\tests\ui\test_guide.py'); if ($LASTEXITCODE) { throw 'ui guide' }
+  python (Join-Path $PSScriptRoot '..\tests\ui\test_drop.py'); if ($LASTEXITCODE) { throw 'ui drop' }
   Write-Host 'CHECK OK'
 } finally { Pop-Location }

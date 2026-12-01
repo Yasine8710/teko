@@ -50,6 +50,7 @@ function fill() {
   $("highlight_mouse").value = cur.highlight_mouse ?? "off";
   fillLife();
   fillMascots();
+  fillDrop();
   $("voice_engine").value = cur.voice_engine ?? "provider";
   $("sfx_enabled").checked = cur.sfx_enabled ?? true;
   $("command_enabled").checked = cur.command_enabled ?? true;
@@ -65,6 +66,22 @@ function fill() {
   $("brook_watch_clipboard").checked = cur.brook_watch_clipboard ?? false;
   $("sfx_volume").value = cur.sfx_volume ?? 60;
   $("sfx-volume-value").textContent = `${cur.sfx_volume ?? 60}%`;
+}
+
+const DROP_ACTIONS = ["shred", "tidy", "zip", "copypath", "text", "read"];
+const DROP_MAX = 6;
+
+/** Settings > Kumo > Drop files on Kumo: the switch, the catch, the ring and Shred's undo window. */
+function fillDrop() {
+  const on = cur.pebble_drop ?? false;
+  $("pebble_drop").checked = on;
+  for (const r of document.querySelectorAll(".drop-more")) r.hidden = !on;
+  $("pebble_drop_catch").value = cur.pebble_drop_catch === "inhale" ? "inhale" : "mist";
+  for (const o of $("pebble_drop_undo").options) o.textContent = o.value === "0" ? t("set.drop_undo.off") : t("set.drop_undo.secs", { n: o.value });
+  $("pebble_drop_undo").value = String(cur.pebble_drop_undo ?? 5);
+  const ring = (cur.pebble_drop_actions ?? ["shred", "tidy", "zip", "copypath", "text"]).filter((a) => DROP_ACTIONS.includes(a));
+  $("drop-ring-help").textContent = t("set.drop_ring.help", { n: ring.length, max: DROP_MAX });
+  $("drop-ring").innerHTML = DROP_ACTIONS.map((a) => `<label><input type="checkbox" data-drop="${a}"${ring.includes(a) ? " checked" : ""}> ${t(`drop.a.${a}`)}</label>`).join("");
 }
 
 /** Saves `patch` on top of the settings in force. On refusal the form snaps back. */
@@ -951,6 +968,13 @@ async function main() {
   $("crash").addEventListener("change", (e) => save({ crash_reports: e.target.checked }));
   $("dock").addEventListener("change", (e) => save({ dock: e.target.value }));
   $("menu_style").addEventListener("change", (e) => save({ menu_style: e.target.value }));
+  $("pebble_drop").addEventListener("change", (e) => save({ pebble_drop: e.target.checked }).then(fillDrop));
+  $("pebble_drop_catch").addEventListener("change", (e) => save({ pebble_drop_catch: e.target.value }));
+  $("pebble_drop_undo").addEventListener("change", (e) => save({ pebble_drop_undo: Number(e.target.value) }));
+  $("drop-ring").addEventListener("change", () => {
+    const ring = [...document.querySelectorAll("#drop-ring [data-drop]:checked")].map((c) => c.dataset.drop).slice(0, DROP_MAX);
+    save({ pebble_drop_actions: ring }).then(fillDrop);
+  });
   $("highlight_mouse").addEventListener("change", (e) => save({ highlight_mouse: e.target.value }));
   $("life_personality").addEventListener("change", (e) => {
     if (e.target.value === "custom") return saveLifeCustom(lifeEffective().on, lifeEffective().energy);

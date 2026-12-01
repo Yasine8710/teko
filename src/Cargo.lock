@@ -5221,7 +5221,7 @@ dependencies = [
 
 [[package]]
 name = "teko"
-version = "0.21.1"
+version = "0.22.0"
 dependencies = [
  "prism-engine",
  "prism-testserver",
@@ -5242,7 +5242,7 @@ dependencies = [
 
 [[package]]
 name = "teko-ai"
-version = "0.21.1"
+version = "0.22.0"
 dependencies = [
  "base64 0.22.1",
  "reqwest",
@@ -5254,7 +5254,7 @@ dependencies = [
 
 [[package]]
 name = "teko-core"
-version = "0.21.1"
+version = "0.22.0"
 dependencies = [
  "rusqlite",
  "serde",
@@ -5265,16 +5265,17 @@ dependencies = [
 
 [[package]]
 name = "teko-pebble"
-version = "0.21.1"
+version = "0.22.0"
 dependencies = [
  "resvg",
  "teko-core",
  "windows 0.61.3",
+ "windows-core 0.61.2",
 ]
 
 [[package]]
 name = "teko-win"
-version = "0.21.1"
+version = "0.22.0"
 dependencies = [
  "png 0.18.1",
  "teko-core",

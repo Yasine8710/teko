@@ -1,5 +1,7 @@
 //! Pebble, the Teko mascot: moods, rasterising, spring flight and its native window.
 pub mod activity;
+#[cfg(windows)]
+pub mod drop;
 pub mod fx;
 pub mod mascot;
 pub mod mood;

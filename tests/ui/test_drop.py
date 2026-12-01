@@ -202,6 +202,12 @@ def test_both_catches_play_and_end_in_kumo(browser, base):
         assert {"mood": "catch"} in d.calls("drop_mood")
 
 
+def test_the_drop_window_may_listen_for_events(browser, base):
+    # Without this, Tauri refuses listen() and the drag-drop events in drop.html: nothing happens.
+    cap = json.loads((pathlib.Path(__file__).resolve().parents[2] / "src" / "app" / "capabilities" / "default.json").read_text(encoding="utf-8"))
+    assert "drop" in cap["windows"] and "core:default" in cap["permissions"]
+
+
 def test_the_drag_leaving_closes_the_page(browser, base):
     d = Drop(browser, base, [TXT])
     d.drag("enter", 500, 500, [TXT["path"]])

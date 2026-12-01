@@ -118,16 +118,12 @@ impl IDropTarget_Impl for Target_Impl {
     }
 }
 
-thread_local! {
-    static ON: RefCell<Option<HWND>> = const { RefCell::new(None) };
-}
-
 /// Starts (with a hook) or stops (None) taking file drags on `hwnd`. Call on the window's thread.
-/// Safe to repeat: a second start replaces nothing and returns Ok.
+/// A start always registers afresh, so repeating it is safe.
 pub fn accept(hwnd: HWND, hook: Option<Hook>) -> Result<()> {
-    let on = ON.with(|o| *o.borrow());
-    match hook {
-        Some(hook) if on.is_none() => unsafe {
+    unsafe {
+        let _ = RevokeDragDrop(hwnd); // not registered (or stripped): nothing to undo
+        if let Some(hook) = hook {
             let _ = OleInitialize(None); // already done by Tauri on its main thread: S_FALSE
             let t: IDropTarget = Target {
                 hook,
@@ -135,15 +131,18 @@ pub fn accept(hwnd: HWND, hook: Option<Hook>) -> Result<()> {
             }
             .into();
             RegisterDragDrop(hwnd, &t)?;
-            ON.with(|o| *o.borrow_mut() = Some(hwnd));
-            Ok(())
-        },
-        None if on.is_some() => unsafe {
-            ON.with(|o| *o.borrow_mut() = None);
-            RevokeDragDrop(hwnd)
-        },
-        _ => Ok(()),
+        }
+        Ok(())
     }
+}
+
+/// True while the window holds a drop target (Windows keeps it as a window property).
+#[cfg(test)]
+fn registered(hwnd: HWND) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::GetPropW;
+    !unsafe { GetPropW(hwnd, windows::core::w!("OleDropTargetInterface")) }
+        .0
+        .is_null()
 }
 
 #[cfg(test)]
@@ -200,14 +199,17 @@ mod tests {
     }
 
     #[test]
-    fn accept_registers_once_and_revokes() {
+    fn accept_registers_afresh_and_revokes() {
         let w = crate::PebbleWindow::new().unwrap();
         assert!(accept(w.hwnd(), Some(Box::new(|_| {}))).is_ok());
+        assert!(registered(w.hwnd()));
         assert!(
             accept(w.hwnd(), Some(Box::new(|_| {}))).is_ok(),
-            "a second start is a no-op"
+            "a second start registers afresh"
         );
+        assert!(registered(w.hwnd()));
         assert!(accept(w.hwnd(), None).is_ok());
+        assert!(!registered(w.hwnd()));
         assert!(accept(w.hwnd(), None).is_ok());
     }
 }

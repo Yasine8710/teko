@@ -25,6 +25,7 @@ pub struct FunctionCall {
     pub args: Value,
 }
 
+#[derive(Clone, Copy)]
 pub enum Input<'a> {
     Text(&'a str),
     /// A WAV recording of the person speaking, and what Teko knows around it (the window in
@@ -43,7 +44,151 @@ pub async fn plan(
     input: Input<'_>,
     cancel: &CancellationToken,
 ) -> Result<Vec<FunctionCall>, AiError> {
-    plan_with(client()?, cfg, system, tools, input, cancel, PLAN_TIMEOUT).await
+    plan_chain(client()?, cfg, system, tools, input, cancel, PLAN_TIMEOUT).await
+}
+
+/// `plan_with` on the chosen provider, then (for typed words only: the others cannot hear audio)
+/// on each fallback provider while the chosen one is busy or out of quota (#77).
+pub(crate) async fn plan_chain(
+    client: &reqwest::Client,
+    cfg: &ProviderConfig,
+    system: &str,
+    tools: &Value,
+    input: Input<'_>,
+    cancel: &CancellationToken,
+    idle: Duration,
+) -> Result<Vec<FunctionCall>, AiError> {
+    let first = match plan_with(client, cfg, system, tools, input, cancel, idle).await {
+        Err(e @ (AiError::Busy | AiError::Quota)) if matches!(input, Input::Text(_)) => e,
+        r => return r,
+    };
+    for next in &cfg.fallbacks {
+        match plan_with(client, next, system, tools, input, cancel, idle).await {
+            Ok(calls) => return Ok(calls),
+            Err(AiError::Cancelled) => return Err(AiError::Cancelled),
+            Err(_) => {}
+        }
+    }
+    Err(first)
+}
+
+/// Gemini's function list as plain JSON-schema tools: (name, description, parameters).
+fn tool_list(tools: &Value) -> Vec<(&str, &str, Value)> {
+    tools
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|t| t["functionDeclarations"].as_array())
+        .flatten()
+        .filter_map(|f| {
+            Some((
+                f["name"].as_str()?,
+                f["description"].as_str().unwrap_or(""),
+                f.get("parameters")
+                    .cloned()
+                    .unwrap_or_else(|| json!({"type": "object", "properties": {}})),
+            ))
+        })
+        .collect()
+}
+
+/// The request body for OpenAI, Claude or Ollama, from typed words.
+pub(crate) fn other_body(cfg: &ProviderConfig, system: &str, tools: &Value, text: &str) -> Value {
+    let list = tool_list(tools);
+    match cfg.provider {
+        Provider::Anthropic => json!({
+            "model": cfg.model,
+            "max_tokens": 16000,
+            "system": system,
+            "messages": [{"role": "user", "content": text}],
+            "tools": list.iter().map(|(n, d, p)| json!({"name": n, "description": d, "input_schema": p})).collect::<Vec<_>>(),
+            "tool_choice": {"type": "any"},
+        }),
+        _ => {
+            let mut b = json!({
+                "model": cfg.model,
+                "messages": [{"role": "system", "content": system}, {"role": "user", "content": text}],
+                "tools": list.iter().map(|(n, d, p)| json!({"type": "function", "function": {"name": n, "description": d, "parameters": p}})).collect::<Vec<_>>(),
+            });
+            if cfg.provider == Provider::Ollama {
+                b["stream"] = json!(false);
+            } else {
+                b["tool_choice"] = json!("required");
+            }
+            b
+        }
+    }
+}
+
+/// The function calls in an OpenAI, Claude or Ollama answer, in order.
+pub(crate) fn other_calls(provider: Provider, v: &Value) -> Vec<FunctionCall> {
+    let call = |name: &Value, args: Value| {
+        Some(FunctionCall {
+            name: name.as_str()?.to_string(),
+            args,
+        })
+    };
+    match provider {
+        Provider::Anthropic => v["content"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|c| c["type"] == "tool_use")
+            .filter_map(|c| call(&c["name"], c.get("input").cloned().unwrap_or(Value::Null)))
+            .collect(),
+        _ => {
+            let msg = if provider == Provider::Ollama {
+                &v["message"]
+            } else {
+                &v["choices"][0]["message"]
+            };
+            msg["tool_calls"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|c| {
+                    let f = &c["function"];
+                    // OpenAI sends the arguments as a JSON string, Ollama as an object.
+                    let args = match &f["arguments"] {
+                        Value::String(s) => serde_json::from_str(s).unwrap_or(Value::Null),
+                        other => other.clone(),
+                    };
+                    call(&f["name"], args)
+                })
+                .collect()
+        }
+    }
+}
+
+async fn plan_other(
+    client: &reqwest::Client,
+    cfg: &ProviderConfig,
+    system: &str,
+    tools: &Value,
+    text: &str,
+    cancel: &CancellationToken,
+    idle: Duration,
+) -> Result<Vec<FunctionCall>, AiError> {
+    let b = wire::base(cfg);
+    let rb = match cfg.provider {
+        Provider::Anthropic => client
+            .post(format!("{b}/v1/messages"))
+            .header("x-api-key", wire::key(cfg)?)
+            .header("anthropic-version", "2023-06-01"),
+        Provider::OpenAI => client
+            .post(format!("{b}/v1/chat/completions"))
+            .bearer_auth(wire::key(cfg)?),
+        _ => client.post(format!("{b}/api/chat")),
+    };
+    let rb = rb
+        .header("content-type", "application/json")
+        .body(other_body(cfg, system, tools, text).to_string());
+    let resp = guard(cancel, idle, rb.send()).await?;
+    let resp = ok_or_error(resp, cancel, idle).await?;
+    let body = guard(cancel, idle, resp.text()).await?;
+    let v: Value = serde_json::from_str(&body)
+        .map_err(|_| AiError::Other("the AI's answer was not readable".into()))?;
+    Ok(other_calls(cfg.provider, &v))
 }
 
 fn parts(input: &Input<'_>) -> Value {
@@ -101,10 +246,13 @@ pub(crate) async fn plan_with(
         return Err(AiError::Cancelled);
     }
     if cfg.provider != Provider::Gemini {
-        return Err(AiError::Other(format!(
-            "Voice commands need Gemini; {} can't take them yet.",
-            cfg.provider.name()
-        )));
+        return match input {
+            Input::Text(t) => plan_other(client, cfg, system, tools, t, cancel, idle).await,
+            Input::Audio(..) => Err(AiError::Other(format!(
+                "{} can't listen to voice commands. Use Gemini or the local voice engine.",
+                cfg.provider.name()
+            ))),
+        };
     }
     let key = wire::key(cfg)?;
     let base = wire::base(cfg);

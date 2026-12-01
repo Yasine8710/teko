@@ -328,3 +328,12 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Same in chat (Alt+Q): the answer comes, then a small note says who answered.
 - [ ] Settings > AI > "Try another provider when busy" off: the quota message shows instead, no other provider is called.
 - [ ] Only a Gemini key, Ollama not installed: the usual quota message, no delay beyond a few seconds.
+
+## Voice on this PC (#84)
+- [ ] Settings > Voice > Speech to text: pick "On this PC", press Download (68 MB): the button counts up, then shows Remove and the help says your voice stays on this PC.
+- [ ] Turn Wi-Fi off. Hold Alt (voice ask) and speak: the question is written and, with Ollama running, answered.
+- [ ] Wi-Fi off, Ollama running with a tool model (llama3.2), provider Ollama: Ctrl+Alt+G "set the volume to 30" plans and runs. The card shows the words at the end, not live.
+- [ ] Wi-Fi off: Ctrl+Alt+M dictation types the words when you stop (no live words in this mode).
+- [ ] Back on Gemini with the engine downloaded and Gemini out of quota: voice ask, dictation and voice command still work (the engine writes the words; another provider plans if one has a key).
+- [ ] Remove deletes %APPDATA%\Teko\voice; choosing "On this PC" again without it says to download the engine first.
+- [ ] Task Manager while transcribing: whisper-cli.exe runs for a moment, no console window flashes.

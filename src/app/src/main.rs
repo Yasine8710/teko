@@ -11,6 +11,7 @@ mod crash;
 mod dictate;
 mod finder;
 mod guide;
+mod local_voice;
 mod lock;
 #[cfg(test)]
 mod log_audit;
@@ -108,6 +109,9 @@ fn main() {
         }))
         .invoke_handler(tauri::generate_handler![
             about::about_version,
+            local_voice::local_voice_state,
+            local_voice::local_voice_install,
+            local_voice::local_voice_remove,
             along::along_state,
             about::replay_tutorial,
             about::open_chat_thread,

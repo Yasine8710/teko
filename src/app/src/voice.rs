@@ -315,6 +315,9 @@ pub(crate) async fn transcribe_with(
         .unwrap_or_else(|e| e.into_inner())
         .clone();
     let lang = s.ui_lang.clone();
+    if s.voice_input == "local" {
+        return local_words(wav, &lang).await;
+    }
     let cfg = bubble::ai_config(&s).map_err(|c| {
         if c == "no_key" {
             AiError::BadKey.user_message(&lang)
@@ -333,14 +336,37 @@ pub(crate) async fn transcribe_with(
         }],
     };
     let token = CancellationToken::new();
-    let out = stream_resilient(&cfg, &req, &token, |_| {})
-        .await
-        .map(|a| a.text)
-        .map_err(|e| {
+    let out = match stream_resilient(&cfg, &req, &token, |_| {}).await {
+        Ok(a) => a.text,
+        // Busy or out of quota: the engine on this PC steps in when it is installed (#77).
+        Err(AiError::Busy | AiError::Quota) if crate::local_voice::ready() => {
+            return local_words(wav, &lang).await;
+        }
+        Err(e) => {
             log(&format!("transcription failed: {e:?}"));
-            e.user_message(&lang)
-        })?;
+            return Err(e.user_message(&lang));
+        }
+    };
     clean_transcript(&out).ok_or_else(|| "no_speech".to_string())
+}
+
+/// The words from the engine on this PC, or a plain reason.
+pub(crate) async fn local_words(wav: &[u8], lang: &str) -> Result<String, String> {
+    let (wav, l) = (wav.to_vec(), lang.to_string());
+    let out = tauri::async_runtime::spawn_blocking(move || crate::local_voice::transcribe(&wav, &l))
+        .await
+        .map_err(|e| e.to_string())?;
+    match out {
+        Ok(t) => clean_transcript(&t).ok_or_else(|| "no_speech".to_string()),
+        Err(e) => {
+            log(&format!("local transcription failed: {e}"));
+            Err(if e == "not_installed" {
+                teko_core::local_voice::missing(lang).into()
+            } else {
+                AiError::Other("local voice".into()).user_message(lang)
+            })
+        }
+    }
 }
 
 #[derive(Serialize)]

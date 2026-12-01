@@ -212,7 +212,13 @@ fn listener(app: &AppHandle, id: u64) -> impl FnMut(f32, &[i16]) + Send + 'stati
     let (mut spoke, mut sent) = (false, 0usize);
     let live = Arc::new(LiveRequests::default());
     let every = (LIVE_EVERY_MS * SAMPLE_RATE / 1000) as usize;
-    let limit = LIVE_LIMIT_SECS * SAMPLE_RATE as usize;
+    // The engine on this PC writes the words once, at the end: running it every second would
+    // keep the CPU busy for the whole dictation.
+    let limit = if settings(app).voice_input == "local" {
+        0
+    } else {
+        LIVE_LIMIT_SECS * SAMPLE_RATE as usize
+    };
     move |level: f32, samples: &[i16]| {
         meter(level);
         let heard = endpoint.push(level);

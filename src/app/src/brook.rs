@@ -221,6 +221,37 @@ async fn drive(h: &DownloadHandle, file: &Path) -> Result<Completed, EngineError
     result
 }
 
+/// Downloads `url` into `dir` with Brook's engine, checks its SHA-256 and returns the file. Used by
+/// Teko itself for on-demand parts (the local voice engine), never shown in the Brook card. A file
+/// that does not match is deleted.
+pub(crate) async fn fetch_checked(
+    url: &str,
+    sha256: &str,
+    dir: &Path,
+    mut progress: impl FnMut(u64),
+) -> Result<PathBuf, String> {
+    use prism_engine::{ChecksumAlgo, ExpectedChecksum};
+    let url = Url::parse(url).map_err(|e| e.to_string())?;
+    let mut req = request(&url, dir, 8, 0);
+    req.checksum = Some(ExpectedChecksum {
+        algo: ChecksumAlgo::Sha256,
+        hex: sha256.into(),
+    });
+    let h = engine().start(req, None, vec![]);
+    let done = loop {
+        match tokio::time::timeout(Duration::from_millis(400), h.wait()).await {
+            Ok(r) => break r.map_err(|e| e.to_string())?,
+            Err(_) => progress(h.snapshot().downloaded),
+        }
+    };
+    if done.checksum_ok != Some(true) {
+        let _ = std::fs::remove_file(&done.path);
+        return Err("checksum".into());
+    }
+    progress(done.size);
+    Ok(done.path)
+}
+
 fn settings(app: &AppHandle) -> teko_core::settings::Settings {
     app.state::<State>()
         .0

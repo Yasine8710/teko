@@ -265,11 +265,12 @@ fn start(app: &AppHandle) {
             Sfx::Oops,
         );
     }
-    if s.provider != "gemini" {
+    // Other providers cannot hear: they plan from the words the engine on this PC wrote down.
+    if s.provider != "gemini" && s.voice_input != "local" {
         return notice(
             app,
             id,
-            "Voice commands need Gemini as the AI provider for now.",
+            "Voice commands need Gemini, or the voice engine on this PC (Settings > Voice).",
             Sfx::Oops,
         );
     }
@@ -325,6 +326,8 @@ fn level_callback(
     let mut endpoint = Endpoint::new();
     let (mut spoke, mut sent) = (false, 0usize);
     let live = Arc::new(Live::default());
+    // Live words come from Gemini hearing the audio so far; the local engine writes them at the end.
+    let live_on = cfg.provider == teko_ai::Provider::Gemini && settings(app).voice_input != "local";
     let every = (LIVE_EVERY_MS * SAMPLE_RATE / 1000) as usize;
     move |level: f32, samples: &[i16]| {
         emit(&a, id, "agent://level", json!({"v": level}));
@@ -332,7 +335,8 @@ fn level_callback(
         spoke |= heard == Heard::Speaking;
         // A few live requests overlap, each on everything said so far.
         // A clip under two steps is too little to guess a word from.
-        if spoke
+        if live_on
+            && spoke
             && samples.len() >= sent.max(every) + every
             && live.waiting.load(Ordering::Acquire) < LIVE_MAX
         {
@@ -489,17 +493,53 @@ async fn plan_and_run(app: &AppHandle, id: u64, wav: Vec<u8>) {
     let note = ctx
         .map(|(c, a)| command::context_note(&c, &s.ui_lang, a))
         .unwrap_or_default();
-    let calls = match ai::plan(
-        &cfg,
-        command::SYSTEM,
-        &command::declarations(),
-        ai::Input::Audio(&wav, &note),
-        &token,
-    )
-    .await
-    {
+    let local = s.voice_input == "local";
+    let heard = if local {
+        Err(teko_ai::AiError::Quota) // not asked: go straight to the words below
+    } else {
+        ai::plan(
+            &cfg,
+            command::SYSTEM,
+            &command::declarations(),
+            ai::Input::Audio(&wav, &note),
+            &token,
+        )
+        .await
+    };
+    let calls = match heard {
         Ok(c) => c,
         Err(teko_ai::AiError::Cancelled) => return,
+        // The engine on this PC writes the words down, and any provider plans from them (#77, #84).
+        Err(teko_ai::AiError::Busy | teko_ai::AiError::Quota)
+            if local || crate::local_voice::ready() =>
+        {
+            let words = match crate::voice::local_words(&wav, &s.ui_lang).await {
+                Ok(w) => w,
+                Err(m) if m == "no_speech" => {
+                    return notice(app, id, "I didn't hear anything.", Sfx::Oops)
+                }
+                Err(m) => return notice(app, id, &m, Sfx::Oops),
+            };
+            emit(app, id, "agent://partial", json!({ "text": words }));
+            match ai::plan(
+                &cfg,
+                command::SYSTEM,
+                &command::declarations(),
+                ai::Input::Text(&format!("{words}
+
+{note}")),
+                &token,
+            )
+            .await
+            {
+                Ok(c) => c,
+                Err(teko_ai::AiError::Cancelled) => return,
+                Err(e) => {
+                    log(&format!("command planning failed: {e:?}"));
+                    return notice(app, id, &plain_error(&e, &s.ui_lang), Sfx::Oops);
+                }
+            }
+        }
         Err(e) => {
             log(&format!("command planning failed: {e:?}"));
             return notice(app, id, &plain_error(&e, &s.ui_lang), Sfx::Oops);
@@ -522,7 +562,9 @@ async fn plan_and_run(app: &AppHandle, id: u64, wav: Vec<u8>) {
                 None
             } else {
                 let mut strong = cfg.clone();
-                strong.model = "gemini-flash-latest".into();
+                if strong.provider == teko_ai::Provider::Gemini {
+                    strong.model = "gemini-flash-latest".into();
+                }
                 let again = format!(
                     "{heard}\n\n{note}\n\n(The last answer was not usable: {e:?}. Answer again.)"
                 );

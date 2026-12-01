@@ -18,7 +18,7 @@ DEFAULTS = {
     "chat_shortcut": "Alt+Q", "speak_shortcut": "Ctrl+Alt+R", "translate_shortcut": "Ctrl+Alt+T", "command_shortcut": "Ctrl+Alt+G", "command_enabled": True, "find_shortcut": "Ctrl+Alt+F", "find_enabled": True, "dictate_shortcut": "Ctrl+Alt+M", "dictate_enabled": True, "highlight_shortcut": "Ctrl+Alt+P", "highlight_mouse": "off", "memory_enabled": True, "theme": "system", "actions": {"overrides": {}, "custom": []}, "brook_shortcut": "Ctrl+Alt+J", "brook_folder": "", "brook_connections": 8, "brook_limit_kbps": 0, "brook_watch_clipboard": False,
     "voice_engine": "provider", "provider_voice": "", "sfx_enabled": True, "sfx_volume": 60,
     "pebble_mascot": "kumo", "pebble_life": {"personality": "playful", "custom": [], "energy": 6},
-    "provider": "gemini", "model": "", "provider_fallback": True, "ui_lang": "en", "mic": "", "crash_reports": False, "rewrite_tone": "default", "translate_target": "", "auto_close_secs": 0,
+    "provider": "gemini", "model": "", "provider_fallback": True, "ui_lang": "en", "mic": "", "voice_input": "provider", "crash_reports": False, "rewrite_tone": "default", "translate_target": "", "auto_close_secs": 0,
 }
 MODELS = {"default": "gemini-3.8-flash", "models": ["gemini-3.8-flash", "gemini-3.8-pro"], "error": None}
 PROVIDER_VOICES = {"provider": "Gemini", "available": True, "voices": ["Zephyr", "Puck", "Kore", "Fenrir"]}
@@ -513,6 +513,34 @@ def test_microphone_picker_lists_windows_devices_and_saves(browser, base):
     assert s.calls("save_settings")[-1]["new"]["mic"] == "{0.0.1}.def"
     assert s.page.input_value("#mic") == "{0.0.1}.def"
     s.shot("27-settings-voice.png")
+
+
+def test_speech_to_text_on_this_pc_downloads_saves_and_removes(browser, base):
+    s = Settings(browser, base, local_voice_state={"ready": False, "installing": False, "size_mb": 68})
+    s.tab("voice")
+    assert s.page.input_value("#voice_input") == "provider"
+    assert s.text("#voice-local-get") == "Download (68 MB)"
+    assert s.page.is_hidden("#voice-local-remove")
+    s.page.select_option("#voice_input", "local")
+    assert s.calls("save_settings")[-1]["new"]["voice_input"] == "local"
+    wait_for(s.page, "document.querySelector('#voice-input-help').textContent.startsWith('Download the voice engine first')")
+    s.page.click("#voice-local-get")
+    wait_for(s.page, "__calls.some(([c]) => c === 'local_voice_install')")
+    wait_for(s.page, "!document.querySelector('#voice-local-remove').hidden")
+    assert s.page.is_hidden("#voice-local-get")
+    assert s.text("#voice-input-help").startswith("Your voice stays on this PC")
+    s.shot("27b-settings-voice-local.png")
+    s.page.click("#voice-local-remove")
+    wait_for(s.page, "__calls.some(([c]) => c === 'local_voice_remove')")
+    wait_for(s.page, "!document.querySelector('#voice-local-get').hidden")
+
+
+def test_a_failed_voice_engine_download_says_so(browser, base):
+    s = Settings(browser, base, local_voice_state={"ready": False, "installing": False, "size_mb": 68}, local_voice_install={"reject": "checksum"})
+    s.tab("voice")
+    s.page.click("#voice-local-get")
+    wait_for(s.page, "document.querySelector('#msg').textContent.startsWith('The download failed')")
+    assert not s.page.is_disabled("#voice-local-get")
 
 
 def test_unplugged_saved_microphone_stays_listed_and_no_mics_says_so(browser, base):

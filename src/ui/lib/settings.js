@@ -30,6 +30,7 @@ function fill() {
   $("autoclose").value = String(cur.auto_close_secs);
   $("target").textContent = cur.translate_target || t("lang.auto");
   $("mic").value = cur.mic;
+  $("voice_input").value = cur.voice_input ?? "provider";
   $("tts_voice").value = cur.tts_voice ?? "";
   $("tts_speed").value = cur.tts_speed ?? 1;
   $("tts-speed-value").textContent = t("set.tts_speed.value", { speed: cur.tts_speed ?? 1 });
@@ -334,6 +335,43 @@ async function loadMics() {
   sel.replaceChildren(...opts.map(([v, label]) => new Option(label, v)));
   sel.value = cur.mic;
   $("mic-help").textContent = list.length ? t("set.mic.help") : t("set.mic.none");
+}
+
+/** Speech to text: Gemini, or whisper.cpp on this PC (downloaded on demand, #84). */
+let localVoice = { ready: false, installing: false, size_mb: 0 };
+async function loadLocalVoice() {
+  try {
+    localVoice = (await invoke("local_voice_state")) ?? localVoice;
+  } catch {
+    // Without the state the row still saves the choice.
+  }
+  showLocalVoice();
+}
+function showLocalVoice(pct) {
+  const get = $("voice-local-get");
+  get.hidden = localVoice.ready;
+  get.disabled = localVoice.installing;
+  get.textContent = localVoice.installing
+    ? t("set.voice_local.getting", { pct: pct ?? 0 })
+    : t("set.voice_local.get", { mb: localVoice.size_mb });
+  $("voice-local-remove").hidden = !localVoice.ready;
+  const local = $("voice_input").value === "local";
+  $("voice-input-help").textContent = t(
+    local && !localVoice.ready ? "set.voice_input.help_missing" : local ? "set.voice_input.help_local" : "set.voice_input.help"
+  );
+}
+async function getLocalVoice() {
+  localVoice = { ...localVoice, installing: true };
+  showLocalVoice(0);
+  try {
+    await invoke("local_voice_install");
+    localVoice = { ...localVoice, ready: true, installing: false };
+    say(t("set.voice_local.done"), "ok");
+  } catch {
+    localVoice = { ...localVoice, installing: false };
+    say(t("set.voice_local.failed"), "oops");
+  }
+  showLocalVoice();
 }
 
 /** Actions tab: edit, hide and reset the built-ins; up to 4 of your own. Only differences are saved. */
@@ -948,6 +986,21 @@ async function main() {
   for (const b of document.querySelectorAll("#guide_mode [data-mode]")) b.addEventListener("click", () => save({ guide_mode: b.dataset.mode }));
   $("tts-preview").addEventListener("click", () => invoke("preview_speech", { text: t("set.tts_preview.text") }).catch((e) => say(String(e), "oops")));
   $("mic").addEventListener("change", (e) => save({ mic: e.target.value }));
+  $("voice_input").addEventListener("change", async (e) => { await save({ voice_input: e.target.value }); showLocalVoice(); });
+  $("voice-local-get").addEventListener("click", getLocalVoice);
+  $("voice-local-remove").addEventListener("click", async () => {
+    try {
+      await invoke("local_voice_remove");
+      localVoice = { ...localVoice, ready: false };
+    } catch (e) {
+      say(String(e), "oops");
+    }
+    showLocalVoice();
+  });
+  window.__TAURI__.event.listen("voice://local_progress", ({ payload }) => {
+    if (localVoice.installing) showLocalVoice(Math.round((100 * payload.done) / Math.max(1, payload.total)));
+  });
+  loadLocalVoice();
   $("provider").addEventListener("change", (e) => save({ provider: e.target.value, model: "" }));
   $("show").addEventListener("change", (e) => save({ show_pebble: e.target.checked }));
   $("crash").addEventListener("change", (e) => save({ crash_reports: e.target.checked }));

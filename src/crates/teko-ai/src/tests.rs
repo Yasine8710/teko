@@ -1379,7 +1379,8 @@ async fn a_bad_key_stops_at_once_and_other_providers_are_refused_before_any_requ
         AiError::BadKey
     );
     assert_eq!(task.await.unwrap().len(), 1);
-    let err = ask(&openai_cfg("http://127.0.0.1:1"), agent::Input::Text("x"))
+    // Typed words go to any provider now; audio still needs one that can hear.
+    let err = ask(&openai_cfg("http://127.0.0.1:1"), agent::Input::Audio(b"RIFF", ""))
         .await
         .unwrap_err();
     assert!(
@@ -1869,4 +1870,82 @@ fn the_note_names_the_provider_only_when_it_changed() {
     assert_eq!(a.fallback_note(Provider::Gemini).as_deref(), Some("gemini-flash-latest"));
     let none = Answer { fell_back: false, ..a };
     assert_eq!(none.fallback_note(Provider::Gemini), None);
+}
+
+// ---------- voice command plans on OpenAI, Claude and Ollama (#77, #84) ----------
+
+#[tokio::test]
+async fn openai_plans_typed_words_with_tools_and_its_string_arguments_are_parsed() {
+    let reply = leak(serde_json::json!({"choices": [{"message": {"tool_calls": [
+        {"type": "function", "function": {"name": "heard", "arguments": "{\"text\":\"louder\"}"}},
+        {"type": "function", "function": {"name": "volume", "arguments": "{\"change\":10}"}}
+    ]}}]}));
+    let (base, reqs) = mock_seq(vec![("200 OK", vec![reply])]).await;
+    let calls = ask(&openai_cfg(&base), agent::Input::Text("louder")).await.unwrap();
+    assert_eq!(calls.len(), 2);
+    assert_eq!((calls[1].name.as_str(), calls[1].args["change"].as_i64()), ("volume", Some(10)));
+    let req = &reqs.await.unwrap()[0];
+    assert!(req.starts_with("POST /v1/chat/completions"), "{req}");
+    assert!(req.contains("\"tool_choice\":\"required\""));
+    assert!(req.contains("\"type\":\"function\""));
+}
+
+#[tokio::test]
+async fn claude_and_ollama_plans_are_read_from_their_own_shapes() {
+    let reply = leak(serde_json::json!({"content": [
+        {"type": "text", "text": "ok"},
+        {"type": "tool_use", "id": "1", "name": "volume", "input": {"set": 30}}
+    ]}));
+    let (base, reqs) = mock_seq(vec![("200 OK", vec![reply])]).await;
+    let c = cfg(Provider::Anthropic, &base);
+    let calls = ask(&c, agent::Input::Text("volume 30")).await.unwrap();
+    assert_eq!((calls[0].name.as_str(), calls[0].args["set"].as_i64()), ("volume", Some(30)));
+    let req = &reqs.await.unwrap()[0];
+    assert!(req.starts_with("POST /v1/messages") && req.contains("\"input_schema\""), "{req}");
+
+    let reply = leak(serde_json::json!({"message": {"tool_calls": [
+        {"function": {"name": "volume", "arguments": {"set": 5}}}
+    ]}}));
+    let (base, reqs) = mock_seq(vec![("200 OK", vec![reply])]).await;
+    let c = ProviderConfig { api_key: None, ..cfg(Provider::Ollama, &base) };
+    let calls = ask(&c, agent::Input::Text("volume 5")).await.unwrap();
+    assert_eq!(calls[0].args["set"].as_i64(), Some(5));
+    let req = &reqs.await.unwrap()[0];
+    assert!(req.starts_with("POST /api/chat") && req.contains("\"stream\":false"), "{req}");
+}
+
+#[tokio::test]
+async fn audio_is_refused_by_a_provider_that_cannot_hear() {
+    let r = ask(&openai_cfg("http://127.0.0.1:1"), agent::Input::Audio(b"RIFF", "")).await;
+    assert!(matches!(r, Err(AiError::Other(m)) if m.contains("local voice engine")));
+}
+
+#[tokio::test]
+async fn a_typed_plan_falls_through_to_the_next_provider_on_quota() {
+    let (g, _g) = mock_seq(vec![
+        ("429 Too Many Requests", vec![QUOTA_BODY]),
+        ("429 Too Many Requests", vec![QUOTA_BODY]),
+    ])
+    .await;
+    let reply = leak(serde_json::json!({"choices": [{"message": {"tool_calls": [
+        {"function": {"name": "volume", "arguments": "{}"}}
+    ]}}]}));
+    let (o, _o) = mock_seq(vec![("200 OK", vec![reply])]).await;
+    let c = ProviderConfig {
+        fallbacks: vec![openai_cfg(&o)],
+        ..gemini_cfg(&g)
+    };
+    let never = CancellationToken::new();
+    let calls = agent::plan_chain(
+        &reqwest::Client::new(),
+        &c,
+        "s",
+        &tools_stub(),
+        agent::Input::Text("x"),
+        &never,
+        Duration::from_secs(5),
+    )
+    .await
+    .unwrap();
+    assert_eq!(calls[0].name, "volume");
 }

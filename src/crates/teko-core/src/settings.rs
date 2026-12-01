@@ -91,6 +91,8 @@ pub struct Settings {
     pub translate_target: String,
     /// Microphone id from Windows; empty is the default microphone.
     pub mic: String,
+    /// Who turns speech into words: "provider" (Gemini) or "local" (whisper.cpp on this PC, #84).
+    pub voice_input: String,
     pub tts_voice: String,
     pub tts_speed: f64,
     pub read_answers: bool,
@@ -166,6 +168,7 @@ impl Default for Settings {
             rewrite_tone: "default".into(),
             translate_target: String::new(),
             mic: String::new(),
+            voice_input: "provider".into(),
             tts_voice: String::new(),
             tts_speed: 1.0,
             read_answers: false,

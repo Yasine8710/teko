@@ -3,6 +3,7 @@
 mod about;
 mod agent;
 mod along;
+mod backup;
 mod brook;
 mod bubble;
 mod chat;
@@ -111,6 +112,9 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             about::about_version,
             about::feedback_send,
+            backup::backup_export,
+            backup::backup_preview,
+            backup::backup_import,
             whatsnew::whatsnew_version,
             whatsnew::whatsnew_close,
             local_voice::local_voice_state,

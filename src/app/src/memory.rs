@@ -42,6 +42,33 @@ pub fn apply(s: &Settings, query: &str, system: &mut String) -> Vec<String> {
     picked.iter().map(|i| i.text.clone()).collect()
 }
 
+/// Every line with its on/off switch, for the backup file (#83).
+pub(crate) fn lines() -> Result<Vec<teko_core::backup::Line>, String> {
+    with(|st| st.list()).map(|items| {
+        items
+            .into_iter()
+            .map(|i| teko_core::backup::Line {
+                text: i.text,
+                enabled: i.enabled,
+            })
+            .collect()
+    })
+}
+
+/// Adds imported lines, keeping their on/off switch.
+pub(crate) fn add_lines(lines: &[&teko_core::backup::Line]) -> Result<(), String> {
+    with(|st| {
+        for l in lines {
+            if let Some(item) = st.add(&l.text)? {
+                if !l.enabled {
+                    st.set_enabled(item.id, false)?;
+                }
+            }
+        }
+        Ok(())
+    })
+}
+
 #[tauri::command]
 pub fn memory_list() -> Result<Vec<Item>, String> {
     with(|st| st.list())

@@ -551,6 +551,25 @@
       <div><div class="label" data-i18n="set.history"></div><div class="help" data-i18n="set.history.help"></div></div>
       <div class="ctl"><button class="btn" id="history-delete" data-i18n="set.history.delete"></button></div>
     </div>
+    <div class="row">
+      <div><div class="label" data-i18n="set.backup"></div><div class="help" data-i18n="set.backup.help"></div></div>
+      <div class="ctl">
+        <button class="btn" id="backup-export" data-i18n="set.backup.export"></button>
+        <button class="btn" id="backup-import" data-i18n="set.backup.import"></button>
+        <input type="file" id="backup-file" accept=".json,application/json" hidden>
+      </div>
+    </div>
+    <div class="row" id="backup-preview" hidden>
+      <div>
+        <div class="label" data-i18n="set.backup.preview"></div>
+        <ul class="changes" id="backup-changes"></ul>
+        <div class="help" data-i18n="set.backup.preview_help"></div>
+      </div>
+      <div class="ctl">
+        <button class="btn primary" id="backup-apply" data-i18n="set.backup.apply"></button>
+        <button class="btn" id="backup-cancel" data-i18n="set.backup.cancel"></button>
+      </div>
+    </div>
     </div></div>
     <p class="help" style="padding: 0 6px" data-i18n="set.privacy.note"></p>
   </section>

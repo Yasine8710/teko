@@ -555,6 +555,35 @@ def test_send_feedback_in_about_opens_the_issue_and_shows_a_failure(browser, bas
     wait_for(f.page, "document.querySelector('#msg').textContent === 'Windows could not open your browser.'")
 
 
+def test_backup_export_and_import_preview_then_apply(browser, base):
+    s = Settings(browser, base, backup_export="C:\\Users\\x\\Documents\\Teko backup 2026-12-01.json",
+                 backup_preview={"changed": ["rewrite_tone", "theme"], "new_memory": 2},
+                 backup_import={**DEFAULTS, "rewrite_tone": "short"})
+    s.tab("privacy")
+    s.page.click("#backup-export")
+    wait_for(s.page, "document.querySelector('#msg').textContent.startsWith('Saved to C:')")
+    s.page.set_input_files("#backup-file", files=[{"name": "b.json", "mimeType": "application/json", "buffer": b'{"app":"teko"}'}])
+    wait_for(s.page, "!document.querySelector('#backup-preview').hidden")
+    assert s.calls("backup_preview")[-1]["text"] == '{"app":"teko"}'
+    items = s.page.locator("#backup-changes li").all_inner_texts()
+    assert items[-1] == "2 new memory lines (nothing is removed)" and len(items) == 3, items
+    assert "rewrite_tone" not in items and "_" not in "".join(items), items
+    assert s.calls("backup_import") == []
+    s.shot("28-settings-backup.png")
+    s.page.click("#backup-apply")
+    wait_for(s.page, "document.querySelector('#msg').textContent === 'Imported. Your settings are updated.'")
+    assert s.calls("backup_import")[-1]["text"] == '{"app":"teko"}'
+    assert s.page.is_hidden("#backup-preview")
+
+
+def test_a_file_that_is_not_a_backup_is_refused_without_changes(browser, base):
+    s = Settings(browser, base, backup_preview={"reject": "not_teko"})
+    s.tab("privacy")
+    s.page.set_input_files("#backup-file", files=[{"name": "x.json", "mimeType": "application/json", "buffer": b"{}"}])
+    wait_for(s.page, "document.querySelector('#msg').textContent === 'That file is not a Teko backup.'")
+    assert s.page.is_hidden("#backup-preview") and s.calls("backup_import") == []
+
+
 def test_unplugged_saved_microphone_stays_listed_and_no_mics_says_so(browser, base):
     s = Settings(browser, base, settings={"mic": "{gone}"})
     s.tab("voice")

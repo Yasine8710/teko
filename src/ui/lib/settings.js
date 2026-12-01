@@ -374,6 +374,57 @@ async function getLocalVoice() {
   showLocalVoice();
 }
 
+/** Privacy > Export and Import (#83): the import is shown first and applied only on Apply. */
+let backupText = null;
+async function exportBackup() {
+  try {
+    const path = await invoke("backup_export");
+    say(t("set.backup.exported", { path }), "ok");
+  } catch {
+    say(t("set.backup.write_failed"), "oops");
+  }
+}
+async function pickedBackup(e) {
+  const file = e.target.files?.[0];
+  e.target.value = "";
+  if (!file) return;
+  const text = await file.text();
+  let p;
+  try {
+    p = await invoke("backup_preview", { text });
+  } catch (code) {
+    say(t(code === "newer" ? "set.backup.newer" : "set.backup.not_teko"), "oops");
+    return;
+  }
+  backupText = text;
+  // The row label the person knows the setting by, else the field name in plain words.
+  const ALIAS = { rewrite_tone: "tone", show_pebble: "show", crash_reports: "crash", auto_close_secs: "autoclose", ui_lang: "lang" };
+  const label = (f) => {
+    const k = `set.${f}`;
+    if (t(k) !== k) return t(k);
+    const row = $(ALIAS[f] ?? f)?.closest(".row")?.querySelector(".label");
+    return row?.textContent.trim() || f.replace(/_/g, " ");
+  };
+  const items = p.changed.map(label);
+  if (p.new_memory) items.push(t("set.backup.memory", { n: p.new_memory }));
+  if (!items.length) items.push(t("set.backup.same"));
+  $("backup-changes").replaceChildren(...items.map((x) => Object.assign(document.createElement("li"), { textContent: x })));
+  $("backup-preview").hidden = false;
+  $("backup-apply").disabled = !p.changed.length && !p.new_memory;
+}
+async function applyBackup() {
+  if (backupText === null) return;
+  try {
+    cur = await invoke("backup_import", { text: backupText });
+    fill();
+    say(t("set.backup.done"), "ok");
+  } catch (e) {
+    say(String(e), "oops");
+  }
+  backupText = null;
+  $("backup-preview").hidden = true;
+}
+
 /** Actions tab: edit, hide and reset the built-ins; up to 4 of your own. Only differences are saved. */
 let builtins = [];
 /** What the editor is open on: a built-in id, a custom index, or -1 for a new custom action. */
@@ -1033,6 +1084,14 @@ async function main() {
   $("history-wipe").addEventListener("click", deleteHistory);
   $("history-q").addEventListener("input", loadHistory);
   $("tutorial").addEventListener("click", () => invoke("replay_tutorial"));
+  $("backup-export").addEventListener("click", exportBackup);
+  $("backup-import").addEventListener("click", () => $("backup-file").click());
+  $("backup-file").addEventListener("change", pickedBackup);
+  $("backup-apply").addEventListener("click", applyBackup);
+  $("backup-cancel").addEventListener("click", () => {
+    backupText = null;
+    $("backup-preview").hidden = true;
+  });
   $("feedback").addEventListener("click", () => invoke("feedback_send").catch((e) => say(String(e), "oops")));
   $("check-run").addEventListener("click", runChecks);
   await keyStatus();

@@ -276,18 +276,6 @@ pub fn rest(show: bool) {
     });
 }
 
-/// Kumo's top-left corner and size in screen pixels, when it is on screen.
-pub fn rect() -> Option<(i32, i32, u32)> {
-    let mut r = None;
-    with(|p| {
-        if p.size() > 0 {
-            let (x, y) = p.position();
-            r = Some((x, y, p.size()));
-        }
-    });
-    r
-}
-
 /// Eyes on screen point `at`, or straight ahead.
 pub fn look(at: Option<(i32, i32)>) {
     with(|p| {

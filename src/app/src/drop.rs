@@ -185,9 +185,10 @@ fn open(app: &AppHandle, dropped: Vec<PathBuf>) {
         });
         return;
     };
-    let Some((kx, ky, ks)) = pebble::rect() else {
+    let Some(k) = pebble::rect() else {
         return;
     };
+    let (kx, ky, ks) = (k.left, k.top, (k.right - k.left) as u32);
     let scale = win.scale_factor().unwrap_or(1.0);
     let (cx, cy) = (kx + ks as i32 / 2, ky + ks as i32 / 2);
     let work = work_area_at(cx, cy);

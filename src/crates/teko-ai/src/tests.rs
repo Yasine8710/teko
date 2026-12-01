@@ -453,6 +453,49 @@ async fn audio_is_rejected_by_providers_that_cannot_take_it() {
 }
 
 #[tokio::test]
+async fn a_pdf_goes_as_each_providers_document_part_and_ollama_refuses_it() {
+    let req = ChatRequest {
+        system: None,
+        messages: vec![Message {
+            role: Role::User,
+            content: vec![
+                Part::Text("sum it up".into()),
+                Part::Document {
+                    mime: "application/pdf".into(),
+                    name: "r.pdf".into(),
+                    data_b64: "JVBE".into(),
+                },
+            ],
+        }],
+    };
+    let (r, _) = run(&cfg(Provider::Ollama, "http://127.0.0.1:1"), &req, IDLE_TIMEOUT).await;
+    assert!(
+        matches!(&r, Err(AiError::Other(m)) if m.contains("can't read PDF")),
+        "{r:?}"
+    );
+    let ok = "data: [DONE]\n\n";
+    for (p, want) in [
+        (
+            Provider::Gemini,
+            "\"inline_data\":{\"data\":\"JVBE\",\"mime_type\":\"application/pdf\"}",
+        ),
+        (
+            Provider::Anthropic,
+            "{\"source\":{\"data\":\"JVBE\",\"media_type\":\"application/pdf\",\"type\":\"base64\"},\"type\":\"document\"}",
+        ),
+        (
+            Provider::OpenAI,
+            "{\"file\":{\"file_data\":\"data:application/pdf;base64,JVBE\",\"filename\":\"r.pdf\"},\"type\":\"file\"}",
+        ),
+    ] {
+        let (base, req_rx) = mock("200 OK", vec![ok], false).await;
+        let _ = run(&cfg(p, &base), &req, Duration::from_millis(300)).await;
+        let sent = req_rx.await.unwrap();
+        assert!(sent.contains(want), "{p:?}: {sent}");
+    }
+}
+
+#[tokio::test]
 async fn validate_key_ok_and_bad() {
     let client = build_client().unwrap();
     let (base, req_rx) = mock(

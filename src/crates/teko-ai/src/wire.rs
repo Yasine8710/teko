@@ -20,6 +20,12 @@ pub(crate) fn key(cfg: &ProviderConfig) -> Result<&str, AiError> {
     }
 }
 
+fn no_document(who: &str) -> AiError {
+    AiError::Other(format!(
+        "{who} can't read PDF files. Use Gemini, Claude or OpenAI for PDFs."
+    ))
+}
+
 fn no_audio(who: &str) -> AiError {
     AiError::Other(format!(
         "{who} can't listen to audio. Use Gemini for voice."
@@ -183,7 +189,9 @@ fn gemini_body(cfg: &ProviderConfig, req: &ChatRequest) -> Value {
                 .iter()
                 .map(|p| match p {
                     Part::Text(t) => json!({ "text": t }),
-                    Part::Image { mime, data_b64 } | Part::Audio { mime, data_b64 } => {
+                    Part::Image { mime, data_b64 }
+                    | Part::Audio { mime, data_b64 }
+                    | Part::Document { mime, data_b64, .. } => {
                         json!({ "inline_data": { "mime_type": mime, "data": data_b64 } })
                     }
                 })
@@ -224,6 +232,10 @@ fn anthropic_body(cfg: &ProviderConfig, req: &ChatRequest) -> Result<Value, AiEr
                     "type": "image",
                     "source": { "type": "base64", "media_type": mime, "data": data_b64 }
                 }),
+                Part::Document { mime, data_b64, .. } => json!({
+                    "type": "document",
+                    "source": { "type": "base64", "media_type": mime, "data": data_b64 }
+                }),
                 Part::Audio { .. } => return Err(no_audio("Claude")),
             });
         }
@@ -252,6 +264,14 @@ fn openai_body(cfg: &ProviderConfig, req: &ChatRequest) -> Result<Value, AiError
                     "type": "image_url",
                     "image_url": { "url": format!("data:{mime};base64,{data_b64}") }
                 }),
+                Part::Document {
+                    mime,
+                    name,
+                    data_b64,
+                } => json!({
+                    "type": "file",
+                    "file": { "filename": name, "file_data": format!("data:{mime};base64,{data_b64}") }
+                }),
                 Part::Audio { .. } => return Err(no_audio("This OpenAI model")),
             });
         }
@@ -273,6 +293,7 @@ fn ollama_body(cfg: &ProviderConfig, req: &ChatRequest) -> Result<Value, AiError
                 Part::Text(t) => text.push_str(t),
                 Part::Image { data_b64, .. } => images.push(data_b64.as_str()),
                 Part::Audio { .. } => return Err(no_audio("Ollama")),
+                Part::Document { .. } => return Err(no_document("Ollama")),
             }
         }
         let mut msg = json!({ "role": role_name(m.role), "content": text });

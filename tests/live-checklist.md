@@ -381,3 +381,17 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] NVDA on: select text, open the Teko menu. NVDA says "Teko, menu" and reads the selected choice as arrows move.
 - [ ] Keyboard only: Settings, chat, Finder and the menu all work without the mouse; a focus ring is always visible.
 - [ ] Windows high contrast (Settings > Accessibility > Contrast themes, "Night sky" and "Desert"): Settings, bubble, chat and Finder text readable, buttons have edges, no gradients.
+
+## Chat: Kumo Sky (0.21.0)
+- [ ] Alt+Q: the narrow chat rises with Kumo sitting on top of the card; Alt+Q again or Esc hides it.
+- [ ] Kumo is your chosen mascot (Settings > Kumo tab), tilts with thought bubbles while answering, hops when done.
+- [ ] Empty box: the round button is a mic; type a letter: it becomes send; while Kumo answers: stop.
+- [ ] Photo button: pick 2 photos: they show as tiles, then as polaroids in your message; click one to zoom, Esc closes it.
+- [ ] Paperclip: a PDF (under 10 MB) gets a real answer about its content (Gemini, Claude or OpenAI; Ollama says it can't).
+- [ ] Paperclip: a Word, Excel and PowerPoint file each get answered from their text; a damaged one says Teko could not read it.
+- [ ] Drag a file from Explorer onto the window and paste a copied picture with Ctrl+V: both land in the tray.
+- [ ] Mic (Gemini): Kumo listens with rings and the bars move with your voice; press send: "Writing it down…", then the voice note is sent and answered; play replays it; "What you said" shows the words.
+- [ ] Trash or Esc while recording throws the note away; with the mic muted in Windows the chat says so.
+- [ ] Close and reopen the chat, open that thread from the clock button: the voice note shows its words, play is greyed out.
+- [ ] Clock button: drawer with New chat, search, your chats, this chat's model, Rename, Delete, Delete all history.
+- [ ] Light and dark theme both readable (Settings > Look).

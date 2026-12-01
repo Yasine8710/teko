@@ -79,6 +79,8 @@ pub struct Settings {
     pub model: String,
     /// When the provider is busy or out of quota, try the others that have a key, then Ollama.
     pub provider_fallback: bool,
+    /// Requests a day the chosen provider allows (from AI Studio); 0 is no warning (#78).
+    pub usage_daily_limit: u32,
     /// UI language code: en, fr, ar, es or de.
     pub ui_lang: String,
     /// Close the bubble this many seconds after an answer when nothing is going on; 0 is never.
@@ -164,6 +166,7 @@ impl Default for Settings {
             provider: "gemini".into(),
             model: String::new(),
             provider_fallback: true,
+            usage_daily_limit: 0,
             ui_lang: "en".into(),
             auto_close_secs: 0,
             actions: ActionsConfig::default(),

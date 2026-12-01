@@ -78,6 +78,7 @@
   .help { color: var(--muted); font-size: 12px; margin-top: 2px; }
   .ctl { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
   select, input[type="password"], input[type="text"] { min-width: 150px; }
+  .help.warn { color: var(--oops); }
   .licenses { margin: 8px 0 0; padding-inline-start: 18px; font-size: 12.5px; color: var(--muted); display: grid; gap: 2px; }
   .tag { font-size: 11px; font-weight: 700; color: var(--accent); }
   #actions textarea { width: 320px; max-width: 100%; resize: vertical; }
@@ -286,6 +287,14 @@
         <select id="model"></select>
         <input type="text" id="model-text" hidden autocomplete="off" spellcheck="false">
       </div>
+    </div>
+    <div class="row">
+      <div><div class="label" data-i18n="set.usage"></div><div class="help" id="usage-today"></div></div>
+      <div class="ctl"><button class="btn" id="usage-refresh" data-i18n="set.usage.refresh"></button></div>
+    </div>
+    <div class="row">
+      <div><label class="label" for="usage_daily_limit" data-i18n="set.usage_limit"></label><div class="help" data-i18n="set.usage_limit.help"></div></div>
+      <div class="ctl"><input type="text" id="usage_daily_limit" inputmode="numeric" autocomplete="off" style="min-width:90px;width:90px"></div>
     </div>
     <div class="row">
       <div><label class="label" for="provider_fallback" data-i18n="set.provider_fallback"></label><div class="help" data-i18n="set.provider_fallback.help"></div></div>

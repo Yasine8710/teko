@@ -237,6 +237,35 @@ pub async fn list_models(cfg: &ProviderConfig) -> Result<Vec<String>, AiError> {
     Ok(wire::parse_models(cfg.provider, &v))
 }
 
+static USAGE_HOOK: OnceLock<fn(Provider, usize)> = OnceLock::new();
+
+/// Sets what is called after every answered request, with the provider and the characters sent
+/// and received (the app's usage meter, #78). Set once at start.
+pub fn on_answered(f: fn(Provider, usize)) {
+    let _ = USAGE_HOOK.set(f);
+}
+
+pub(crate) fn count(p: Provider, chars: usize) {
+    if let Some(f) = USAGE_HOOK.get() {
+        f(p, chars);
+    }
+}
+
+/// The text characters in a request (pictures and audio are not counted).
+fn req_chars(req: &ChatRequest) -> usize {
+    let text = |p: &Part| match p {
+        Part::Text(t) => t.chars().count(),
+        _ => 0,
+    };
+    req.system.as_deref().map_or(0, |s| s.chars().count())
+        + req
+            .messages
+            .iter()
+            .flat_map(|m| m.content.iter())
+            .map(text)
+            .sum::<usize>()
+}
+
 /// Waits before the one retry of a busy model.
 pub const BUSY_RETRY_DELAY: Duration = Duration::from_millis(1200);
 
@@ -376,6 +405,7 @@ async fn one_provider(
             .await;
             let e = match result {
                 Ok(text) => {
+                    count(cfg.provider, req_chars(req) + text.chars().count());
                     return Ok(Answer {
                         text,
                         model: model.clone(),

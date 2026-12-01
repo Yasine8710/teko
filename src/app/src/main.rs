@@ -26,6 +26,7 @@ mod settings_win;
 mod sfx;
 mod shortcut;
 mod updater;
+mod usage;
 mod voice;
 mod watchdog;
 mod whatsnew;
@@ -112,6 +113,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             about::about_version,
             about::feedback_send,
+            usage::usage_today,
             backup::backup_export,
             backup::backup_preview,
             backup::backup_import,
@@ -365,6 +367,7 @@ fn main() {
                 whatsnew::open(app.handle());
             }
             crash::offer_if_pending(app.handle());
+            usage::init(app.handle());
             brook::watch_clipboard(app.handle());
             pebble::watch(app.handle());
             Ok(())

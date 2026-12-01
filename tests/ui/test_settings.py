@@ -18,7 +18,7 @@ DEFAULTS = {
     "chat_shortcut": "Alt+Q", "speak_shortcut": "Ctrl+Alt+R", "translate_shortcut": "Ctrl+Alt+T", "command_shortcut": "Ctrl+Alt+G", "command_enabled": True, "find_shortcut": "Ctrl+Alt+F", "find_enabled": True, "dictate_shortcut": "Ctrl+Alt+M", "dictate_enabled": True, "highlight_shortcut": "Ctrl+Alt+P", "highlight_mouse": "off", "memory_enabled": True, "theme": "system", "actions": {"overrides": {}, "custom": []}, "brook_shortcut": "Ctrl+Alt+J", "brook_folder": "", "brook_connections": 8, "brook_limit_kbps": 0, "brook_watch_clipboard": False,
     "voice_engine": "provider", "provider_voice": "", "sfx_enabled": True, "sfx_volume": 60,
     "pebble_mascot": "kumo", "pebble_life": {"personality": "playful", "custom": [], "energy": 6},
-    "provider": "gemini", "model": "", "provider_fallback": True, "ui_lang": "en", "mic": "", "voice_input": "provider", "crash_reports": False, "rewrite_tone": "default", "translate_target": "", "auto_close_secs": 0,
+    "provider": "gemini", "model": "", "provider_fallback": True, "usage_daily_limit": 0, "ui_lang": "en", "mic": "", "voice_input": "provider", "crash_reports": False, "rewrite_tone": "default", "translate_target": "", "auto_close_secs": 0,
 }
 MODELS = {"default": "gemini-3.8-flash", "models": ["gemini-3.8-flash", "gemini-3.8-pro"], "error": None}
 PROVIDER_VOICES = {"provider": "Gemini", "available": True, "voices": ["Zephyr", "Puck", "Kore", "Fenrir"]}
@@ -582,6 +582,23 @@ def test_a_file_that_is_not_a_backup_is_refused_without_changes(browser, base):
     s.page.set_input_files("#backup-file", files=[{"name": "x.json", "mimeType": "application/json", "buffer": b"{}"}])
     wait_for(s.page, "document.querySelector('#msg').textContent === 'That file is not a Teko backup.'")
     assert s.page.is_hidden("#backup-preview") and s.calls("backup_import") == []
+
+
+def test_usage_today_lists_providers_and_the_limit_warns_at_80_percent(browser, base):
+    per = {"gemini": {"requests": 41, "tokens": 12345}, "openai": {"requests": 2, "tokens": 80}}
+    s = Settings(browser, base, settings={"usage_daily_limit": 50}, usage_today=per)
+    s.tab("ai")
+    wait_for(s.page, "document.querySelector('#usage-today').textContent.includes('Gemini')")
+    text = s.text("#usage-today")
+    assert "Gemini: 41 requests, about 12,345 tokens" in text and "OpenAI: 2 requests" in text, text
+    assert "82% of your daily limit" in text
+    assert "warn" in s.page.get_attribute("#usage-today", "class")
+    s.page.fill("#usage_daily_limit", "1000")
+    s.page.dispatch_event("#usage_daily_limit", "change")
+    wait_for(s.page, "__calls.some(([c, a]) => c === 'save_settings' && a.new.usage_daily_limit === 1000)")
+    n = Settings(browser, base, usage_today={})
+    n.tab("ai")
+    wait_for(n.page, "document.querySelector('#usage-today').textContent.startsWith('No AI requests yet today')")
 
 
 def test_unplugged_saved_microphone_stays_listed_and_no_mics_says_so(browser, base):

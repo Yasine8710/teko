@@ -64,6 +64,7 @@ function fill() {
   $("brook_connections").value = cur.brook_connections ?? 8;
   $("brook-connections-value").textContent = String(cur.brook_connections ?? 8);
   $("brook_limit_kbps").value = String(cur.brook_limit_kbps ?? 0);
+  $("usage_daily_limit").value = String(cur.usage_daily_limit ?? 0);
   $("brook_watch_clipboard").checked = cur.brook_watch_clipboard ?? false;
   $("sfx_volume").value = cur.sfx_volume ?? 60;
   $("sfx-volume-value").textContent = `${cur.sfx_volume ?? 60}%`;
@@ -372,6 +373,26 @@ async function getLocalVoice() {
     say(t("set.voice_local.failed"), "oops");
   }
   showLocalVoice();
+}
+
+/** AI > Today: requests and estimated tokens per provider, counted on this PC (#78). */
+const PROVIDER_NAMES = { gemini: "Gemini", anthropic: "Claude", openai: "OpenAI", ollama: "Ollama" };
+async function loadUsage() {
+  let per = {};
+  try {
+    per = (await invoke("usage_today")) ?? {};
+  } catch {
+    // An unreadable count shows as none.
+  }
+  const parts = Object.entries(per).map(([p, c]) =>
+    t("set.usage.line", { provider: PROVIDER_NAMES[p] ?? p, n: c.requests, tokens: c.tokens.toLocaleString(document.documentElement.lang) })
+  );
+  const limit = cur.usage_daily_limit ?? 0;
+  const mine = per[cur.provider]?.requests ?? 0;
+  let text = parts.length ? parts.join(" · ") : t("set.usage.none");
+  if (limit) text += " · " + t("set.usage.of_limit", { pct: Math.round((100 * mine) / limit) });
+  $("usage-today").textContent = text;
+  $("usage-today").classList.toggle("warn", limit > 0 && mine >= limit * 0.8);
 }
 
 /** Privacy > Export and Import (#83): the import is shown first and applied only on Apply. */
@@ -1023,6 +1044,12 @@ async function main() {
   $("brook_connections").addEventListener("input", (e) => { $("brook-connections-value").textContent = e.target.value; });
   $("brook_connections").addEventListener("change", (e) => save({ brook_connections: Number(e.target.value) }));
   $("brook_limit_kbps").addEventListener("change", (e) => save({ brook_limit_kbps: Math.max(0, Math.floor(Number(e.target.value) || 0)) }));
+  $("usage_daily_limit").addEventListener("change", async (e) => {
+    await save({ usage_daily_limit: Math.min(1000000, Math.max(0, Math.floor(Number(e.target.value) || 0))) });
+    loadUsage();
+  });
+  $("usage-refresh").addEventListener("click", loadUsage);
+  loadUsage();
   $("brook_watch_clipboard").addEventListener("change", (e) => save({ brook_watch_clipboard: e.target.checked }));
   $("sfx_volume").addEventListener("input", (e) => { $("sfx-volume-value").textContent = `${e.target.value}%`; });
   $("sfx_volume").addEventListener("change", (e) => save({ sfx_volume: Number(e.target.value) }));

@@ -355,3 +355,7 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Ctrl+Alt+G "make a small calculator website on the desktop and run it locally": then press Undo on the card: the new folder, its files and the local site are gone (the browser tab shows it cannot connect).
 - [ ] Same, but edit index.html before Undo: the card says it kept index.html; the other files go.
 - [ ] Ask it to write a file into a folder that already has your files: Undo removes only the new file, your files stay.
+
+## Usage meter (#78)
+- [ ] Ask a few questions, then Settings > AI > Today: "Gemini: N requests, about T tokens"; restart Teko: the counts stay.
+- [ ] Set "Daily request limit" to 5 and ask 4 questions: a Windows notification says Gemini is close to the limit, once that day; the Today line turns red with the percent.

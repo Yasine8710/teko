@@ -58,13 +58,24 @@ pub(crate) async fn plan_chain(
     cancel: &CancellationToken,
     idle: Duration,
 ) -> Result<Vec<FunctionCall>, AiError> {
+    let sent = system.chars().count()
+        + match input {
+            Input::Text(t) => t.chars().count(),
+            Input::Audio(_, c) => c.chars().count(),
+        };
+    let counted = |p: Provider, calls: Vec<FunctionCall>| {
+        let out: usize = calls.iter().map(|c| c.args.to_string().len()).sum();
+        crate::count(p, sent + out);
+        calls
+    };
     let first = match plan_with(client, cfg, system, tools, input, cancel, idle).await {
+        Ok(calls) => return Ok(counted(cfg.provider, calls)),
         Err(e @ (AiError::Busy | AiError::Quota)) if matches!(input, Input::Text(_)) => e,
-        r => return r,
+        Err(e) => return Err(e),
     };
     for next in &cfg.fallbacks {
         match plan_with(client, next, system, tools, input, cancel, idle).await {
-            Ok(calls) => return Ok(calls),
+            Ok(calls) => return Ok(counted(next.provider, calls)),
             Err(AiError::Cancelled) => return Err(AiError::Cancelled),
             Err(_) => {}
         }

@@ -23,3 +23,4 @@ pub mod speech;
 pub mod spoken;
 pub mod stretch;
 pub mod undo;
+pub mod usage;

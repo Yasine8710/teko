@@ -184,7 +184,7 @@ function gradient(x0, y0, x1, y1) {
 
 function rings(now, life, grow, width) {
   for (const r of fx.rings) {
-    const k = Math.min(1, (now - r.t) / life);
+    const k = Math.min(1, Math.max(0, (now - r.t) / life)); // a frame stamped before the tap gives now < t
     if (k >= 1) continue;
     cx.strokeStyle = `rgba(111, 139, 255, ${1 - k})`;
     cx.lineWidth = width * (1 - k) + 0.5;
@@ -231,7 +231,7 @@ function route(now) {
     cx.globalAlpha = 1;
   }
   for (const s of fx.stops) {
-    const k = Math.min(1, (now - s.t) / 300);
+    const k = Math.min(1, Math.max(0, (now - s.t) / 300));
     if (k < 1) busy = true;
     const r = 11 * (1 - Math.pow(1 - k, 3));
     cx.fillStyle = "#171c24";

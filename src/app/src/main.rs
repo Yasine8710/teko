@@ -84,8 +84,17 @@ pub(crate) fn log(msg: &str) {
         .append(true)
         .open(path)
     {
-        let _ = writeln!(f, "{msg}");
+        let _ = writeln!(f, "{} {msg}", clock_utc());
     }
+}
+
+/// "13:05:09Z": the time of day in UTC, so a freeze in the log can be matched to what was done.
+fn clock_utc() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+        % 86_400;
+    format!("{:02}:{:02}:{:02}Z", secs / 3600, secs / 60 % 60, secs % 60)
 }
 
 /// Someone started Teko again: show them the running one instead of a silent nothing.

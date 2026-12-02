@@ -207,6 +207,37 @@ def test_do_it_for_me_frames_the_window_and_lights_the_control_at_once(browser, 
     assert not g.on("#frame"), "the frame goes when Teko is done"
 
 
+def test_a_caption_shows_only_while_its_step_runs(browser, base):
+    g = Guide(browser, base)
+    g.emit("guide://think", {"at": {"x": 150, "y": 560}, "style": "comet"})
+    assert g.on("#looking") and not g.on("#tip"), "no caption while Teko reads the window"
+    assert g.page.inner_text("#looking") == "Looking at the window…"
+    x, y, w, h = g.box("#looking")
+    assert 150 < x and x + w <= 1000 and y + h <= 640, "beside the pointer, on screen"
+    g.emit("guide://show", {**DRIVE, "style": "comet"})
+    wait_for(g.page, "document.querySelector('#tip').classList.contains('on')")
+    assert not g.on("#looking"), "the caption comes with its step"
+    assert not g.page.evaluate("document.querySelector('#tip').classList.contains('done')")
+    g.emit("guide://tap", {"at": {"x": 730, "y": 242}, "n": 2, "style": "comet"})
+    assert g.page.evaluate("document.querySelector('#tip').classList.contains('done')"), "a tick when the click lands"
+    assert "✓" in g.page.evaluate("getComputedStyle(document.querySelector('#num'), '::after').content")
+    g.emit("guide://think", {"at": {"x": 730, "y": 242}, "style": "comet"})
+    assert not g.on("#tip"), "the done step's caption goes while Teko looks again"
+    assert g.on("#frame"), "the window frame stays"
+    g.emit("guide://show", {**DRIVE, "n": 3, "style": "comet"})
+    assert not g.page.evaluate("document.querySelector('#tip').classList.contains('done')"), "a new step starts without a tick"
+    g.emit("guide://end", {"ok": True, "text": "That's it. You're done."})
+    assert not g.on("#looking")
+
+
+def test_the_looking_note_reads_in_french(browser, base):
+    g = Guide(browser, base, lang="fr")
+    g.emit("guide://think", {"at": {"x": 950, "y": 620}, "style": "halo"})
+    assert g.page.inner_text("#looking") == "Je regarde la fenêtre…"
+    x, y, w, h = g.box("#looking")
+    assert x + w <= 1000 and y + h <= 640, "kept on screen near the corner"
+
+
 def test_comet_draws_a_tail_along_the_glide_and_a_ring_on_each_click(browser, base):
     g = Guide(browser, base)
     g.emit("guide://think", {"at": {"x": 150, "y": 560}, "style": "comet"})

@@ -43,7 +43,7 @@ const LANDED: Duration = Duration::from_millis(420);
 /// Do it for me: after a press that changes the screen, before it is read again.
 const AFTER_ACT: Duration = Duration::from_millis(300);
 /// Longest edge of the window picture sent in Do it for me (pixels).
-const PICTURE_EDGE: u32 = 1280;
+const PICTURE_EDGE: u32 = 1024;
 /// A window read ahead (while the AI plans the job) is used when it is this fresh.
 const FRESH: Duration = Duration::from_secs(5);
 
@@ -735,6 +735,7 @@ fn look(
     let (nodes, pic) = match ahead {
         Some((_, _, nodes, pic)) => (nodes, pic),
         None => {
+            let read = Instant::now();
             let nodes = uia::snapshot_visible(h, NODES).unwrap_or_else(|e| {
                 log(&format!("guide: could not read the window: {e}"));
                 Vec::new()
@@ -746,6 +747,12 @@ fn look(
             } else {
                 None
             };
+            log(&format!(
+                "guide: read took {} ms ({} controls, picture {} KB)",
+                read.elapsed().as_millis(),
+                nodes.len(),
+                pic.as_ref().map_or(0, |p| p.len() / 1024)
+            ));
             (nodes, pic)
         }
     };

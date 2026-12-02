@@ -20,7 +20,7 @@ let timers = [];
 function clear() {
   timers.forEach(clearTimeout);
   timers = [];
-  for (const id of ["ring", "tip", "end", "dim", "choose"]) $(id).classList.remove("on", "tap", "closing");
+  for (const id of ["ring", "tip", "end", "dim", "choose", "looking"]) $(id).classList.remove("on", "tap", "closing", "done");
   for (const c of document.querySelectorAll(".choice")) c.classList.remove("picked", "gone");
   $("badge").classList.remove("on", "yours");
 }
@@ -62,6 +62,20 @@ function tap(p) {
     ring.classList.add("tap");
   }
   drive.tap(p);
+  $("tip").classList.add("done");
+}
+
+/** Do it for me: Teko reads the window for the next step. The done step's caption goes away, so a
+ * caption is only on screen while its step runs; "Looking at the window…" sits by the pointer. */
+function think(p) {
+  clear();
+  const c = $("looking");
+  const at = { x: css(p.at.x), y: css(p.at.y) };
+  c.classList.add("on");
+  const w = c.offsetWidth || 180;
+  c.style.left = `${Math.min(Math.max(GAP, at.x + 24), innerWidth - w - GAP)}px`;
+  c.style.top = `${Math.min(Math.max(GAP, at.y + 10), innerHeight - 40)}px`;
+  drive.think(p);
 }
 
 /** The "press it?" card beside a button that sends, submits, pays or deletes. */
@@ -156,7 +170,7 @@ listen("guide://choose", ({ payload }) => choose(payload));
 listen("guide://picked", ({ payload }) => picked(payload));
 listen("guide://show", ({ payload }) => show(payload));
 listen("guide://tap", ({ payload }) => tap(payload));
-listen("guide://think", ({ payload }) => drive.think(payload));
+listen("guide://think", ({ payload }) => think(payload));
 listen("guide://move", ({ payload }) => drive.move(payload));
 listen("guide://confirm", ({ payload }) => confirm(payload));
 listen("guide://confirmed", () => confirmed());

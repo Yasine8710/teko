@@ -644,6 +644,7 @@
   "guide.choose.always": "Hacerlo siempre así",
   "guide.cancel": "cancelar",
   "guide.badge.yours": "Te toca",
+  "guide.looking": "Mirando la ventana…",
   "set.guide_mode": "Cómo funciona la Guía",
   "set.guide_mode.help": "Preguntar cada vez, dejar que hagas clic en cada paso, o dejar que Teko mueva tu puntero y lo haga mientras miras. Los botones que envían, entregan, pagan o eliminan siempre esperan tu sí. Mueve el ratón o pulsa Esc para tomar el control.",
   "guide_mode.ask": "Preguntar cada vez",

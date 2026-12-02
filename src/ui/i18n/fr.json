@@ -644,6 +644,7 @@
   "guide.choose.always": "Toujours faire ça",
   "guide.cancel": "annuler",
   "guide.badge.yours": "À vous",
+  "guide.looking": "Je regarde la fenêtre…",
   "set.guide_mode": "Mode du Guide",
   "set.guide_mode.help": "Demander à chaque fois, vous laisser cliquer à chaque étape, ou laisser Teko déplacer votre pointeur et le faire pendant que vous regardez. Les boutons qui envoient, soumettent, paient ou suppriment attendent toujours votre accord. Bougez la souris ou appuyez sur Échap pour reprendre la main.",
   "guide_mode.ask": "Demander à chaque fois",

@@ -644,6 +644,7 @@
   "guide.choose.always": "Always do this",
   "guide.cancel": "cancel",
   "guide.badge.yours": "Your turn",
+  "guide.looking": "Looking at the window…",
   "set.guide_mode": "How Guide runs",
   "set.guide_mode.help": "Ask each time, let you click every step, or let Teko move your pointer and do it while you watch. Buttons that send, submit, pay or delete always wait for your yes. Move the mouse or press Esc to take over.",
   "guide_mode.ask": "Ask each time",

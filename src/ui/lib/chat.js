@@ -284,8 +284,12 @@ function welcome() {
 }
 
 function setHeader() {
-  $("title").textContent = threadId === null ? t("chat.new_title") : $("title").dataset.name;
-  $("rename").hidden = $("delete").hidden = threadId === null;
+  // a Kumo drop's chat has its file's name before the first message
+  $("title").textContent = $("title").dataset.name || t("chat.new_title");
+  $("rename").hidden = threadId === null && !$("title").dataset.name;
+  $("delete").hidden = threadId === null;
+  $("title").classList.toggle("named", !$("rename").hidden);
+  $("title").title = $("rename").hidden ? "" : t("chat.rename");
 }
 
 // ---------- drawer: thread list and search ----------
@@ -649,7 +653,14 @@ async function send() {
   mood("thinking", "chat.sub.thinking");
   try {
     const tid = await invoke("chat_send", {
-      req: { run, thread: threadId, text, attachments: sent, model: threadId === null ? threadModel : null },
+      req: {
+        run,
+        thread: threadId,
+        text,
+        attachments: sent,
+        model: threadId === null ? threadModel : null,
+        title: threadId === null ? $("title").dataset.name || null : null,
+      },
     });
     $("input").value = "";
     autosize();
@@ -659,7 +670,7 @@ async function send() {
       threadId = tid;
       const voice = sent.find((a) => a.kind === "voice")?.data ?? "";
       const src = text || voice || sent[0]?.name || "";
-      $("title").dataset.name = src.split("\n").find((l) => l.trim())?.trim().slice(0, 48) || t("chat.new_title");
+      $("title").dataset.name ||= src.split("\n").find((l) => l.trim())?.trim().slice(0, 48) || t("chat.new_title");
       setHeader();
     }
     if (!$("drawer").hidden) refreshList();
@@ -706,7 +717,8 @@ async function endRename(save) {
   const name = e.value.trim();
   if (!save || !name || name === $("title").dataset.name) return;
   try {
-    await invoke("chat_rename", { id: threadId, title: name });
+    // not saved yet: the name goes with the first message
+    if (threadId !== null) await invoke("chat_rename", { id: threadId, title: name });
     $("title").dataset.name = name;
     setHeader();
     refreshList();
@@ -774,6 +786,8 @@ async function takeAsk() {
   }
   await newChat();
   setSmall(true);
+  $("title").dataset.name = ask.title ?? "";
+  setHeader();
   attachments = ask.attachments;
   renderAttached();
   $("input").value = ask.text;
@@ -839,6 +853,8 @@ async function main() {
     });
   }
   $("rename").addEventListener("click", startRename);
+  // the small chat hides History, so its name is renamed in place
+  $("title").addEventListener("click", () => !$("rename").hidden && startRename());
   $("delete").addEventListener("click", deleteThread);
   $("wipe").addEventListener("click", wipe);
   $("title-edit").addEventListener("keydown", (e) => {

@@ -6,6 +6,7 @@ use crate::{log, State};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
@@ -54,6 +55,8 @@ pub struct ChatState {
 /// chat, opened small beside Kumo.
 #[derive(Clone, Serialize)]
 pub struct Ask {
+    /// The new chat's name: the dropped file or folder (the person can rename it).
+    title: String,
     text: String,
     attachments: Vec<AttachmentIn>,
 }
@@ -283,6 +286,20 @@ fn descriptors(list: &[AttachmentIn]) -> Value {
 }
 
 /// What names a new thread: the typed text, else a voice note's words, else the first file name.
+/// A dropped chat's name: the first item's name, "+N" for the others.
+fn drop_title(paths: &[PathBuf]) -> String {
+    let Some(first) = paths.first() else {
+        return String::new();
+    };
+    let name = first
+        .file_name()
+        .map_or_else(|| first.to_string_lossy(), |n| n.to_string_lossy());
+    match paths.len() {
+        1 => title_from(&name),
+        n => format!("{} +{}", title_from(&name), n - 1),
+    }
+}
+
 fn title_source<'a>(text: &'a str, list: &'a [AttachmentIn]) -> &'a str {
     if !text.trim().is_empty() {
         return text;
@@ -399,11 +416,21 @@ fn build(app: &AppHandle, visible: bool) -> Option<tauri::WebviewWindow> {
 
 /// Opens the chat small beside Kumo and has it send `text` with the dropped files as a new chat.
 /// Call off the main thread (it may build the window).
-pub(crate) fn ask_small(app: &AppHandle, text: String, attachments: Vec<AttachmentIn>) {
+pub(crate) fn ask_small(
+    app: &AppHandle,
+    paths: &[PathBuf],
+    text: String,
+    attachments: Vec<AttachmentIn>,
+) {
+    let title = drop_title(paths);
     *app.state::<ChatState>()
         .ask
         .lock()
-        .unwrap_or_else(|e| e.into_inner()) = Some(Ask { text, attachments });
+        .unwrap_or_else(|e| e.into_inner()) = Some(Ask {
+        title,
+        text,
+        attachments,
+    });
     let Some(w) = app.get_webview_window(LABEL).or_else(|| build(app, false)) else {
         return;
     };
@@ -508,10 +535,7 @@ pub fn chat_take_ask(chat: tauri::State<ChatState>) -> Option<Ask> {
 /// first small text files. Err is a drop error code: no_text (nothing readable) or too_big.
 /// With `any` (Ask anything) nothing is refused: what cannot be read goes as a list of paths,
 /// kinds and sizes, so the person can still ask about it.
-pub(crate) fn attachments_for(
-    paths: &[std::path::PathBuf],
-    any: bool,
-) -> Result<Vec<AttachmentIn>, String> {
+pub(crate) fn attachments_for(paths: &[PathBuf], any: bool) -> Result<Vec<AttachmentIn>, String> {
     let mut out = Vec::new();
     let mut other = Vec::new();
     for (i, p) in paths.iter().enumerate() {
@@ -839,6 +863,9 @@ pub struct SendReq {
     attachments: Vec<AttachmentIn>,
     /// For a new thread: the model picked in the window ("" = default); None uses the settings'.
     model: Option<String>,
+    /// For a new thread: its name (a Kumo drop's file); None names it from the message.
+    #[serde(default)]
+    title: Option<String>,
 }
 
 /// Saves the user's message, then streams the answer as `chat://delta|done|error` events tagged
@@ -857,6 +884,7 @@ pub fn chat_send(
         text,
         attachments,
         model,
+        title,
     } = req;
     let text = text.trim().to_string();
     if text.is_empty() && attachments.is_empty() {
@@ -877,7 +905,15 @@ pub fn chat_send(
                     None => return Ok(None),
                 },
                 None => (
-                    st.new_thread(&title_from(title_source(&text, &attachments)), &new_model)?,
+                    st.new_thread(
+                        &title_from(
+                            title
+                                .as_deref()
+                                .filter(|t| !t.trim().is_empty())
+                                .unwrap_or_else(|| title_source(&text, &attachments)),
+                        ),
+                        &new_model,
+                    )?,
                     vec![],
                 ),
             };
@@ -1470,6 +1506,16 @@ call mum"
         assert_eq!(title_source(" ", &list), "call mum");
         assert_eq!(title_source("", &list[..1]), "r.pdf");
         assert_eq!(title_source("", &[]), "");
+        assert_eq!(
+            drop_title(&[PathBuf::from(r"C:\work\video-studio")]),
+            "video-studio"
+        );
+        let two = [
+            PathBuf::from(r"C:\a\notes.txt"),
+            PathBuf::from(r"C:\a\b.pdf"),
+        ];
+        assert_eq!(drop_title(&two), "notes.txt +1");
+        assert_eq!(drop_title(&[]), "");
     }
 
     #[test]

@@ -48,7 +48,7 @@ window.__TAURI__.core.invoke = (cmd, args) => {
       if (r.chat_send && r.chat_send.reject !== undefined) return Promise.reject(r.chat_send.reject);
       const q = args.req;
       let t = q.thread == null ? null : find(q.thread);
-      if (!t) { t = { id: db.next++, title: q.text.slice(0, 48) || 'New chat', created: 1, updated: Date.now(), model: q.model || '' }; db.threads.push(t); db.messages[t.id] = []; }
+      if (!t) { t = { id: db.next++, title: q.title || q.text.slice(0, 48) || 'New chat', created: 1, updated: Date.now(), model: q.model || '' }; db.threads.push(t); db.messages[t.id] = []; }
       db.messages[t.id].push({ id: db.next++, role: 'user', content: q.text, created: 1,
         attachments: q.attachments.map((a) => a.kind === 'text' ? { kind: 'text', name: a.name, text: a.data } : { kind: 'image', name: a.name }) });
       t.updated = Date.now();
@@ -240,6 +240,26 @@ def test_ask_anything_opens_the_small_chat_with_the_files_and_waits_for_the_ques
     wait_for(c.page, "!document.getElementById('offer').hidden")
     c.page.click("#grow")
     assert c.page.get_attribute("#input", "placeholder") == "Tell Kumo…"
+
+
+def test_each_kumo_drop_is_a_new_chat_named_after_its_file_and_renamable(browser, base):
+    c = Chat(browser, base, threads=[TRIP], chat_take_ask={"title": "notes.txt", "text": "", "attachments": ASK["attachments"]})
+    wait_for(c.page, "document.body.classList.contains('small')")
+    assert c.text("#title") == "notes.txt", "named after the dropped file before anything is sent"
+    c.page.click("#title")
+    c.page.fill("#title-edit", "Groceries")
+    c.page.press("#title-edit", "Enter")
+    assert c.text("#title") == "Groceries" and not c.calls("chat_rename"), "not saved yet: the name waits"
+    c.type_send("test")
+    req = c.calls("chat_send")[-1]["req"]
+    assert req["thread"] is None and req["title"] == "Groceries", "a new chat, not the open one"
+    c.answer(req["run"], c.page.evaluate("__db.threads.at(-1).id"), "ok")
+    assert c.text("#title") == "Groceries", "the typed text does not rename it"
+    c.page.click("#title")
+    c.page.fill("#title-edit", "Shopping")
+    c.page.press("#title-edit", "Enter")
+    wait_for(c.page, "document.getElementById('title').textContent === 'Shopping'")
+    assert c.calls("chat_rename")[-1]["title"] == "Shopping"
 
 
 def test_send_streams_then_second_message_reuses_the_thread(browser, base):

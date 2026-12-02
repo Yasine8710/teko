@@ -24,7 +24,7 @@ FAKE = """
 const inner = window.__TAURI__.core.invoke;
 const db = window.__db = { next: 100, threads: [], messages: {} };
 for (const t of __SEED__) {
-  db.threads.push({ id: t.id, title: t.title, created: 1, updated: t.updated ?? 1, model: t.model ?? '' });
+  db.threads.push({ id: t.id, title: t.title, created: 1, updated: t.updated ?? 1, model: t.model ?? '', lead: t.lead ?? '' });
   db.messages[t.id] = t.msgs.map(([role, content, attachments], i) => ({ id: db.next++, role, content, attachments: attachments ?? [], created: i }));
 }
 window.__TAURI__.core.invoke = (cmd, args) => {
@@ -80,7 +80,7 @@ BUG = {"id": 2, "title": "Fix my script", "updated": 40, "msgs": [
 class Chat:
     def __init__(self, browser, base, threads=(), **responses):
         OPEN.append(self)
-        self.page = browser.new_page(viewport={"width": 760, "height": 700}, device_scale_factor=2)
+        self.page = browser.new_page(viewport={"width": 1000, "height": 700}, device_scale_factor=2)
         self.errors = []
         self.page.on("pageerror", lambda e: self.errors.append(str(e)))
         res = {"get_settings": SETTINGS, "provider_models": MODELS, "chat_initial": None, "chat_mascot": None}
@@ -132,9 +132,7 @@ def no_raw_keys(c):
 
 
 def drawer(c):
-    """Opens the chats drawer (it holds the list, search, model and thread actions)."""
-    if c.page.is_hidden("#drawer"):
-        c.page.click("#hist")
+    """The chats rail (list, search, model and thread actions) is always beside the full chat."""
     c.page.wait_for_selector("#drawer:not([hidden])")
 
 
@@ -147,7 +145,7 @@ def test_empty_state_and_thread_list(browser, base):
     c = Chat(browser, base)
     assert c.visible(".welcome") and c.text("#title") == "New chat"
     assert c.visible("#mic") and not c.visible("#send"), "nothing typed: the round button is the mic"
-    assert not c.visible("#drawer")
+    assert c.visible("#drawer"), "the rail is always beside the full chat"
     no_raw_keys(c)
     c.shot("40-chat-empty.png")
     drawer(c)
@@ -160,15 +158,20 @@ def test_empty_state_and_thread_list(browser, base):
     c.shot("40-chat-drawer.png")
 
 
-def test_drawer_closes_with_the_scrim_and_esc_before_the_window(browser, base):
-    c = Chat(browser, base)
-    drawer(c)
-    c.page.click("#scrim", position={"x": 420, "y": 300})
-    c.page.wait_for_selector("#drawer", state="hidden")
-    drawer(c)
+def test_the_rail_shows_each_chat_with_what_started_it(browser, base):
+    folder = {"id": 3, "title": "video-studio", "updated": 60, "lead": "text/video-studio", "msgs": [["user", "what is in it?"]]}
+    pdf = {"id": 4, "title": "invoice", "updated": 55, "lead": "pdf/invoice.pdf", "msgs": [["user", "total?"]]}
+    shot = {"id": 5, "title": "receipt.png", "updated": 52, "lead": "image/receipt.png", "msgs": [["user", "sum it"]]}
+    c = Chat(browser, base, threads=[folder, pdf, shot, TRIP])
+    wait_for(c.page, "document.querySelectorAll('#list .item').length === 4")
+    kinds = c.page.eval_on_selector_all("#list .item .ext", "es => es.map((e) => [e.dataset.k, e.textContent])")
+    assert kinds == [["dir", "DIR"], ["pdf", "PDF"], ["img", "IMG"], ["chat", ""]], kinds
+    c.shot("40-chat-rail.png")
+    c.page.click('.item[data-id="3"]')
+    c.page.wait_for_selector(".msg.user")
+    assert c.visible("#drawer"), "picking a chat keeps the rail"
     c.page.keyboard.press("Escape")
-    c.page.wait_for_selector("#drawer", state="hidden")
-    assert c.calls("chat_close") == [] and c.page.locator(".card.open").count() == 1
+    wait_for(c.page, "window.__calls.some((x) => x[0] === 'chat_close')")
 
 
 def test_open_thread_renders_text_code_and_never_markup(browser, base):
@@ -176,7 +179,7 @@ def test_open_thread_renders_text_code_and_never_markup(browser, base):
     drawer(c)
     c.page.click('.item[data-id="1"]')
     c.page.wait_for_selector(".msg.assistant pre")
-    assert c.visible("#drawer") is False, "picking a chat closes the drawer"
+    assert c.visible("#drawer"), "picking a chat keeps the rail"
     assert c.page.locator(".msg.user").inner_text() == "Plan three days in Rome"
     assert c.text("#msgs pre") == "print('ciao')"
     assert c.text("#title") == "Trip to Rome"
@@ -202,7 +205,7 @@ def test_a_kumo_drop_opens_the_chat_small_and_open_in_chat_grows_it(browser, bas
     assert req["thread"] is None and req["text"] == ASK["text"] and req["attachments"] == ASK["attachments"]
     assert c.page.evaluate("document.body.classList.contains('small')")
     assert c.visible("#grow") and not c.visible("#offer")
-    wait_for(c.page, "getComputedStyle(document.getElementById('hist')).opacity === '0'")
+    assert not c.visible("#drawer"), "the small chat has no rail"
     assert c.page.locator(".turn.user .fcard").count() == 1, "the dropped file shows on the question"
     c.answer(req["run"], 100, "- Buy milk.\n- Nothing else.")
     wait_for(c.page, "!document.getElementById('offer').hidden")
@@ -213,8 +216,8 @@ def test_a_kumo_drop_opens_the_chat_small_and_open_in_chat_grows_it(browser, bas
     assert len(c.calls("chat_grow")) == 1
     assert not c.page.evaluate("document.body.classList.contains('small')")
     assert not c.visible("#offer") and not c.visible("#grow")
-    c.page.set_viewport_size({"width": 760, "height": 700})
-    wait_for(c.page, "getComputedStyle(document.getElementById('hist')).opacity === '1'")
+    c.page.set_viewport_size({"width": 1000, "height": 700})
+    assert c.visible("#drawer"), "Open in Chat brings the rail back"
     assert c.page.locator(".turn").count() == 2, "same chat, nothing retyped"
     c.shot("48-chat-grown.png")
     c.type_send("and the budget?")

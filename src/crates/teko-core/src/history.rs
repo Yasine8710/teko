@@ -56,6 +56,8 @@ pub struct Thread {
     pub created: i64,
     pub updated: i64,
     pub model: String,
+    /// What started it: the first message's first attachment as "kind/name"; empty for words only.
+    pub lead: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -102,8 +104,14 @@ fn thread_row(r: &Row) -> Result<Thread> {
         created: r.get(2)?,
         updated: r.get(3)?,
         model: r.get(4)?,
+        lead: r.get(5)?,
     })
 }
+
+/// The columns `thread_row` reads.
+const THREAD_COLS: &str = "id, title, created, updated, model,
+    COALESCE((SELECT json_extract(m.attachments, '$[0].kind') || '/' || json_extract(m.attachments, '$[0].name')
+              FROM messages m WHERE m.thread_id = threads.id ORDER BY m.id LIMIT 1), '')";
 
 /// User text -> FTS5 query: every word quoted (so `"`, `AND`, `*` are literal) and
 /// prefix-matched, words ANDed. None when there is no word.
@@ -166,15 +174,15 @@ impl Store {
             created: t,
             updated: t,
             model: model.into(),
+            lead: String::new(),
         })
     }
 
     /// Most recently updated first.
     pub fn list_threads(&self, limit: u32, offset: u32) -> Result<Vec<Thread>> {
-        let mut st = self.conn.prepare(
-            "SELECT id, title, created, updated, model FROM threads
-             ORDER BY updated DESC, id DESC LIMIT ?1 OFFSET ?2",
-        )?;
+        let mut st = self.conn.prepare(&format!(
+            "SELECT {THREAD_COLS} FROM threads ORDER BY updated DESC, id DESC LIMIT ?1 OFFSET ?2"
+        ))?;
         let rows = st.query_map(params![limit, offset], thread_row)?;
         rows.collect()
     }
@@ -184,7 +192,7 @@ impl Store {
         let Some(t) = self
             .conn
             .query_row(
-                "SELECT id, title, created, updated, model FROM threads WHERE id = ?1",
+                &format!("SELECT {THREAD_COLS} FROM threads WHERE id = ?1"),
                 [id],
                 thread_row,
             )
@@ -311,6 +319,38 @@ mod tests {
             s.add_message(t.id, "user", m, &json!([])).unwrap();
         }
         (s, t.id)
+    }
+
+    #[test]
+    fn a_thread_knows_what_started_it() {
+        let (s, words) = store_with(&["hi"]);
+        let dropped = s.new_thread("video-studio", "").unwrap();
+        let folder = json!([{"kind": "text", "name": "video-studio", "text": "Folder"}, {"kind": "pdf", "name": "b.pdf"}]);
+        s.add_message(dropped.id, "user", "", &folder).unwrap();
+        s.add_message(
+            dropped.id,
+            "user",
+            "",
+            &json!([{"kind": "image", "name": "x.png"}]),
+        )
+        .unwrap();
+        let leads: Vec<_> = s
+            .list_threads(10, 0)
+            .unwrap()
+            .into_iter()
+            .map(|t| (t.id, t.lead))
+            .collect();
+        assert_eq!(
+            leads,
+            [
+                (dropped.id, "text/video-studio".to_string()),
+                (words, String::new())
+            ]
+        );
+        assert_eq!(
+            s.thread(dropped.id).unwrap().unwrap().0.lead,
+            "text/video-studio"
+        );
     }
 
     #[test]

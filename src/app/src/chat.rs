@@ -320,6 +320,8 @@ pub struct ThreadDto {
     updated: i64,
     /// The model chosen for this thread under the current provider; empty is the default.
     model: String,
+    /// What started it ("kind/name" of the first attachment), for its icon in the rail.
+    lead: String,
 }
 
 #[derive(Serialize)]
@@ -354,6 +356,7 @@ fn thread_dto(t: history::Thread, provider: &str) -> ThreadDto {
         title: t.title,
         created: t.created,
         updated: t.updated,
+        lead: t.lead,
     }
 }
 
@@ -370,7 +373,7 @@ fn current_provider(state: &State) -> String {
 
 /// The chat card's window, and the small one a Kumo drop opens beside Kumo (logical pixels; the
 /// frame leaves room for the card's shadow).
-const FULL: (f64, f64) = (760.0, 700.0);
+const FULL: (f64, f64) = (1000.0, 700.0);
 const SMALL: (f64, f64) = (400.0, 540.0);
 /// How long the small chat takes to grow into the full one (chat.html uses the same time).
 const GROW_MS: f64 = 320.0;

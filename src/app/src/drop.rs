@@ -30,11 +30,23 @@ pub struct Scene {
     kumo: (f64, f64, f64),
     /// Radians (screen axes) from Kumo toward the middle of its screen: the ring fans that way.
     toward: f64,
-    ring: Vec<&'static str>,
+    /// Action ids in ring order: built-ins and the person's own (`own1`..).
+    ring: Vec<String>,
+    /// The person's own actions in the ring: id, name and kind ("ai" or "open").
+    own: Vec<OwnView>,
+    /// New names for built-ins (id -> name).
+    names: std::collections::BTreeMap<String, String>,
     catch: &'static str,
     undo: u32,
     /// Dropped straight on Kumo before the page was up: the page asks Kumo about them.
     dropped: Vec<String>,
+}
+
+#[derive(Clone, Serialize)]
+struct OwnView {
+    id: String,
+    name: String,
+    kind: String,
 }
 
 static SCENE: Mutex<Option<Scene>> = Mutex::new(None);
@@ -204,7 +216,17 @@ fn open(app: &AppHandle, dropped: Vec<PathBuf>) {
             ks as f64 / scale,
         ),
         toward: ((mid.1 - cy) as f64).atan2((mid.0 - cx) as f64),
-        ring: core::ring(&s.pebble_drop_actions),
+        ring: s.pebble_drop_actions.clone(),
+        own: s
+            .pebble_drop_own
+            .iter()
+            .map(|o| OwnView {
+                id: o.id.clone(),
+                name: o.name.clone(),
+                kind: o.kind.clone(),
+            })
+            .collect(),
+        names: s.pebble_drop_names.clone(),
         catch: if s.pebble_drop_catch == "inhale" {
             "inhale"
         } else {
@@ -488,12 +510,32 @@ pub async fn drop_run(
             return Err(format!("refused_{why}"));
         }
     }
+    if let Some(own) = s.pebble_drop_own.iter().find(|o| o.id == action).cloned() {
+        let kinds_ok = paths
+            .iter()
+            .all(|p| core::own_supports(&own.kind, core::kind_of(p, p.is_dir())));
+        if !kinds_ok {
+            return Err("failed".into());
+        }
+        let a = app.clone();
+        return tauri::async_runtime::spawn_blocking(move || run_own(&a, &own, &paths))
+            .await
+            .map_err(|_| "failed".to_string())?
+            .map(|mut out| {
+                out.action = action;
+                out
+            });
+    }
     let a = app.clone();
     let act = action.clone();
     let mut out = tauri::async_runtime::spawn_blocking(move || -> Result<Outcome, String> {
         match act.as_str() {
             "shred" => shred(&paths, s.pebble_drop_undo),
-            "tidy" => tidy(&paths, dest, s.pebble_drop_undo.max(4)),
+            "tidy" => {
+                let to =
+                    dest.or_else(|| Some(s.pebble_drop_tidy_to.clone()).filter(|d| !d.is_empty()));
+                tidy(&paths, to, s.pebble_drop_undo.max(4))
+            }
             "zip" => {
                 let mut made = Vec::new();
                 for p in &paths {
@@ -542,6 +584,28 @@ pub async fn drop_run(
     .map_err(|_| "failed".to_string())??;
     out.action = action;
     Ok(out)
+}
+
+/// The person's own action: Ask AI opens the small chat with the files and the prompt; Open with
+/// hands the files to the program. Errors are drop codes (no_text, too_big, no_program, failed).
+fn run_own(app: &AppHandle, own: &core::Own, paths: &[PathBuf]) -> Result<Outcome, String> {
+    match own.kind.as_str() {
+        "ai" => {
+            let atts = crate::chat::attachments_for(paths)?;
+            crate::chat::ask_small(app, own.prompt.clone(), atts);
+        }
+        "open" => {
+            teko_win::control::open_with(&own.program, paths).map_err(|_| {
+                log("drop open with: no program");
+                "no_program".to_string()
+            })?;
+        }
+        _ => return Err("failed".into()),
+    }
+    Ok(Outcome {
+        count: paths.len(),
+        ..Default::default()
+    })
 }
 
 /// Undo inside the window: a Shred comes back from hiding, a Tidy moves back.

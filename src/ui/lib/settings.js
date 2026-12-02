@@ -2,6 +2,7 @@
 import { init, t, apply } from "../i18n.js";
 import { createLangPicker } from "./langpicker.js";
 import { watchNames } from "./a11y.js";
+import { BUILT_INS, DEFAULT_RING, MAX_RING, icon } from "./dropicons.js";
 
 const { invoke } = window.__TAURI__.core;
 const $ = (id) => document.getElementById(id);
@@ -78,20 +79,258 @@ function fill() {
   $("sfx-volume-value").textContent = `${cur.sfx_volume ?? 60}%`;
 }
 
-const DROP_ACTIONS = ["shred", "tidy", "zip", "copypath", "text", "read"];
-const DROP_MAX = 6;
+const escHTML = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
-/** Settings > Kumo > Drop files on Kumo: the switch, the catch, the ring and Shred's undo window. */
+/** Settings > Kumo > Drop files on Kumo: the switch, the catch and the ring's seats. */
 function fillDrop() {
   const on = cur.pebble_drop ?? false;
   $("pebble_drop").checked = on;
   for (const r of document.querySelectorAll(".drop-more")) r.hidden = !on;
   $("pebble_drop_catch").value = cur.pebble_drop_catch === "inhale" ? "inhale" : "mist";
-  for (const o of $("pebble_drop_undo").options) o.textContent = o.value === "0" ? t("set.drop_undo.off") : t("set.drop_undo.secs", { n: o.value });
-  $("pebble_drop_undo").value = String(cur.pebble_drop_undo ?? 5);
-  const ring = (cur.pebble_drop_actions ?? ["shred", "tidy", "zip", "copypath", "text"]).filter((a) => DROP_ACTIONS.includes(a));
-  $("drop-ring-help").textContent = t("set.drop_ring.help", { n: ring.length, max: DROP_MAX });
-  $("drop-ring").innerHTML = DROP_ACTIONS.map((a) => `<label><input type="checkbox" data-drop="${a}"${ring.includes(a) ? " checked" : ""}> ${t(`drop.a.${a}`)}</label>`).join("");
+  fillSeats();
+}
+
+// ---------- the ring's seats ----------
+// The ring has MAX_RING seats in ring order. A seat holds a built-in or one of the person's own
+// actions (Ask AI or Open with, ids own1..own6). Moving, adding and removing save at once; a
+// seat's fields save with Save. Removing an own action deletes it. There is never a seventh.
+
+let seat = 0; // the seat whose editor is open
+let adding = false; // the add picker is open
+let draft = null; // a new own action not saved yet: { id, name, kind, prompt, program }
+let asking = false; // the remove / delete confirmation is showing
+let resetArmed = false;
+
+const ringNow = () => [...(cur.pebble_drop_actions ?? DEFAULT_RING)];
+const ownList = () => [...(cur.pebble_drop_own ?? [])];
+const ownAt = (id) => ownList().find((o) => o.id === id);
+const seatName = (id) => ownAt(id)?.name || cur.pebble_drop_names?.[id] || t(`drop.a.${id}`);
+/** What sits in each seat: the saved ring, then a draft being made. */
+const seated = () => [...ringNow(), ...(draft && !ringNow().includes(draft.id) ? [draft.id] : [])];
+
+function nextOwnId() {
+  const used = new Set([...ownList().map((o) => o.id), draft?.id]);
+  for (let n = 1; n <= MAX_RING; n++) if (!used.has(`own${n}`)) return `own${n}`;
+  return null;
+}
+
+function fillSeats() {
+  const ids = seated();
+  const meter = $("drop-meter");
+  meter.innerHTML = Array.from({ length: MAX_RING }, (_, i) => `<i class="${i < ids.length ? "on" : ""}"></i>`).join("") + `<span>&nbsp;${escHTML(t("set.drop_seats.count", { n: ids.length, max: MAX_RING }))}</span>`;
+  if (seat >= ids.length) seat = Math.max(0, ids.length - 1);
+  if (!ids.length) adding = true;
+  $("drop-seats").innerHTML = Array.from({ length: MAX_RING }, (_, i) => {
+    const id = ids[i];
+    if (id === undefined) {
+      const next = i === ids.length;
+      return `<button class="seat free" type="button" data-free="${i}" aria-pressed="${next && adding}"${next ? "" : " disabled tabindex=\"-1\""} aria-label="${escHTML(next ? t("set.drop_add") : t("set.drop_free"))}"><span class="dot">${next ? icon("plus") : ""}</span><span class="nm">${escHTML(next ? t("set.drop_add") : t("set.drop_free"))}</span></button>`;
+    }
+    const o = draft?.id === id ? draft : ownAt(id);
+    const name = draft?.id === id ? draft.name || t("set.drop_new") : seatName(id);
+    return `<button class="seat${id === "shred" ? " red" : ""}" type="button" draggable="${draft?.id === id ? "false" : "true"}" data-seat="${i}" aria-pressed="${!adding && i === seat}"><span class="dot">${icon(id, o?.kind)}</span><span class="nm">${escHTML(name)}</span>${o ? `<span class="own">${escHTML(t("set.drop_yours"))}</span>` : ""}</button>`;
+  }).join("");
+  $("drop-reset").textContent = resetArmed ? t("set.drop_reset.sure") : t("set.drop_reset");
+  fillPanel();
+}
+
+function fillPanel() {
+  const p = $("drop-panel");
+  const ids = seated();
+  if (adding) {
+    if (ids.length >= MAX_RING) {
+      adding = false;
+      return fillPanel();
+    }
+    const free = BUILT_INS.filter((b) => !ids.includes(b));
+    const left = MAX_RING - ids.length;
+    p.innerHTML = `<h3>${escHTML(t("set.drop_add_to", { n: ids.length + 1 }))}</h3><p class="sub">${escHTML(t("set.drop_seats.free", { n: left }))}</p>
+      <div class="pickgrid">${free.map((b) => `<button type="button" data-add="${b}"><span class="pi">${icon(b)}</span>${escHTML(seatName(b))}</button>`).join("")}
+      <button type="button" class="new" data-new="ai"><span class="pi">${icon("", "ai")}</span>${escHTML(t("set.drop_new_ai"))}</button>
+      <button type="button" class="new" data-new="open"><span class="pi">${icon("", "open")}</span>${escHTML(t("set.drop_new_open"))}</button></div>`;
+    return;
+  }
+  const id = ids[seat];
+  if (id === undefined) {
+    p.innerHTML = "";
+    return;
+  }
+  const built = BUILT_INS.includes(id);
+  const o = draft?.id === id ? draft : ownAt(id);
+  let body = `<label class="f" for="seat-name">${escHTML(t("set.drop_name"))}</label><input type="text" id="seat-name" maxlength="24" value="${escHTML(built ? (cur.pebble_drop_names?.[id] ?? "") : o.name)}" placeholder="${escHTML(built ? t(`drop.a.${id}`) : t(o.kind === "open" ? "set.drop_name.open_ph" : "set.drop_name.ai_ph"))}">`;
+  if (id === "shred") {
+    const opts = [0, 3, 5, 10].map((n) => `<option value="${n}"${(cur.pebble_drop_undo ?? 5) === n ? " selected" : ""}>${escHTML(n ? t("set.drop_undo.secs", { n }) : t("set.drop_undo.off"))}</option>`).join("");
+    body += `<label class="f" for="pebble_drop_undo">${escHTML(t("set.drop_undo"))}</label><select id="pebble_drop_undo">${opts}</select><div class="hint">${escHTML(t("set.drop_undo.help"))}</div>`;
+  }
+  if (id === "tidy") body += `<label class="f" for="seat-tidy">${escHTML(t("set.drop_tidy_to"))}</label><input type="text" id="seat-tidy" value="${escHTML(cur.pebble_drop_tidy_to ?? "")}" placeholder="${escHTML(t("set.drop_tidy_to.ph"))}"><div class="hint">${escHTML(t("set.drop_tidy_to.help"))}</div>`;
+  if (o) {
+    body += `<label class="f">${escHTML(t("set.drop_what"))}</label><div class="kind" role="group"><button type="button" data-kind="ai" aria-pressed="${o.kind === "ai"}">${escHTML(t("set.drop_kind.ai"))}</button><button type="button" data-kind="open" aria-pressed="${o.kind === "open"}">${escHTML(t("set.drop_kind.open"))}</button></div>`;
+    body += o.kind === "ai"
+      ? `<label class="f" for="seat-prompt">${escHTML(t("set.drop_prompt"))}</label><textarea id="seat-prompt" maxlength="2000" placeholder="${escHTML(t("set.drop_prompt.ph"))}">${escHTML(o.prompt)}</textarea><div class="hint">${escHTML(t("set.drop_prompt.help"))}</div>`
+      : `<label class="f" for="seat-program">${escHTML(t("set.drop_program"))}</label><input type="text" id="seat-program" maxlength="260" value="${escHTML(o.program)}" placeholder="${escHTML(t("set.drop_program.ph"))}"><div class="hint">${escHTML(t("set.drop_program.help"))}</div>`;
+  }
+  const saved = !draft || draft.id !== id;
+  const what = built ? t(`set.drop_about.${id}`) : t("set.drop_about.own");
+  const renamed = built && cur.pebble_drop_names?.[id];
+  const ask = asking ? `<div class="confirm">${escHTML(built ? t("set.drop_remove_q", { name: seatName(id) }) : t("set.drop_delete_q", { name: o.name || t("set.drop_new") }))}<div class="seat-acts"><button class="btn danger" type="button" id="seat-yes">${escHTML(t(built ? "set.drop_remove" : "set.drop_delete"))}</button><button class="btn" type="button" id="seat-no">${escHTML(t("set.drop_keep"))}</button></div></div>` : "";
+  p.innerHTML = `<h3>${escHTML(t("set.drop_seat", { n: seat + 1, name: draft?.id === id ? draft.name || t("set.drop_new") : seatName(id) }))}</h3><p class="sub">${escHTML(what)}</p>${body}<div class="err" id="seat-err" hidden></div>${ask}
+    <div class="seat-acts"><button class="btn" type="button" id="seat-left"${seat === 0 || !saved ? " disabled" : ""}>← ${escHTML(t("set.drop_earlier"))}</button><button class="btn" type="button" id="seat-right"${seat >= ringNow().length - 1 || !saved ? " disabled" : ""}>${escHTML(t("set.drop_later"))} →</button><span class="sp"></span>${renamed ? `<button class="btn quiet" type="button" id="seat-original">${escHTML(t("set.drop_original"))}</button>` : ""}<button class="btn danger" type="button" id="seat-out">${escHTML(t(built ? "set.drop_remove" : "set.drop_delete"))}</button><button class="btn primary" type="button" id="seat-save">${escHTML(t("set.drop_save"))}</button></div>`;
+}
+
+/** Saves the ring (and what goes with it), then redraws the seats. */
+async function saveRing(patch) {
+  await save(patch);
+  fillSeats();
+}
+
+function moveSeat(from, to) {
+  const ring = ringNow();
+  if (to < 0 || to >= ring.length || from === to || draft) return;
+  const [id] = ring.splice(from, 1);
+  ring.splice(to, 0, id);
+  seat = to;
+  adding = false;
+  saveRing({ pebble_drop_actions: ring });
+}
+
+function seatError(key) {
+  const e = $("seat-err");
+  e.textContent = t(key);
+  e.hidden = false;
+}
+
+function saveSeat() {
+  const id = seated()[seat];
+  const name = $("seat-name").value.trim();
+  if (BUILT_INS.includes(id)) {
+    const names = { ...(cur.pebble_drop_names ?? {}) };
+    if (name) names[id] = name;
+    else delete names[id];
+    const patch = { pebble_drop_names: names };
+    if (id === "tidy") patch.pebble_drop_tidy_to = $("seat-tidy").value.trim();
+    if (id === "shred") patch.pebble_drop_undo = Number($("pebble_drop_undo").value);
+    return saveRing(patch);
+  }
+  const o = { ...(draft?.id === id ? draft : ownAt(id)), name };
+  if ($("seat-prompt")) o.prompt = $("seat-prompt").value.trim();
+  if ($("seat-program")) o.program = $("seat-program").value.trim();
+  if (!o.name) return seatError("set.drop_err.name");
+  if (o.kind === "ai" && !o.prompt) return seatError("set.drop_err.prompt");
+  if (o.kind === "open" && !o.program) return seatError("set.drop_err.program");
+  const own = ownList().filter((x) => x.id !== id).concat(o);
+  const ring = ringNow().includes(id) ? ringNow() : [...ringNow(), id];
+  draft = null;
+  return saveRing({ pebble_drop_own: own, pebble_drop_actions: ring });
+}
+
+function wireSeats() {
+  const seats = $("drop-seats");
+  seats.addEventListener("click", (e) => {
+    const b = e.target.closest(".seat");
+    if (!b || b.disabled) return;
+    asking = false;
+    if (draft && ringNow().includes(draft.id)) draft = null; // an unsaved edit of a saved action
+    if (b.dataset.free !== undefined) adding = true;
+    else {
+      seat = Number(b.dataset.seat);
+      adding = false;
+    }
+    fillSeats();
+  });
+  let dragFrom = null;
+  seats.addEventListener("dragstart", (e) => {
+    const b = e.target.closest(".seat[data-seat]");
+    if (!b) return;
+    dragFrom = Number(b.dataset.seat);
+    b.classList.add("dragging");
+    e.dataTransfer.effectAllowed = "move";
+  });
+  seats.addEventListener("dragover", (e) => {
+    const b = e.target.closest(".seat[data-seat]");
+    if (dragFrom === null || !b) return;
+    e.preventDefault();
+    for (const s of seats.querySelectorAll(".over")) s.classList.remove("over");
+    b.classList.add("over");
+  });
+  seats.addEventListener("drop", (e) => {
+    const b = e.target.closest(".seat[data-seat]");
+    e.preventDefault();
+    if (dragFrom !== null && b) moveSeat(dragFrom, Number(b.dataset.seat));
+    dragFrom = null;
+  });
+  seats.addEventListener("dragend", () => {
+    dragFrom = null;
+    fillSeats();
+  });
+  $("drop-reset").addEventListener("click", () => {
+    if (!resetArmed) {
+      resetArmed = true;
+      fillSeats();
+      return;
+    }
+    resetArmed = false;
+    draft = null;
+    seat = 0;
+    adding = false;
+    saveRing({ pebble_drop_actions: [...DEFAULT_RING], pebble_drop_own: [], pebble_drop_names: {}, pebble_drop_tidy_to: "", pebble_drop_undo: 5 });
+  });
+  $("drop-panel").addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    const ids = seated();
+    if (b.dataset.add) {
+      adding = false;
+      seat = ids.length;
+      return saveRing({ pebble_drop_actions: [...ringNow(), b.dataset.add] });
+    }
+    if (b.dataset.new) {
+      const id = nextOwnId();
+      if (!id || ids.length >= MAX_RING) return;
+      draft = { id, name: "", kind: b.dataset.new, prompt: "", program: "" };
+      adding = false;
+      seat = ids.length;
+      fillSeats();
+      $("seat-name").focus();
+      return;
+    }
+    if (b.dataset.kind) {
+      const id = ids[seat];
+      const o = draft?.id === id ? draft : { ...ownAt(id) };
+      o.name = $("seat-name").value;
+      if ($("seat-prompt")) o.prompt = $("seat-prompt").value;
+      if ($("seat-program")) o.program = $("seat-program").value;
+      o.kind = b.dataset.kind;
+      if (draft?.id !== id) draft = o; // an edit not saved yet, kept like a new one
+      return fillPanel();
+    }
+    switch (b.id) {
+      case "seat-left": return moveSeat(seat, seat - 1);
+      case "seat-right": return moveSeat(seat, seat + 1);
+      case "seat-save": return saveSeat();
+      case "seat-original": {
+        const names = { ...(cur.pebble_drop_names ?? {}) };
+        delete names[ids[seat]];
+        return saveRing({ pebble_drop_names: names });
+      }
+      case "seat-out":
+        asking = true;
+        return fillPanel();
+      case "seat-no":
+        asking = false;
+        return fillPanel();
+      case "seat-yes": {
+        const id = ids[seat];
+        asking = false;
+        if (draft?.id === id) {
+          draft = null;
+          seat = Math.max(0, seat - 1);
+          return fillSeats();
+        }
+        seat = Math.max(0, seat - 1);
+        return saveRing({ pebble_drop_actions: ringNow().filter((x) => x !== id), pebble_drop_own: ownList().filter((o) => o.id !== id) });
+      }
+    }
+  });
 }
 
 /** Saves `patch` on top of the settings in force. On refusal the form snaps back. */
@@ -1124,11 +1363,7 @@ async function main() {
   $("menu_style").addEventListener("change", (e) => save({ menu_style: e.target.value }));
   $("pebble_drop").addEventListener("change", (e) => save({ pebble_drop: e.target.checked }).then(fillDrop));
   $("pebble_drop_catch").addEventListener("change", (e) => save({ pebble_drop_catch: e.target.value }));
-  $("pebble_drop_undo").addEventListener("change", (e) => save({ pebble_drop_undo: Number(e.target.value) }));
-  $("drop-ring").addEventListener("change", () => {
-    const ring = [...document.querySelectorAll("#drop-ring [data-drop]:checked")].map((c) => c.dataset.drop).slice(0, DROP_MAX);
-    save({ pebble_drop_actions: ring }).then(fillDrop);
-  });
+  wireSeats();
   $("highlight_mouse").addEventListener("change", (e) => save({ highlight_mouse: e.target.value }));
   $("life_personality").addEventListener("change", (e) => {
     if (e.target.value === "custom") return saveLifeCustom(lifeEffective().on, lifeEffective().energy);

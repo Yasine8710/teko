@@ -18,6 +18,8 @@ DEFAULTS = {
     "chat_shortcut": "Alt+Q", "speak_shortcut": "Ctrl+Alt+R", "translate_shortcut": "Ctrl+Alt+T", "command_shortcut": "Ctrl+Alt+G", "command_enabled": True, "find_shortcut": "Ctrl+Alt+F", "find_enabled": True, "dictate_shortcut": "Ctrl+Alt+M", "dictate_enabled": True, "highlight_shortcut": "Ctrl+Alt+P", "highlight_mouse": "off", "memory_enabled": True, "theme": "system", "actions": {"overrides": {}, "custom": []}, "brook_shortcut": "Ctrl+Alt+J", "brook_folder": "", "brook_connections": 8, "brook_limit_kbps": 0, "brook_watch_clipboard": False,
     "voice_engine": "provider", "provider_voice": "", "sfx_enabled": True, "sfx_volume": 60,
     "pebble_mascot": "kumo", "pebble_life": {"personality": "playful", "custom": [], "energy": 6},
+    "pebble_drop": False, "pebble_drop_catch": "mist", "pebble_drop_actions": ["shred", "tidy", "zip", "copypath", "text"], "pebble_drop_undo": 5,
+    "pebble_drop_own": [], "pebble_drop_names": {}, "pebble_drop_tidy_to": "",
     "provider": "gemini", "model": "", "provider_fallback": True, "clip_history": False, "usage_daily_limit": 0, "ui_lang": "en", "mic": "", "voice_input": "provider", "crash_reports": False, "rewrite_tone": "default", "translate_target": "", "auto_close_secs": 0,
 }
 MODELS = {"default": "gemini-3.8-flash", "models": ["gemini-3.8-flash", "gemini-3.8-pro"], "error": None}
@@ -275,7 +277,7 @@ def test_show_me_buttons_play_every_move_by_name(browser, base):
     s.shot("83-settings-pebble-life.png")
 
 
-def test_kumo_drop_is_off_until_switched_on_then_saves_catch_ring_and_undo(browser, base):
+def test_kumo_drop_is_off_until_switched_on_then_saves_the_catch(browser, base):
     s = Settings(browser, base)
     s.tab("pebble")
     assert not s.page.is_checked("#pebble_drop")
@@ -288,16 +290,105 @@ def test_kumo_drop_is_off_until_switched_on_then_saves_catch_ring_and_undo(brows
     s.tab("pebble")
     s.page.select_option("#pebble_drop_catch", "inhale")
     assert s.calls("save_settings")[-1]["new"]["pebble_drop_catch"] == "inhale"
-    labels = s.page.eval_on_selector_all("#drop-ring label", "els => els.map(e => e.textContent.trim())")
-    assert labels == ["Shred", "Tidy up", "Zip", "Copy path", "Extract text", "Read aloud"]
-    s.page.check('[data-drop="read"]')
-    s.page.wait_for_function("() => document.getElementById('drop-ring-help').textContent.startsWith('6 of 6')")
-    assert s.calls("save_settings")[-1]["new"]["pebble_drop_actions"] == ["shred", "tidy", "zip", "copypath", "text", "read"]
-    s.page.select_option("#pebble_drop_undo", "10")
-    assert s.calls("save_settings")[-1]["new"]["pebble_drop_undo"] == 10
-    assert s.text('#pebble_drop_undo option[value="0"]') == "None, delete at once"
+
+
+def seats(s):
+    return s.page.eval_on_selector_all("#drop-seats .seat", "els => els.map(e => e.querySelector('.nm').textContent + (e.disabled ? ' (off)' : ''))")
+
+
+def last_save(s, n=1):
+    wait_for(s.page, f"__calls.filter(c => c[0] === 'save_settings').length >= {n}")
+    return s.calls("save_settings")[-1]["new"]
+
+
+def test_the_ring_is_six_seats_and_a_seventh_action_never_fits(browser, base):
+    s = Settings(browser, base, {"pebble_drop": True})
+    s.tab("pebble")
+    assert seats(s) == ["Shred", "Tidy up", "Zip", "Copy path", "Extract text", "Add"], seats(s)
+    assert "5 of 6" in s.text("#drop-meter"), s.text("#drop-meter")
+    s.page.click('#drop-seats [data-free="5"]')
+    picks = s.page.eval_on_selector_all("#drop-panel .pickgrid button", "els => els.map(e => e.textContent.trim())")
+    assert picks == ["Read aloud", "New: Ask AI", "New: Open with a program"]
+    s.page.click('[data-add="read"]')
+    assert last_save(s)["pebble_drop_actions"] == ["shred", "tidy", "zip", "copypath", "text", "read"]
+    wait_for(s.page, "document.getElementById('drop-meter').textContent.includes('6 of 6')")
+    assert s.page.locator("#drop-seats .seat.free").count() == 0, "no seat left to add to"
+    assert s.page.locator("#drop-panel .pickgrid").count() == 0
     s.shot("84-settings-kumo-drop.png")
 
+
+def test_a_built_in_seat_renames_moves_and_keeps_its_own_settings(browser, base):
+    s = Settings(browser, base, {"pebble_drop": True})
+    s.tab("pebble")
+    s.page.click('#drop-seats [data-seat="0"]')
+    assert s.text("#drop-panel h3") == "Seat 1: Shred"
+    assert s.text('#pebble_drop_undo option[value="0"]') == "None, delete at once"
+    s.page.fill("#seat-name", "Destroy")
+    s.page.select_option("#pebble_drop_undo", "10")
+    s.page.click("#seat-save")
+    new = last_save(s)
+    assert new["pebble_drop_names"] == {"shred": "Destroy"} and new["pebble_drop_undo"] == 10
+    wait_for(s.page, "document.querySelector('#drop-seats [data-seat=\"0\"] .nm').textContent === 'Destroy'")
+    s.page.click("#seat-original")
+    assert last_save(s, 2)["pebble_drop_names"] == {}
+    s.page.click('#drop-seats [data-seat="1"]')
+    s.page.fill("#seat-tidy", r"D:\Sorted")
+    s.page.click("#seat-save")
+    assert last_save(s, 3)["pebble_drop_tidy_to"] == r"D:\Sorted"
+    s.page.click("#seat-left")
+    assert last_save(s, 4)["pebble_drop_actions"][:2] == ["tidy", "shred"]
+    wait_for(s.page, "document.querySelector('#drop-panel h3').textContent === 'Seat 1: Tidy up'")
+    s.page.click("#seat-out")
+    assert "Take Tidy up out of the ring?" in s.text("#drop-panel .confirm")
+    s.page.click("#seat-yes")
+    assert "tidy" not in last_save(s, 5)["pebble_drop_actions"]
+
+
+def test_own_actions_are_made_checked_saved_and_deleted(browser, base):
+    s = Settings(browser, base, {"pebble_drop": True})
+    s.tab("pebble")
+    s.page.click('#drop-seats [data-free="5"]')
+    s.page.click('[data-new="ai"]')
+    assert seats(s)[5] == "New action"
+    s.page.click("#seat-save")
+    assert s.text("#seat-err") == "Give it a name."
+    s.page.fill("#seat-name", "3-line summary")
+    s.page.click("#seat-save")
+    assert s.text("#seat-err") == "Write a prompt."
+    assert not s.calls("save_settings"), "nothing half-made is saved"
+    s.page.fill("#seat-prompt", "Summarize this file in 3 bullets.")
+    s.page.click("#seat-save")
+    new = last_save(s)
+    assert new["pebble_drop_own"] == [{"id": "own1", "name": "3-line summary", "kind": "ai", "prompt": "Summarize this file in 3 bullets.", "program": ""}]
+    assert new["pebble_drop_actions"][-1] == "own1"
+    wait_for(s.page, "document.querySelector('#drop-seats [data-seat=\"5\"] .own')?.textContent === 'Yours'")
+    s.shot("85-settings-kumo-own.png")
+    # switch it to Open with a program
+    s.page.click('#drop-seats [data-seat="5"]')
+    s.page.click('[data-kind="open"]')
+    assert s.page.locator("#seat-program").count() == 1
+    s.page.fill("#seat-program", "code")
+    s.page.click("#seat-save")
+    assert last_save(s, 2)["pebble_drop_own"][0]["kind"] == "open"
+    s.page.click('#drop-seats [data-seat="5"]')
+    s.page.click("#seat-out")
+    assert "Delete 3-line summary?" in s.text("#drop-panel .confirm")
+    s.page.click("#seat-yes")
+    new = last_save(s, 3)
+    assert new["pebble_drop_own"] == [] and "own1" not in new["pebble_drop_actions"]
+
+
+def test_reset_asks_twice_then_brings_back_the_default_ring(browser, base):
+    own = [{"id": "own1", "name": "Sum", "kind": "ai", "prompt": "Sum it.", "program": ""}]
+    s = Settings(browser, base, {"pebble_drop": True, "pebble_drop_actions": ["own1", "zip"], "pebble_drop_own": own})
+    s.tab("pebble")
+    assert seats(s)[:2] == ["Sum", "Zip"]
+    s.page.click("#drop-reset")
+    assert s.text("#drop-reset") == "Click again: your own actions will be deleted"
+    assert not s.calls("save_settings")
+    s.page.click("#drop-reset")
+    new = last_save(s)
+    assert new["pebble_drop_actions"] == ["shred", "tidy", "zip", "copypath", "text"] and new["pebble_drop_own"] == []
 
 def test_mascot_tiles_show_every_mascot_and_save_the_pick(browser, base):
     s = Settings(browser, base)

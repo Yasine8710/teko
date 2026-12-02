@@ -4,6 +4,7 @@
 // (Mist or Inhale) into Kumo before Rust does the file work (drop_run).
 import { init, t } from "../i18n.js";
 import { openRun } from "./fan.js";
+import { BUILT_INS, icon } from "./dropicons.js";
 
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
@@ -12,21 +13,19 @@ const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
-const P = {
-  smart: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z M19 16l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z",
-  shred: "M6 3h9l3 3v6H6z M7 15v6 M10 15v4 M13 15v6 M16 15v3",
-  tidy: "M3 7h6l2 2h10v10H3z M9 14h7 M13 11l3 3-3 3",
-  zip: "M4 8l8-4 8 4v9l-8 4-8-4z M4 8l8 4 8-4 M12 12v9",
-  copypath: "M10 14a4 4 0 0 0 5.6 0l3-3a4 4 0 0 0-5.6-5.6l-1 1 M14 10a4 4 0 0 0-5.6 0l-3 3a4 4 0 0 0 5.6 5.6l1-1",
-  text: "M4 8V4h4 M16 4h4v4 M20 16v4h-4 M8 20H4v-4 M8 9h8 M12 9v7",
-  read: "M4 9h4l5-4v14l-5-4H4z M16 9a4 4 0 0 1 0 6 M18.5 6.5a8 8 0 0 1 0 11",
-};
-const ACTIONS = ["shred", "tidy", "zip", "copypath", "text", "read"];
-const ico = (k) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${P[k]}"/></svg>`;
+const ACTIONS = BUILT_INS;
+const ico = (k) => icon(k, own(k)?.kind);
 const KIND = { pdf: "#e0475b", doc: "#3b6fe0", img: "#2e9c82", video: "#7a5af5", audio: "#d0598f", zip: "#b07d12", exe: "#4a64ec", txt: "#6b7690", folder: "#e9a93a", other: "#8792a3" };
 
-/** Same rule as teko_core::drop::supports. */
+/** The person's own action `id` from Settings (Ask AI or Open with), if it is one. */
+const own = (id) => S?.own?.find((o) => o.id === id);
+/** What the ring calls `id`: the person's name for it, else the built-in name. */
+const nameOf = (id) => own(id)?.name || S?.names?.[id] || t(`drop.a.${id}`);
+
+/** Same rules as teko_core::drop::supports and own_supports. */
 function supports(a, kind) {
+  const o = own(a);
+  if (o) return o.kind === "open" || ["pdf", "doc", "img", "txt", "folder"].includes(kind);
   if (a === "zip") return kind !== "zip";
   if (a === "text" || a === "read") return ["img", "txt", "doc"].includes(kind);
   return true;
@@ -126,7 +125,7 @@ function move(x, y) {
   const tag = $("tag");
   tag.hidden = !h;
   if (h) {
-    tag.textContent = h === "smart" ? t("drop.ask") : h === "shred" ? t("drop.shred_tag") : t(`drop.a.${h}`);
+    tag.textContent = h === "smart" ? t("drop.ask") : h === "shred" ? t("drop.shred_tag", { name: nameOf("shred") }) : nameOf(h);
     tag.classList.toggle("red", h === "shred");
     // centred above the cursor (CSS), kept inside the screen
     const w = tag.offsetWidth, th = tag.offsetHeight;
@@ -279,7 +278,7 @@ function say(msg, undo = null, secs = 0) {
   });
 }
 
-const nameOf = (p) => String(p).split(/[\\/]/).filter(Boolean).pop() || p;
+const fileName = (p) => String(p).split(/[\\/]/).filter(Boolean).pop() || p;
 
 async function oops(code) {
   invoke("drop_mood", { mood: "oops" }).catch(() => {});
@@ -317,12 +316,15 @@ async function run(action, dest = null) {
   }
   if (action === "tidy") {
     if (!out.count) return say(t("drop.done.there"));
-    const undone = await say(t("drop.done.tidy", { folder: nameOf(out.out[0]) }), out.undo, out.secs);
+    const undone = await say(t("drop.done.tidy", { folder: fileName(out.out[0]) }), out.undo, out.secs);
     if (undone) return undo(out.undo);
     return;
   }
   if (action === "zip") return say(t("drop.done.zip", { name: out.out[0] }));
   if (action === "copypath") return say(t("drop.done.copypath"));
+  const mine = own(action);
+  if (mine?.kind === "ai") return close(); // the small chat beside Kumo takes it from here
+  if (mine) return say(t("drop.done.open", { name: mine.name }));
   // text / read: the words in a card
   openCard(`<div class="ch"><span class="mi">${fileSVG(items[0])}</span><div><b>${esc(t(action === "read" ? "drop.read_title" : "drop.text_title"))}</b><small>${esc(items[0].name)}</small></div></div><p class="said">${esc(out.text || "")}</p><div class="cf">${action === "text" ? `<button class="btn primary copy" type="button">${esc(t("drop.copy"))}</button>` : ""}<button class="btn ok" type="button">${esc(t("drop.done_btn"))}</button></div>`);
   const cp = $("card").querySelector(".copy");
@@ -346,7 +348,7 @@ async function ask() {
   invoke("drop_mood", { mood: "think" }).catch(() => {});
   const [picks] = await Promise.all([invoke("drop_picks", { path: items[0].path }).catch(() => []), wait(REDUCED ? 0 : 700)]);
   invoke("drop_mood", { mood: "listen" }).catch(() => {});
-  const label = (p) => (p.action === "tidy" && p.dest ? t("drop.tidy_to", { folder: nameOf(p.dest) }) : t(`drop.a.${p.action}`));
+  const label = (p) => (p.action === "tidy" && p.dest ? t("drop.tidy_to", { folder: fileName(p.dest) }) : nameOf(p.action));
   const row = (p, i) => `<button class="pick${i ? "" : " best"}${p.action === "shred" ? " danger" : ""}" type="button" data-a="${p.action}" data-dest="${esc(p.dest || "")}" style="animation-delay:${REDUCED ? 0 : 80 + i * 70}ms"><span class="ico">${ico(p.action)}</span><span><b>${esc(label(p))}</b><small>${esc(t(`drop.why.${p.why}`))}</small></span></button>`;
   const head = items.length === 1 ? items[0].name : t("drop.n_items", { n: items.length });
   openCard(`<div class="ch"><span class="mi">${fileSVG(items[0])}</span><div><b>${esc(head)}</b></div></div><p class="kl">${esc(t("drop.suggests"))}</p><div class="picks">${picks.map(row).join("")}</div><div class="cf"><button class="btn more" type="button">${esc(t("drop.all"))}</button><button class="btn back" type="button">${esc(t("drop.back"))}</button></div>`);
@@ -356,7 +358,7 @@ async function ask() {
     if (b.classList.contains("back")) return close();
     if (b.classList.contains("more")) {
       b.remove();
-      $("card").querySelector(".picks").innerHTML = `<div class="chips">${ACTIONS.filter(usable).map((a, i) => `<button class="chip${a === "shred" ? " danger" : ""}" type="button" data-a="${a}" style="animation-delay:${REDUCED ? 0 : i * 25}ms">${ico(a)}${esc(t(`drop.a.${a}`))}</button>`).join("")}</div>`;
+      $("card").querySelector(".picks").innerHTML = `<div class="chips">${[...ACTIONS, ...(S.own ?? []).map((o) => o.id)].filter(usable).map((a, i) => `<button class="chip${a === "shred" ? " danger" : ""}" type="button" data-a="${a}" style="animation-delay:${REDUCED ? 0 : i * 25}ms">${ico(a)}${esc(nameOf(a))}</button>`).join("")}</div>`;
       return;
     }
     const a = b.dataset.a;

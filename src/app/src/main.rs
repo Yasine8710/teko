@@ -236,6 +236,8 @@ fn main() {
             chat::chat_rec_stop,
             chat::chat_rec_cancel,
             chat::chat_mascot,
+            chat::chat_grow,
+            chat::chat_take_ask,
             memory::memory_list,
             memory::memory_add,
             memory::memory_update,

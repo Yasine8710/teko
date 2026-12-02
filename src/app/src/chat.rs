@@ -46,6 +46,16 @@ pub struct ChatState {
     pending: Mutex<Option<i64>>,
     /// The voice note being recorded and when it started.
     rec: Mutex<Option<(Recorder, Instant)>>,
+    /// A Kumo drop's question for the small chat; the window takes it (`chat_take_ask`).
+    ask: Mutex<Option<Ask>>,
+}
+
+/// What a Kumo drop on an Ask AI action asks: the window sends it as the first message of a new
+/// chat, opened small beside Kumo.
+#[derive(Clone, Serialize)]
+pub struct Ask {
+    text: String,
+    attachments: Vec<AttachmentIn>,
 }
 
 impl ChatState {
@@ -341,15 +351,28 @@ fn current_provider(state: &State) -> String {
 
 // ---------- window ----------
 
+/// The chat card's window, and the small one a Kumo drop opens beside Kumo (logical pixels; the
+/// frame leaves room for the card's shadow).
+const FULL: (f64, f64) = (760.0, 700.0);
+const SMALL: (f64, f64) = (400.0, 540.0);
+/// How long the small chat takes to grow into the full one (chat.html uses the same time).
+const GROW_MS: f64 = 320.0;
+
 pub fn open_window(app: &AppHandle) {
     if let Some(w) = app.get_webview_window(LABEL) {
         let _ = w.unminimize();
+        // a small chat from a Kumo drop opens full size from the shortcut or the tray
+        let _ = w.set_size(tauri::LogicalSize::new(FULL.0, FULL.1));
         let _ = w.center();
         let _ = w.show();
         let _ = w.set_focus();
         let _ = app.emit_to(LABEL, "chat://show", ());
         return;
     }
+    build(app, true);
+}
+
+fn build(app: &AppHandle, visible: bool) -> Option<tauri::WebviewWindow> {
     // Same app data dir as every other window: one WebView2 environment (Orbit lesson 6).
     // The native drop handler is off so the page gets ordinary drops (files, images).
     let built = crate::lock::locked(WebviewWindowBuilder::new(
@@ -363,14 +386,238 @@ pub fn open_window(app: &AppHandle) {
     .transparent(true)
     .shadow(false)
     // A fixed card in the middle of the screen (centred again on every open).
-    .inner_size(760.0, 700.0)
+    .inner_size(FULL.0, FULL.1)
     .resizable(false)
     .disable_drag_drop_handler()
     .center()
+    .visible(visible)
     .build();
-    if let Err(e) = built {
-        log(&format!("chat window failed: {e}"));
+    built
+        .map_err(|e| log(&format!("chat window failed: {e}")))
+        .ok()
+}
+
+/// Opens the chat small beside Kumo and has it send `text` with the dropped files as a new chat.
+/// Call off the main thread (it may build the window).
+pub(crate) fn ask_small(app: &AppHandle, text: String, attachments: Vec<AttachmentIn>) {
+    *app.state::<ChatState>()
+        .ask
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = Some(Ask { text, attachments });
+    let Some(w) = app.get_webview_window(LABEL).or_else(|| build(app, false)) else {
+        return;
+    };
+    place_small(&w);
+    let _ = w.unminimize();
+    let _ = w.show();
+    let _ = w.set_focus();
+    let _ = app.emit_to(LABEL, "chat://ask", ());
+}
+
+/// Physical bounds for the small chat: on Kumo's inner side, above or below it, inside the
+/// usable screen; the middle of the main screen when Kumo is hidden.
+fn small_bounds(kumo: Option<teko_core::dock::Rect>, scale: f64) -> (i32, i32, i32, i32) {
+    let (w, h) = ((SMALL.0 * scale) as i32, (SMALL.1 * scale) as i32);
+    let Some(k) = kumo else {
+        let a = teko_pebble::window::primary_work_area();
+        return ((a.left + a.right - w) / 2, (a.top + a.bottom - h) / 2, w, h);
+    };
+    let (cx, cy) = ((k.left + k.right) / 2, (k.top + k.bottom) / 2);
+    let a = teko_pebble::window::work_area_at(cx, cy);
+    let x = if cx > (a.left + a.right) / 2 {
+        k.right - w
+    } else {
+        k.left
+    };
+    let y = if cy > (a.top + a.bottom) / 2 {
+        k.top - h
+    } else {
+        k.bottom
+    };
+    (
+        x.clamp(a.left, (a.right - w).max(a.left)),
+        y.clamp(a.top, (a.bottom - h).max(a.top)),
+        w,
+        h,
+    )
+}
+
+fn place_small(w: &tauri::WebviewWindow) {
+    let (x, y, cw, ch) = small_bounds(crate::pebble::rect(), w.scale_factor().unwrap_or(1.0));
+    let _ = w.set_position(tauri::PhysicalPosition::new(x, y));
+    let _ = w.set_size(tauri::PhysicalSize::new(cw as u32, ch as u32));
+}
+
+/// "Open in Chat": the small chat grows into the full chat, centred on its screen, eased over
+/// `GROW_MS` while the page grows its header, buttons and input in step.
+#[tauri::command]
+pub fn chat_grow(app: AppHandle) {
+    let Some(w) = app.get_webview_window(LABEL) else {
+        return;
+    };
+    let (Ok(p), Ok(s), Ok(h)) = (w.outer_position(), w.outer_size(), w.hwnd()) else {
+        return;
+    };
+    let scale = w.scale_factor().unwrap_or(1.0);
+    let from = (p.x, p.y, s.width as i32, s.height as i32);
+    let a = teko_pebble::window::work_area_at(p.x + from.2 / 2, p.y + from.3 / 2);
+    let tw = ((FULL.0 * scale) as i32).min(a.right - a.left);
+    let th = ((FULL.1 * scale) as i32).min(a.bottom - a.top);
+    let to = (
+        a.left + (a.right - a.left - tw) / 2,
+        a.top + (a.bottom - a.top - th) / 2,
+        tw,
+        th,
+    );
+    let hwnd = h.0 as isize;
+    std::thread::spawn(move || {
+        let start = Instant::now();
+        loop {
+            let t = (start.elapsed().as_secs_f64() * 1000.0 / GROW_MS).min(1.0);
+            let (x, y, cw, ch) = grow_step(from, to, t);
+            teko_win::control::set_bounds(hwnd, x, y, cw, ch);
+            if t >= 1.0 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(8));
+        }
+    });
+}
+
+/// The window's bounds `t` (0..=1) of the way from `from` to `to`, eased out (fast, then settling).
+fn grow_step(from: (i32, i32, i32, i32), to: (i32, i32, i32, i32), t: f64) -> (i32, i32, i32, i32) {
+    let e = 1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3);
+    let l = |a: i32, b: i32| a + ((b - a) as f64 * e).round() as i32;
+    (
+        l(from.0, to.0),
+        l(from.1, to.1),
+        l(from.2, to.2),
+        l(from.3, to.3),
+    )
+}
+
+/// The question a Kumo drop left for the window, once.
+#[tauri::command]
+pub fn chat_take_ask(chat: tauri::State<ChatState>) -> Option<Ask> {
+    chat.ask.lock().unwrap_or_else(|e| e.into_inner()).take()
+}
+
+/// The dropped files as chat attachments: pictures and PDFs as they are, Office and text files
+/// as their text, other pictures through OCR, a folder as its file list plus the text of its
+/// first small text files. Err is a drop error code: no_text (nothing readable) or too_big.
+pub(crate) fn attachments_for(paths: &[std::path::PathBuf]) -> Result<Vec<AttachmentIn>, String> {
+    use teko_core::drop::{kind_of, text_of, Kind};
+    let mut out = Vec::new();
+    for p in paths.iter().take(MAX_ATTACHMENTS) {
+        let name: String = p
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default()
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(MAX_NAME_CHARS)
+            .collect();
+        let ext = p
+            .extension()
+            .map(|e| e.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        let text = |data: String| AttachmentIn {
+            kind: "text".into(),
+            name: name.clone(),
+            mime: None,
+            data: cut_bytes(data, MAX_TEXT_BYTES),
+            dur_ms: None,
+            wave: None,
+        };
+        let based = |kind: &str, mime: String, max: usize| -> Result<AttachmentIn, String> {
+            let bytes = std::fs::read(p).map_err(|_| "failed".to_string())?;
+            let data = base64(&bytes);
+            if data.len() > max {
+                return Err("too_big".into());
+            }
+            Ok(AttachmentIn {
+                kind: kind.into(),
+                name: name.clone(),
+                mime: Some(mime),
+                data,
+                dur_ms: None,
+                wave: None,
+            })
+        };
+        let kind = kind_of(p, p.is_dir());
+        let image_mime = match ext.as_str() {
+            "png" => Some("image/png"),
+            "jpg" | "jpeg" => Some("image/jpeg"),
+            "webp" => Some("image/webp"),
+            "gif" => Some("image/gif"),
+            _ => None,
+        };
+        let a = match kind {
+            Kind::Folder => Some(text(folder_text(p))),
+            Kind::Img => match image_mime {
+                Some(m) => Some(based("image", m.into(), MAX_IMAGE_B64)?),
+                None => teko_win::ocr::recognize_file(p, None)
+                    .ok()
+                    .map(|t| t.text)
+                    .filter(|t| !t.trim().is_empty())
+                    .map(text),
+            },
+            Kind::Pdf => Some(based("pdf", "application/pdf".into(), MAX_PDF_B64)?),
+            Kind::Doc if office::is_office(&ext) => std::fs::read(p)
+                .ok()
+                .and_then(|b| office::extract(&ext, &b).ok())
+                .map(text),
+            _ => text_of(p, kind).map(text),
+        };
+        out.extend(a);
     }
+    if out.is_empty() {
+        return Err("no_text".into());
+    }
+    Ok(out)
+}
+
+/// A folder for the AI: its files (up to 200 names, with sizes) and the text of its first 10
+/// small text files.
+fn folder_text(dir: &std::path::Path) -> String {
+    use teko_core::drop::{kind_of, text_of, Kind};
+    let mut entries: Vec<std::fs::DirEntry> = std::fs::read_dir(dir)
+        .map(|r| r.flatten().collect())
+        .unwrap_or_default();
+    entries.sort_by_key(|e| e.file_name());
+    let name = dir
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let mut out = format!("Folder \"{name}\", {} items:\n", entries.len());
+    for e in entries.iter().take(200) {
+        let p = e.path();
+        let size = e.metadata().map(|m| m.len()).unwrap_or(0);
+        let n = e.file_name().to_string_lossy().into_owned();
+        out.push_str(&if p.is_dir() {
+            format!("- {n}/\n")
+        } else {
+            format!("- {n} ({size} bytes)\n")
+        });
+    }
+    let mut read = 0;
+    for e in &entries {
+        let p = e.path();
+        if read >= 10 || out.len() > MAX_TEXT_BYTES / 2 {
+            break;
+        }
+        if p.is_file() && kind_of(&p, false) == Kind::Txt {
+            if let Some(t) = text_of(&p, Kind::Txt) {
+                let t: String = t.chars().take(8_000).collect();
+                out.push_str(&format!(
+                    "\n--- {} ---\n{t}\n",
+                    e.file_name().to_string_lossy()
+                ));
+                read += 1;
+            }
+        }
+    }
+    out
 }
 
 /// The chat shortcut: hides the chat when it is the window in front, opens or raises it otherwise.
@@ -994,6 +1241,75 @@ mod tests {
         let t = message_text("see", &att);
         assert!(t.contains("[File: a.txt]\nhello") && t.contains("[An image was attached: s.png]"));
         assert_eq!(message_text("plain", &Value::Null), "plain");
+    }
+
+    #[test]
+    fn the_small_chat_sits_on_kumos_inner_side_and_grows_eased() {
+        let a = teko_pebble::window::primary_work_area();
+        let kumo = teko_core::dock::Rect {
+            left: a.right - 100,
+            top: a.bottom - 100,
+            right: a.right - 20,
+            bottom: a.bottom - 20,
+        };
+        let (x, y, w, h) = small_bounds(Some(kumo), 1.0);
+        assert_eq!((w, h), (400, 540));
+        assert_eq!(
+            x + w,
+            kumo.right,
+            "right-aligned with Kumo in a right corner"
+        );
+        assert_eq!(y + h, kumo.top, "just above Kumo");
+        let (x, y, ..) = small_bounds(None, 1.0);
+        assert!(x >= a.left && y >= a.top);
+
+        let from = (100, 200, 400, 540);
+        let to = (500, 100, 760, 700);
+        assert_eq!(grow_step(from, to, 0.0), from);
+        assert_eq!(grow_step(from, to, 1.0), to);
+        assert_eq!(grow_step(from, to, 7.0), to);
+        let mid = grow_step(from, to, 0.5);
+        assert!(
+            mid.2 > 400 + (760 - 400) / 2,
+            "eased out: past halfway at half time"
+        );
+    }
+
+    #[test]
+    fn dropped_files_become_chat_attachments() {
+        let dir = std::env::temp_dir().join(format!("teko-chat-drop-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        struct D(std::path::PathBuf);
+        impl D {
+            fn path(&self) -> &std::path::Path {
+                &self.0
+            }
+        }
+        let d = D(dir);
+        std::fs::write(d.path().join("notes.txt"), "buy milk").unwrap();
+        std::fs::write(d.path().join("pic.png"), [0x89, b'P', b'N', b'G']).unwrap();
+        std::fs::write(d.path().join("song.mp3"), [1, 2, 3]).unwrap();
+        std::fs::create_dir(d.path().join("sub")).unwrap();
+        let got = attachments_for(&[
+            d.path().join("notes.txt"),
+            d.path().join("pic.png"),
+            d.path().to_path_buf(),
+        ])
+        .unwrap();
+        assert_eq!(got[0].kind, "text");
+        assert_eq!(got[0].data, "buy milk");
+        assert_eq!(got[1].kind, "image");
+        assert_eq!(got[1].mime.as_deref(), Some("image/png"));
+        assert!(
+            got[2].data.contains("- sub/") && got[2].data.contains("--- notes.txt ---\nbuy milk")
+        );
+        assert!(validate_attachments(&got).is_ok());
+        assert_eq!(
+            attachments_for(&[d.path().join("song.mp3")]).unwrap_err(),
+            "no_text"
+        );
+        std::fs::remove_dir_all(d.path()).unwrap();
     }
 
     #[test]

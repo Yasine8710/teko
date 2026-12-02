@@ -192,6 +192,40 @@ def test_open_thread_renders_text_code_and_never_markup(browser, base):
     c.shot("41-chat-thread.png")
 
 
+ASK = {"text": "Summarize this file in 3 bullets.", "attachments": [{"kind": "text", "name": "notes.txt", "mime": None, "data": "buy milk"}]}
+
+
+def test_a_kumo_drop_opens_the_chat_small_and_open_in_chat_grows_it(browser, base):
+    c = Chat(browser, base, chat_take_ask=ASK)
+    wait_for(c.page, "__calls.some(c => c[0] === 'chat_send')")
+    req = c.calls("chat_send")[-1]["req"]
+    assert req["thread"] is None and req["text"] == ASK["text"] and req["attachments"] == ASK["attachments"]
+    assert c.page.evaluate("document.body.classList.contains('small')")
+    assert c.visible("#grow") and not c.visible("#offer")
+    wait_for(c.page, "getComputedStyle(document.getElementById('hist')).opacity === '0'")
+    assert c.page.locator(".turn.user .fcard").count() == 1, "the dropped file shows on the question"
+    c.answer(req["run"], 100, "- Buy milk.\n- Nothing else.")
+    wait_for(c.page, "!document.getElementById('offer').hidden")
+    assert c.text("#offer") .startswith("Want to dig deeper?")
+    c.page.set_viewport_size({"width": 400, "height": 540})
+    c.shot("47-chat-small.png")
+    c.page.click("#offer-go")
+    assert len(c.calls("chat_grow")) == 1
+    assert not c.page.evaluate("document.body.classList.contains('small')")
+    assert not c.visible("#offer") and not c.visible("#grow")
+    c.page.set_viewport_size({"width": 760, "height": 700})
+    wait_for(c.page, "getComputedStyle(document.getElementById('hist')).opacity === '1'")
+    assert c.page.locator(".turn").count() == 2, "same chat, nothing retyped"
+    c.shot("48-chat-grown.png")
+    c.type_send("and the budget?")
+    assert c.calls("chat_send")[-1]["req"]["thread"] == 100
+    # the shortcut or the tray on a small chat opens it full size
+    c.emit("chat://ask", None)
+    wait_for(c.page, "document.body.classList.contains('small')")
+    c.emit("chat://show", None)
+    assert not c.page.evaluate("document.body.classList.contains('small')")
+
+
 def test_send_streams_then_second_message_reuses_the_thread(browser, base):
     c = Chat(browser, base)
     c.page.fill("#input", "hello there")

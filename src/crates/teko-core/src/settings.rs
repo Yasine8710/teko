@@ -138,6 +138,12 @@ pub struct Settings {
     pub pebble_drop_actions: Vec<String>,
     /// Seconds Shred waits before deleting for good; 0 deletes at once.
     pub pebble_drop_undo: u32,
+    /// The person's own ring actions (Ask AI or Open with), referenced from `pebble_drop_actions`.
+    pub pebble_drop_own: Vec<crate::drop::Own>,
+    /// New names for built-in ring actions (id -> name); missing means the translated name.
+    pub pebble_drop_names: std::collections::BTreeMap<String, String>,
+    /// One folder Tidy up moves everything to; empty sorts by file type.
+    pub pebble_drop_tidy_to: String,
     /// 0 for a file written before Orbit's shortcuts were adopted; `load` migrates it once.
     #[serde(default = "no_keys_version")]
     pub keys_version: u32,
@@ -212,6 +218,9 @@ impl Default for Settings {
                 .map(|a| a.to_string())
                 .collect(),
             pebble_drop_undo: 5,
+            pebble_drop_own: Vec::new(),
+            pebble_drop_names: Default::default(),
+            pebble_drop_tidy_to: String::new(),
             keys_version: KEYS_VERSION,
         }
     }
@@ -221,6 +230,16 @@ impl Default for Settings {
 const FALLBACK_ORDER: [&str; 4] = ["openai", "anthropic", "gemini", "ollama"];
 
 impl Settings {
+    /// Cleans the Kumo drop ring and the person's own actions (`drop::tidy_ring`).
+    pub fn tidy_drop(&mut self) {
+        crate::drop::tidy_ring(
+            &mut self.pebble_drop_actions,
+            &mut self.pebble_drop_own,
+            &mut self.pebble_drop_names,
+        );
+        self.pebble_drop_tidy_to = self.pebble_drop_tidy_to.trim().to_string();
+    }
+
     /// "What's new" shows on the first start of a new version for someone already set up; a
     /// fresh install gets the tour instead.
     pub fn whats_new_due(&self, current: &str) -> bool {
@@ -293,6 +312,7 @@ pub fn load(path: &Path) -> Settings {
         settings.keys_version = KEYS_VERSION;
     }
     settings.sfx_volume = settings.sfx_volume.min(100);
+    settings.tidy_drop();
     settings
 }
 
@@ -653,19 +673,38 @@ mod tests {
         assert_eq!(old.pebble_drop_catch, "mist");
         assert_eq!(old.pebble_drop_actions, crate::drop::DEFAULT_RING);
         assert_eq!(old.pebble_drop_undo, 5);
+        assert!(old.pebble_drop_own.is_empty() && old.pebble_drop_names.is_empty());
+        assert_eq!(old.pebble_drop_tidy_to, "");
+        let mine = crate::drop::Own {
+            id: "own1".into(),
+            name: "3-line summary".into(),
+            kind: "ai".into(),
+            prompt: "Summarize this file in 3 bullets.".into(),
+            program: String::new(),
+        };
         let s = Settings {
             pebble_drop: true,
             pebble_drop_catch: "inhale".into(),
-            pebble_drop_actions: vec!["zip".into(), "read".into()],
+            pebble_drop_actions: vec!["zip".into(), "own1".into(), "read".into(), "own2".into()],
             pebble_drop_undo: 10,
+            pebble_drop_own: vec![mine.clone()],
+            pebble_drop_names: [("zip".to_string(), "Pack".to_string())].into(),
+            pebble_drop_tidy_to: r"D:\Sorted".into(),
             ..Default::default()
         };
         save(&p, &s).unwrap();
         let back = load(&p);
         assert!(back.pebble_drop);
         assert_eq!(back.pebble_drop_catch, "inhale");
-        assert_eq!(back.pebble_drop_actions, ["zip", "read"]);
+        assert_eq!(
+            back.pebble_drop_actions,
+            ["zip", "own1", "read"],
+            "load drops a ring entry with no action behind it"
+        );
         assert_eq!(back.pebble_drop_undo, 10);
+        assert_eq!(back.pebble_drop_own, [mine]);
+        assert_eq!(back.pebble_drop_names["zip"], "Pack");
+        assert_eq!(back.pebble_drop_tidy_to, r"D:\Sorted");
     }
 
     #[test]

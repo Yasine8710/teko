@@ -33,6 +33,7 @@ let defaultModel = "";
 let wipeArmed = null;
 let mascot = {}; // mood -> SVG markup
 let rec = null; // { t0, levels, timer, busy } while a voice note records or is written down
+let small = false; // opened small beside Kumo by a Kumo drop, until Open in Chat
 
 // ---------- small builders ----------
 
@@ -752,6 +753,41 @@ function autosize() {
 }
 
 /** The card rises in; closing lets it sink first, then the window hides. */
+// ---------- the small chat a Kumo drop opens ----------
+
+function setSmall(on) {
+  small = on;
+  document.body.classList.toggle("small", on);
+  $("grow").hidden = !on;
+  if (!on) $("offer").hidden = true;
+}
+
+/** A Kumo drop's question: a new chat with the files, sent at once, in the small window. */
+async function takeAsk() {
+  const ask = await invoke("chat_take_ask").catch(() => null);
+  if (!ask) return;
+  if (rec) await cancelVoice();
+  if (running) {
+    invoke("chat_stop", { run: running.run }).catch(() => {});
+    finishRun();
+  }
+  await newChat();
+  setSmall(true);
+  attachments = ask.attachments;
+  renderAttached();
+  $("input").value = ask.text;
+  showChat();
+  await send();
+}
+
+/** Open in Chat: Rust grows the window while the page eases to its full sizes. */
+function grow() {
+  if (!small) return;
+  setSmall(false);
+  invoke("chat_grow").catch(() => {});
+  $("input").focus();
+}
+
 function showChat() {
   requestAnimationFrame(() => requestAnimationFrame(() => $("card").classList.add("open")));
   $("input").focus();
@@ -771,6 +807,8 @@ async function main() {
   mascot = (await invoke("chat_mascot").catch(() => null)) ?? {};
   mood("idle", "chat.sub.idle");
   $("x").addEventListener("click", closeChat);
+  $("grow").addEventListener("click", grow);
+  $("offer-go").addEventListener("click", grow);
   $("hist").addEventListener("click", () => ($("drawer").hidden ? openDrawer() : closeDrawer()));
   $("dclose").addEventListener("click", closeDrawer);
   $("scrim").addEventListener("click", closeDrawer);
@@ -865,6 +903,7 @@ async function main() {
     if (payload.stopped) addNote(t("chat.stopped"));
     if (payload.note) addNote(t("status.fallback", { model: payload.note }));
     finishRun();
+    if (small && payload.text) $("offer").hidden = false;
     if (payload.stopped || !payload.text) mood("idle", "chat.sub.idle");
     else mood("happy", "chat.sub.done", 2400);
     if (!$("drawer").hidden) refreshList();
@@ -878,7 +917,11 @@ async function main() {
   });
   listen("chat://open", ({ payload }) => openThread(payload.id));
   listen("chat://wiped", () => newChat());
-  listen("chat://show", showChat);
+  listen("chat://show", () => {
+    setSmall(false);
+    showChat();
+  });
+  listen("chat://ask", takeAsk);
 
   const first = await invoke("chat_initial");
   if (first !== null && first !== undefined) await openThread(first);
@@ -886,6 +929,7 @@ async function main() {
   sync();
   document.body.dataset.ready = "1";
   showChat();
+  await takeAsk();
 }
 
 main().catch((e) => addNote(String(e), "oops"));

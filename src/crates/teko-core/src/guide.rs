@@ -217,7 +217,8 @@ impl Mode {
 pub const SYSTEM_DO: &str = "You do a job for a person on their Windows PC, the way they would do it themselves: you move their pointer, click, type, scroll and press keys in the window in front of them. \
 You are given the goal, what you already did, a picture of the window as it is now, and a numbered list of the controls IN VIEW right now (kind, name). Content above or below the visible part is NOT listed: scroll to reach it. Answer with ONLY one JSON object: \
 {\"done\": true|false, \"steps\": [{\"say\": \"what you do, a few friendly words\", \"target\": <control number or null>, \"do\": \"click\"|\"type\"|\"scroll\"|\"key\", \"text\": \"for type: what to type\", \"clear\": true|false, \"dir\": \"down\"|\"up\", \"keys\": \"for key: tab, shift+tab, pagedown, pageup, home, end, up, down, left, right, space or escape\"}]}. \
-Give every step you can do on THIS screen, in order (up to 8): fill several boxes, tick boxes, pick options, then the button. Stop the list after a step that opens a new page, menu or dialog, or after a scroll, because the screen changes. \
+Give every step you can do on THIS screen, in order (up to 8): fill several boxes, tick boxes, pick options, then the button. \
+After a step that opens a new page, menu or dialog you may go on with the steps you are SURE come next on that new screen: for those, set \"target\" to null and \"name\" to the exact name of the control you expect there. Teko does them only if a control with that name shows up; otherwise it asks you again. Stop after a scroll. \
 For \"type\", target is the text box and \"text\" is the exact text; set \"clear\" true only when the box already holds text that must be replaced. Read questions, instructions and content from the picture and write real, correct answers. \
 When what you need is not in view (the next question, the rest of the page, a button at the bottom), scroll: \"do\": \"scroll\" with \"dir\", and as target the area to scroll (a list or panel) or null for the page. Scroll again until you find it; never repeat a step that did not change anything. \
 Point only at numbers from the list; never invent numbers. Still list buttons that send, submit, pay, delete or post: Teko asks the person before pressing them. Never type passwords or payment details. \
@@ -394,6 +395,9 @@ pub struct Step {
     pub target: Option<u32>,
     /// What Teko does with it in Do it for me (Show me only points).
     pub act: Act,
+    /// Do it for me, a step planned for the NEXT screen: the name of the control the AI expects
+    /// there. Teko does it without asking again when that control shows up (see `find_expected`).
+    pub expect: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -422,7 +426,7 @@ pub fn parse_do(reply: &str, els: &[Element]) -> Result<Reply, ParseError> {
     read(reply, els, MAX_DO_STEPS)
 }
 
-fn act_of(s: &Value, target: Option<u32>) -> Act {
+fn act_of(s: &Value, has_control: bool) -> Act {
     match s["do"].as_str().unwrap_or_default() {
         "scroll" => Act::Scroll(if s["dir"].as_str() == Some("up") {
             -SCROLL_NOTCHES
@@ -437,7 +441,7 @@ fn act_of(s: &Value, target: Option<u32>) -> Act {
             }
         }
         "explain" => Act::Explain,
-        _ if target.is_none() => Act::Point,
+        _ if !has_control => Act::Point,
         "click" => Act::Click,
         "type" => match s["text"]
             .as_str()
@@ -491,8 +495,52 @@ fn step_of(s: &Value, els: &[Element]) -> Option<Step> {
         .as_u64()
         .and_then(|n| u32::try_from(n).ok())
         .filter(|n| els.iter().any(|e| e.id == *n));
-    let act = act_of(s, target);
-    Some(Step { say, target, act })
+    let expect = target
+        .is_none()
+        .then(|| s["name"].as_str().map(str::trim))
+        .flatten()
+        .filter(|n| !n.is_empty())
+        .map(|n| n.chars().take(MAX_NAME).collect::<String>());
+    let act = act_of(s, target.is_some() || expect.is_some());
+    Some(Step {
+        say,
+        target,
+        act,
+        expect,
+    })
+}
+
+/// The planned steps Teko can do on the screen now, without asking the AI: from the front of
+/// `pending`, each whose control is there (its target set), up to and with the first that changes
+/// the screen again. The first planned step whose control is missing ends the plan: `pending`
+/// is emptied and the AI looks.
+pub fn take_planned(pending: &mut std::collections::VecDeque<Step>, els: &[Element]) -> Vec<Step> {
+    let mut out = Vec::new();
+    while let Some(st) = pending.front() {
+        let Some(id) = st.expect.as_deref().and_then(|n| find_expected(els, n)) else {
+            pending.clear();
+            break;
+        };
+        let mut st = pending.pop_front().expect("front was Some");
+        st.target = Some(id);
+        let changes = looks_again(els.iter().find(|e| e.id == id), &st.act);
+        out.push(st);
+        if changes {
+            break;
+        }
+    }
+    out
+}
+
+/// The control a planned step expects on the new screen: only when exactly one control there
+/// has that name (case aside), so a guess never lands on the wrong one.
+pub fn find_expected(els: &[Element], name: &str) -> Option<u32> {
+    let name = name.trim();
+    let mut hits = els
+        .iter()
+        .filter(|e| e.name.trim().eq_ignore_ascii_case(name));
+    let first = hits.next()?;
+    hits.next().is_none().then_some(first.id)
 }
 
 /// Reads Do it for me steps out of a reply that is still arriving: each step is handed out as
@@ -900,6 +948,82 @@ mod tests {
     }
 
     #[test]
+    fn steps_for_the_next_screen_wait_for_their_control_by_name() {
+        let els = select(&[raw("Settings", "Button", 0)]);
+        let r = parse_do(
+            r#"{"steps": [
+                {"say": "Open Settings", "target": 1, "do": "click"},
+                {"say": "Open Privacy", "target": null, "name": " Privacy ", "do": "click"},
+                {"say": "Explain Cookies", "name": "Cookies", "do": "explain"},
+                {"say": "Just words", "target": null, "do": "click"}
+            ]}"#,
+            &els,
+        )
+        .unwrap();
+        assert_eq!(
+            r.steps[0].expect, None,
+            "a step on this screen needs no name"
+        );
+        assert_eq!(r.steps[1].expect.as_deref(), Some("Privacy"));
+        assert_eq!(r.steps[1].act, Act::Click, "a planned click stays a click");
+        assert_eq!(r.steps[2].act, Act::Explain);
+        assert_eq!(
+            (r.steps[3].act.clone(), r.steps[3].expect.clone()),
+            (Act::Point, None)
+        );
+        let next = select(&[
+            raw("Privacy", "TabItem", 0),
+            raw("Cookies", "Hyperlink", 40),
+            raw("Cookies", "Button", 80),
+        ]);
+        assert_eq!(find_expected(&next, "privacy"), Some(1), "case aside");
+        assert_eq!(
+            find_expected(&next, "Cookies"),
+            None,
+            "two of them: ask the AI"
+        );
+        assert_eq!(
+            find_expected(&next, "Security"),
+            None,
+            "not there: ask the AI"
+        );
+    }
+
+    #[test]
+    fn planned_steps_run_one_screen_at_a_time_and_stop_where_the_plan_breaks() {
+        let plan = |say: &str, name: &str, act: Act| Step {
+            say: say.into(),
+            target: None,
+            act,
+            expect: Some(name.into()),
+        };
+        let mut pending: std::collections::VecDeque<Step> = [
+            plan("Explain Privacy", "Privacy", Act::Explain),
+            plan("Open Cookies", "Cookies", Act::Click),
+            plan("Explain Clear data", "Clear data", Act::Explain),
+        ]
+        .into();
+        let screen2 = select(&[
+            raw("Privacy", "TabItem", 0),
+            raw("Cookies", "Hyperlink", 40),
+        ]);
+        let now = take_planned(&mut pending, &screen2);
+        assert_eq!(
+            now.len(),
+            2,
+            "up to and with the click that opens the next screen"
+        );
+        assert_eq!((now[0].target, now[1].target), (Some(1), Some(2)));
+        assert_eq!(pending.len(), 1, "the rest waits for its own screen");
+        let wrong = select(&[raw("Something else", "Button", 0)]);
+        assert!(
+            take_planned(&mut pending, &wrong).is_empty(),
+            "not there: the AI looks"
+        );
+        assert!(pending.is_empty(), "a broken plan is dropped");
+    }
+
+    #[test]
     fn steps_stream_out_as_each_one_closes() {
         let els = select(&[raw("Code", "TabItem", 0), raw("Issues", "TabItem", 40)]);
         let full = r#"{"done": false, "steps": [{"say": "Files {here}, \"quoted\"", "target": 1, "do": "explain"}, {"say": "The to-do list.", "target": 2, "do": "explain"}]}"#;
@@ -998,11 +1122,13 @@ mod tests {
                     say: "Click A".into(),
                     target: Some(1),
                     act: Act::Point,
+                    expect: None,
                 },
                 Step {
                     say: "Then look around".into(),
                     target: None,
                     act: Act::Point,
+                    expect: None,
                 },
             ],
             "unknown targets become text steps; empty steps are dropped"

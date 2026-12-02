@@ -24,7 +24,7 @@ use teko_core::glide;
 use teko_core::guide::{self, Act, Allowed, Element, Mode, ParseError, Raw, Reply, Step, Style};
 use teko_core::settings::{self as settings_file, Settings};
 use teko_core::sfx::Sfx;
-use teko_win::{control, foreground, input, pointer, screen, uia};
+use teko_win::{control, foreground, input, mouse, pointer, screen, uia};
 
 const LABEL: &str = "guide";
 /// Most UI nodes read from the window.
@@ -308,7 +308,7 @@ fn drive(
         style: Style::from_setting(&s.guide_style),
         text: guide::text_style(&s.guide_text),
         presses: 0,
-        put: None,
+        hands: mouse::hand_moves(),
         origin: PhysicalPosition::new(0, 0),
         esc: input::escape_down(),
     };
@@ -319,6 +319,10 @@ fn drive(
     let (mut last, mut stuck): (Option<String>, Option<String>) = (None, None);
     // A tour's next look, started on the same screen while Teko still explains this one.
     let mut ahead: Option<Feed> = None;
+    // After a step that changed the screen: the look that planned it (it may still be writing
+    // steps for the new screen), and those planned steps not done yet.
+    let mut carry: Option<Feed> = None;
+    let mut pending: VecDeque<Step> = VecDeque::new();
     'rounds: for round in 0..guide::MAX_ROUNDS {
         if let Some(end) = d.check() {
             return end;
@@ -326,12 +330,43 @@ fn drive(
         let mut feed = match ahead.take() {
             Some(f) => f,
             None => {
-                d.thinking();
                 let h = match foreground::get() {
                     0 => target,
                     h => h,
                 };
-                Feed::start(None, h, cfg, goal, &s.ui_lang, done.clone(), stuck.clone())
+                if carry.is_some() || !pending.is_empty() {
+                    // The AI already planned this screen: read it, and when the planned controls
+                    // are there, go on at once without asking again.
+                    let seen = Arc::new(read_window(h, true));
+                    if let Some(mut c) = carry.take() {
+                        match d.planned_rest(&mut c) {
+                            Ok(more) => pending.extend(more),
+                            Err(end) => return end,
+                        }
+                    }
+                    let steps = guide::take_planned(&mut pending, &seen.els);
+                    if steps.is_empty() {
+                        d.thinking();
+                        Feed::start(
+                            Some(seen),
+                            h,
+                            cfg,
+                            goal,
+                            &s.ui_lang,
+                            done.clone(),
+                            stuck.clone(),
+                        )
+                    } else {
+                        log(&format!(
+                            "guide: {} planned steps, no new look",
+                            steps.len()
+                        ));
+                        Feed::ready(seen, steps)
+                    }
+                } else {
+                    d.thinking();
+                    Feed::start(None, h, cfg, goal, &s.ui_lang, done.clone(), stuck.clone())
+                }
             }
         };
         let seen = match d.next(&mut feed) {
@@ -353,6 +388,14 @@ fn drive(
                 Ok(Msg::Seen(_)) => continue,
                 Err(end) => return end,
             };
+            let mut step = step;
+            // A step the AI named for this screen (not numbered): find its control here.
+            if step.target.is_none() {
+                step.target = step
+                    .expect
+                    .as_deref()
+                    .and_then(|n| guide::find_expected(els, n));
+            }
             let step = &step;
             if std::mem::take(&mut first) {
                 let sig = (!matches!(step.act, Act::Scroll(_) | Act::Key(_))).then(|| {
@@ -372,7 +415,8 @@ fn drive(
                     }
                     log("guide: same step again, asking for another way");
                     stuck = Some(step.say.clone());
-                    ahead = None;
+                    (ahead, carry) = (None, None);
+                    pending.clear();
                     continue 'rounds;
                 }
                 (last, stuck) = (sig, None);
@@ -419,6 +463,8 @@ fn drive(
                         // The whole tour of this screen is known and nothing here changes the
                         // screen: the next look starts now, on the same read, while Teko explains.
                         if ahead.is_none()
+                            && carry.is_none()
+                            && pending.is_empty()
                             && feed.ended == Some(false)
                             && feed.planned.iter().all(|p| p.act == Act::Explain)
                         {
@@ -453,9 +499,9 @@ fn drive(
                     let at = middle(e);
                     match guide::allowed(e, &step.act, title) {
                         Allowed::Yours => {
-                            d.put = None; // the person's own click moves the pointer
                             match point_at(app, id, s, n, step, Some(e), By::Yours, frame) {
-                                Wait::Next | Wait::Due => {}
+                                // the person's own click is not taking the mouse from Teko
+                                Wait::Next | Wait::Due => d.hands = mouse::hand_moves(),
                                 Wait::Stop => return End::Stopped,
                                 Wait::TimedOut => {
                                     return End::Notice(
@@ -515,12 +561,16 @@ fn drive(
             sfx::play(app, Sfx::AllDone);
             return End::Done;
         }
+        if finished.is_none() {
+            // The screen changed mid-answer: the rest of it may plan the new screen.
+            carry = Some(feed);
+        }
     }
     End::Notice("That took more steps than I can follow. Try a smaller goal.".into())
 }
 
-/// One Do it for me run: the style, how many presses so far, where Teko last put the pointer
-/// (to notice the person taking it back), and the overlay's screen origin.
+/// One Do it for me run: the style, how many presses so far, the person's mouse count (to
+/// notice the person taking the mouse back), and the overlay's screen origin.
 struct Drive<'a> {
     app: &'a AppHandle,
     id: u64,
@@ -528,7 +578,9 @@ struct Drive<'a> {
     /// How the step text writes itself in (setting `guide_text`).
     text: &'static str,
     presses: usize,
-    put: Option<(i32, i32)>,
+    /// `mouse::hand_moves` when Teko took the pointer: a change means the person's hand moved,
+    /// clicked or scrolled the mouse (Teko's own moves and clicks never count).
+    hands: u64,
     origin: PhysicalPosition<i32>,
     /// Esc was down at the last check: only a new press stops.
     esc: bool,
@@ -559,15 +611,10 @@ impl Drive<'_> {
         if pressed {
             return Some(End::Stopped);
         }
-        let (put, now) = self.put.zip(input::cursor_pos())?;
-        if !glide::taken_back(put, now) {
+        if mouse::hand_moves() == self.hands {
             return None;
         }
-        log(&format!(
-            "guide: pointer moved {} px, {} px from where Teko put it: letting go",
-            now.0 - put.0,
-            now.1 - put.1
-        ));
+        log("guide: the person's own mouse moved: letting go");
         Some(End::Notice(
             "You moved the mouse, so I let go. Ask again to carry on.".into(),
         ))
@@ -599,6 +646,19 @@ impl Drive<'_> {
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
                     return Err(End::Notice("I couldn't read the window.".into()))
                 }
+            }
+        }
+    }
+
+    /// The rest of a look whose screen changed under it: the steps it planned for the new
+    /// screen (named, not numbered), once it has ended.
+    fn planned_rest(&mut self, f: &mut Feed) -> Result<Vec<Step>, End> {
+        let mut out = Vec::new();
+        loop {
+            match self.next(f)? {
+                Msg::Step(st) if st.expect.is_some() => out.push(st),
+                Msg::Step(_) | Msg::Seen(_) => {}
+                Msg::End(_) => return Ok(out),
             }
         }
     }
@@ -677,7 +737,7 @@ impl Drive<'_> {
             pointer::place(p.0, p.1);
             // Where it really landed: Windows keeps the pointer on a screen, so a point past the
             // edge lands elsewhere, and that is not the person moving it.
-            self.put = Some(input::cursor_pos().unwrap_or(p));
+
             if t >= g.ms {
                 return Ok(());
             }
@@ -769,7 +829,7 @@ impl Drive<'_> {
         };
         let _ = win.set_ignore_cursor_events(true);
         emit(self.app, "guide://confirmed", json!({}));
-        self.put = None; // the person moved the pointer to answer: Teko glides back from there
+        self.hands = mouse::hand_moves(); // the person may use the mouse to answer the card
         self.esc = input::escape_down();
         answer
     }
@@ -967,6 +1027,23 @@ impl Feed {
             );
             let _ = tx.send(Msg::End(end));
         });
+        Self {
+            rx,
+            buf: VecDeque::new(),
+            planned: Vec::new(),
+            ended: None,
+            popped: 0,
+        }
+    }
+
+    /// Steps already known (planned by an earlier look), on a fresh read of the screen.
+    fn ready(seen: Arc<Seen>, steps: Vec<Step>) -> Self {
+        let (tx, rx) = mpsc::channel();
+        let _ = tx.send(Msg::Seen(seen));
+        for st in steps {
+            let _ = tx.send(Msg::Step(st));
+        }
+        let _ = tx.send(Msg::End(Ok(false)));
         Self {
             rx,
             buf: VecDeque::new(),

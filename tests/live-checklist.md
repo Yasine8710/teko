@@ -437,6 +437,7 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Moving the mouse or Esc during a tour stops it at once.
 - [ ] Windows "reduce animations" on: the step text appears at once.
 - [ ] 0.28.0 speed: the pointer starts moving before the AI has finished (teko.log "first after N ms" is well under "look took"); in a tour there is no "Looking at the window" between batches on the same page; "read took" is lower than before (controls and picture read at once).
+- [ ] 0.29.0: hands off the mouse for a whole job: Teko never says "You moved the mouse". Nudge the mouse on purpose: it lets go at once (teko.log "the person's own mouse moved"). After a click that opens a known next screen, teko.log shows "planned steps, no new look" and the next step starts in about half a second.
 
 ## Kumo in a corner: choices stay on screen
 - [ ] Kumo docked bottom-right: drag a file onto Kumo. Every drop choice is fully on screen (fanned up-left), the name above the cursor is never cut off.

@@ -22,7 +22,7 @@ const readWords = "Teko reads any text aloud and lights up each word as it goes.
     <div class="bento" data-bento>
       <article class="b card chat" data-reveal>
         <div class="b-head"><h3>Chat</h3><span class="keys"><span class="kbd s">Alt</span><span class="plus">+</span><span class="kbd s">Q</span></span></div>
-        <p class="muted">Ask about PDFs, Office files and voice notes.</p>
+        <p class="muted">Ask about PDFs, Office files and voice notes. Every chat stays listed on the side.</p>
         <div class="b-demo chat-demo">
           <span class="file">report-q3.pdf</span>
           <p class="bubble me">What changed since last quarter?</p>
@@ -96,6 +96,27 @@ const readWords = "Teko reads any text aloud and lights up each word as it goes.
           ))}
         </ul>
       </article>
+
+      <article class="b card drop" data-reveal>
+        <div class="b-head"><h3>Kumo drop</h3></div>
+        <p class="muted">Drag a file onto Kumo. A ring of actions opens around it, and you choose what each seat does.</p>
+        <div class="b-demo drop-demo" aria-hidden="true">
+          <img src="/mascots/kumo-happy.svg" alt="" width="64" height="64" loading="lazy" />
+          <div><span class="file">invoice.pdf</span><p class="acts">{["Ask Kumo", "Extract text", "Zip", "Tidy up", "Shred"].map((a) => <span>{a}</span>)}</p></div>
+        </div>
+      </article>
+
+      <article class="b card doit" data-reveal>
+        <div class="b-head"><h3>Do it for me</h3></div>
+        <p class="muted">Type a job in Ask. Teko moves the pointer and clicks through it, one step at a time. Esc stops it.</p>
+        <ol class="steps" aria-hidden="true"><li class="done">Open Settings</li><li class="now">Click Bluetooth</li><li>Turn it on</li></ol>
+      </article>
+
+      <article class="b card clip" data-reveal>
+        <div class="b-head"><h3>Clipboard history</h3></div>
+        <p class="muted">Find what you copied, right in Finder. Off until you turn it on, text only, kept on your PC.</p>
+        <ul class="memo" aria-hidden="true"><li>wifi: blue-otter-42</li><li>Meeting moved to 3 pm</li></ul>
+      </article>
     </div>
   </div>
 </section>
@@ -111,6 +132,15 @@ const readWords = "Teko reads any text aloud and lights up each word as it goes.
   .chat { grid-column: span 5; } .dict { grid-column: span 4; } .read { grid-column: span 3; }
   .ask { grid-column: span 4; } .mem { grid-column: span 4; } .screen { grid-column: span 4; }
   .themes { grid-column: span 3; } .langs { grid-column: span 4; } .mascots { grid-column: span 5; }
+  .drop { grid-column: span 5; } .doit { grid-column: span 4; } .clip { grid-column: span 3; }
+  .drop-demo { display: flex; align-items: center; gap: 14px; }
+  .drop-demo > div { display: grid; gap: 8px; justify-items: start; }
+  .drop .file { justify-self: start; }
+  .steps { margin: auto 0 0; padding: 0; list-style: none; display: grid; gap: 6px; counter-reset: s; }
+  .steps li { counter-increment: s; display: flex; gap: 10px; align-items: center; padding: 8px 12px; border-radius: 12px; background: var(--tint); font-size: .88rem; font-weight: 600; color: var(--muted); }
+  .steps li::before { content: counter(s); width: 22px; height: 22px; border-radius: 99px; display: grid; place-items: center; background: #fff; font-size: .75rem; }
+  .steps .done { color: var(--text); } .steps .done::before { content: "✓"; }
+  .steps .now { color: var(--text); box-shadow: 0 0 0 2px var(--accent); }
 
   .chat-demo { display: grid; gap: 8px; justify-items: start; }
   .chat-demo .bubble { font-size: .88rem; padding: 8px 14px; }
@@ -167,11 +197,11 @@ const readWords = "Teko reads any text aloud and lights up each word as it goes.
   @media (max-width: 1023px) {
     .bento { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .b { grid-column: span 1 !important; }
-    .chat, .mascots { grid-column: span 2 !important; }
+    .chat, .mascots, .drop { grid-column: span 2 !important; }
   }
   @media (max-width: 767px) {
     .bento { grid-template-columns: 1fr; }
-    .b, .chat, .mascots { grid-column: auto !important; }
+    .b, .chat, .mascots, .drop { grid-column: auto !important; }
     .themes { min-height: 200px; }
     .m-pick { width: 56px; height: 56px; border-radius: 16px; } .m-pick img { width: 46px; height: 46px; }
   }

@@ -146,6 +146,16 @@ pub fn apply(s: &Settings) {
     });
 }
 
+/// `rect` from any other thread: Kumo lives on the main thread, so it is asked there. Never call
+/// it on the main thread (it would wait on itself; the timeout then gives None).
+pub fn rect_off_main(app: &AppHandle) -> Option<Rect> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let _ = app.run_on_main_thread(move || {
+        let _ = tx.send(rect());
+    });
+    rx.recv_timeout(Duration::from_millis(300)).ok().flatten()
+}
+
 /// Where Kumo is now (screen pixels), or None when it is hidden or missing. Main thread only.
 pub fn rect() -> Option<Rect> {
     let mut r = None;

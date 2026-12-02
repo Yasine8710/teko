@@ -817,5 +817,8 @@
   "set.drop_delete_q": "حذف {name}؟ سيُحذف طلبه أو برنامجه معه.",
   "set.drop_err.name": "أعطه اسمًا.",
   "set.drop_err.prompt": "اكتب طلبًا.",
-  "set.drop_err.program": "اذكر برنامجًا."
+  "set.drop_err.program": "اذكر برنامجًا.",
+  "drop.a.chat": "اسأل أي شيء",
+  "set.drop_about.chat": "يفتح دردشة صغيرة مع الملفات: تقول ما تريد. موجود دائمًا في الحلقة.",
+  "chat.ask_drop": "ماذا يفعل Kumo بها؟"
 }

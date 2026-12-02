@@ -54,12 +54,7 @@ pub fn start(app: &AppHandle) {
             match hold.sample(t0.elapsed().as_millis() as u64, ctrl_alt, other) {
                 Some(Change::Show) => {
                     // Kumo lives on the main thread; the window is built here, off it.
-                    let (tx, rx) = std::sync::mpsc::channel();
-                    let _ = app.run_on_main_thread(move || {
-                        let _ = tx.send(crate::pebble::rect());
-                    });
-                    let kumo = rx.recv_timeout(Duration::from_millis(300)).ok().flatten();
-                    show(&app, kumo);
+                    show(&app, crate::pebble::rect_off_main(&app));
                 }
                 Some(Change::Hide) => {
                     if let Some(w) = app.get_webview_window(LABEL) {

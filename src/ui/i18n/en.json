@@ -817,5 +817,8 @@
   "set.drop_delete_q": "Delete {name}? Your prompt or program goes with it.",
   "set.drop_err.name": "Give it a name.",
   "set.drop_err.prompt": "Write a prompt.",
-  "set.drop_err.program": "Name a program."
+  "set.drop_err.program": "Name a program.",
+  "drop.a.chat": "Ask anything",
+  "set.drop_about.chat": "Opens a small chat with the files; you say what you want. Always in the ring.",
+  "chat.ask_drop": "What should Kumo do with it?"
 }

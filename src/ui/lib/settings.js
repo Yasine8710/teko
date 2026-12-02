@@ -2,7 +2,7 @@
 import { init, t, apply } from "../i18n.js";
 import { createLangPicker } from "./langpicker.js";
 import { watchNames } from "./a11y.js";
-import { BUILT_INS, DEFAULT_RING, MAX_RING, icon } from "./dropicons.js";
+import { ALWAYS, BUILT_INS, DEFAULT_RING, MAX_RING, icon } from "./dropicons.js";
 
 const { invoke } = window.__TAURI__.core;
 const $ = (id) => document.getElementById(id);
@@ -174,7 +174,7 @@ function fillPanel() {
   const renamed = built && cur.pebble_drop_names?.[id];
   const ask = asking ? `<div class="confirm">${escHTML(built ? t("set.drop_remove_q", { name: seatName(id) }) : t("set.drop_delete_q", { name: o.name || t("set.drop_new") }))}<div class="seat-acts"><button class="btn danger" type="button" id="seat-yes">${escHTML(t(built ? "set.drop_remove" : "set.drop_delete"))}</button><button class="btn" type="button" id="seat-no">${escHTML(t("set.drop_keep"))}</button></div></div>` : "";
   p.innerHTML = `<h3>${escHTML(t("set.drop_seat", { n: seat + 1, name: draft?.id === id ? draft.name || t("set.drop_new") : seatName(id) }))}</h3><p class="sub">${escHTML(what)}</p>${body}<div class="err" id="seat-err" hidden></div>${ask}
-    <div class="seat-acts"><button class="btn" type="button" id="seat-left"${seat === 0 || !saved ? " disabled" : ""}>← ${escHTML(t("set.drop_earlier"))}</button><button class="btn" type="button" id="seat-right"${seat >= ringNow().length - 1 || !saved ? " disabled" : ""}>${escHTML(t("set.drop_later"))} →</button><span class="sp"></span>${renamed ? `<button class="btn quiet" type="button" id="seat-original">${escHTML(t("set.drop_original"))}</button>` : ""}<button class="btn danger" type="button" id="seat-out">${escHTML(t(built ? "set.drop_remove" : "set.drop_delete"))}</button><button class="btn primary" type="button" id="seat-save">${escHTML(t("set.drop_save"))}</button></div>`;
+    <div class="seat-acts"><button class="btn" type="button" id="seat-left"${seat === 0 || !saved ? " disabled" : ""}>← ${escHTML(t("set.drop_earlier"))}</button><button class="btn" type="button" id="seat-right"${seat >= ringNow().length - 1 || !saved ? " disabled" : ""}>${escHTML(t("set.drop_later"))} →</button><span class="sp"></span>${renamed ? `<button class="btn quiet" type="button" id="seat-original">${escHTML(t("set.drop_original"))}</button>` : ""}${id === ALWAYS ? "" : `<button class="btn danger" type="button" id="seat-out">${escHTML(t(built ? "set.drop_remove" : "set.drop_delete"))}</button>`}<button class="btn primary" type="button" id="seat-save">${escHTML(t("set.drop_save"))}</button></div>`;
 }
 
 /** Saves the ring (and what goes with it), then redraws the seats. */

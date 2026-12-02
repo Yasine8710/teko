@@ -156,6 +156,22 @@ def test_own_actions_sit_in_the_ring_with_their_names_and_an_ai_one_hands_over_t
     assert d.js("document.getElementById('card').hidden"), "no card: the small chat beside Kumo answers"
 
 
+def test_ask_anything_takes_any_file_and_hands_over_to_the_small_chat(browser, base):
+    scene = {**SCENE, "ring": ["chat", "shred", "zip"]}
+    d = Drop(browser, base, [MP4], scene=scene, run={"action": "chat", "count": 1, "out": [], "text": None, "undo": None, "secs": 0})
+    d.drag("enter", 500, 500, [MP4["path"]])
+    d.page.wait_for_timeout(450)
+    assert not d.js("document.querySelector('.petal[data-a=chat]').classList.contains('off')"), "even a video"
+    x, y = d.petal("chat")
+    d.drag("over", x, y)
+    assert d.js("document.getElementById('tag').textContent") == "Ask anything"
+    d.drag("drop", x, y, [MP4["path"]])
+    wait_for(d.page, "__calls.some(c => c[0] === 'drop_run')")
+    assert d.calls("drop_run") == [{"action": "chat", "paths": [MP4["path"]], "dest": None}]
+    wait_for(d.page, "!document.getElementById('ring').classList.contains('open') && document.getElementById('toast').hidden")
+    assert d.js("document.getElementById('card').hidden")
+
+
 def test_an_open_with_action_says_done_and_ask_ai_skips_a_video(browser, base):
     d = Drop(browser, base, [MP4], scene=OWN, run={"action": "own2", "count": 1, "out": [], "text": None, "undo": None, "secs": 0})
     d.drag("enter", 500, 500, [MP4["path"]])

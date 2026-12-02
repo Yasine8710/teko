@@ -446,3 +446,10 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Alt+Q while the small chat is open: closes it; Alt+Q again opens it full size with the same chat.
 - [ ] New: Open with a program "code" (or "paint"): drop a file on it, it opens in that program. A wrong program name says Kumo couldn't find it.
 - [ ] Kumo docked top-left: the small chat opens below Kumo, inside the screen. At 150% scale it is the same size on screen.
+
+## Kumo drop: Ask anything, small chat beside Kumo (0.25.0)
+- [ ] Kumo docked bottom-right: drop a file on an Ask AI action. The small chat opens just above Kumo, right edges lined up, not in the middle of the screen.
+- [ ] Open in Chat: the small chat slides and grows from beside Kumo to the middle of the screen and becomes the normal chat.
+- [ ] Settings > Kumo: seat 1 is Ask anything; it has no Remove button. A ring that was full before keeps your own actions (the last built-in made room).
+- [ ] Drop a PDF on Ask anything: the small chat opens beside Kumo with the file attached, nothing sent, the input says "What should Kumo do with it?". Type a request: it answers about the file, then the Open in Chat offer shows.
+- [ ] Drop a video or an .exe on Ask anything: the chat gets a "Dropped items" note with its path and size; ask "where should I keep this?".

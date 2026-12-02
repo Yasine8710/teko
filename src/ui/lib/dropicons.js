@@ -1,6 +1,7 @@
 // The Kumo drop ring's icons, shared by the ring (drop.js) and Settings > Kumo (settings.js).
 // Built-ins by id; the person's own actions by kind ("ai" or "open").
 export const P = {
+  chat: "M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8l-5 4v-4H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M8 10h8 M8 13h5",
   smart: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z M19 16l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z",
   shred: "M6 3h9l3 3v6H6z M7 15v6 M10 15v4 M13 15v6 M16 15v3",
   tidy: "M3 7h6l2 2h10v10H3z M9 14h7 M13 11l3 3-3 3",
@@ -14,8 +15,10 @@ export const P = {
 };
 
 /** Built-in ring actions, in their default order of appearance. */
-export const BUILT_INS = ["shred", "tidy", "zip", "copypath", "text", "read"];
-export const DEFAULT_RING = ["shred", "tidy", "zip", "copypath", "text"];
+export const BUILT_INS = ["chat", "shred", "tidy", "zip", "copypath", "text", "read"];
+export const DEFAULT_RING = ["chat", "shred", "tidy", "zip", "text"];
+/** Ask anything: always in the ring (it can be renamed and moved, never removed). */
+export const ALWAYS = "chat";
 export const MAX_RING = 6;
 
 /** The icon for `id` (a built-in) or for an own action of `kind`. */

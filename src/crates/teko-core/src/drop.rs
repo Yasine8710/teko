@@ -10,8 +10,10 @@ use std::path::{Path, PathBuf};
 /// The ring holds at most this many actions; Ask Kumo (drop on Kumo itself) is always there.
 pub const MAX_RING: usize = 6;
 /// Every action this version can do, in ring order.
-pub const ACTIONS: [&str; 6] = ["shred", "tidy", "zip", "copypath", "text", "read"];
-pub const DEFAULT_RING: [&str; 5] = ["shred", "tidy", "zip", "copypath", "text"];
+pub const ACTIONS: [&str; 7] = ["chat", "shred", "tidy", "zip", "copypath", "text", "read"];
+pub const DEFAULT_RING: [&str; 5] = ["chat", "shred", "tidy", "zip", "text"];
+/// Ask anything: the small chat with the dropped files and no preset task. Always in the ring.
+pub const ALWAYS: &str = "chat";
 /// Text read from a file for Extract text and Read aloud stops here.
 const TEXT_CAP: usize = 64 * 1024;
 
@@ -66,7 +68,7 @@ fn ext_of(path: &Path) -> String {
 /// Can `action` do anything with a `kind`? (Copy path and Shred work on everything.)
 pub fn supports(action: &str, kind: Kind) -> bool {
     match action {
-        "shred" | "copypath" | "tidy" => true,
+        "chat" | "shred" | "copypath" | "tidy" => true,
         "zip" => kind != Kind::Zip,
         "text" | "read" => matches!(kind, Kind::Img | Kind::Txt | Kind::Doc),
         _ => false,
@@ -443,6 +445,14 @@ pub fn tidy_ring(ring: &mut Vec<String>, own: &mut Vec<Own>, names: &mut BTreeMa
             out.push(id.clone());
         }
     }
+    if !out.iter().any(|id| id == ALWAYS) {
+        // room for it: the last built-in goes (it can be added back), never an own action
+        if out.len() >= MAX_RING {
+            let at = out.iter().rposition(|id| ACTIONS.contains(&id.as_str()));
+            out.remove(at.unwrap_or(out.len() - 1));
+        }
+        out.insert(0, ALWAYS.to_string());
+    }
     *ring = out;
     own.retain(|o| ring.contains(&o.id));
     names.retain(|id, n| {
@@ -686,15 +696,36 @@ mod tests {
         let mut ring = s(&["zip", "bogus", "zip", "shred", "own2"]);
         let mut mine = vec![own("own2", "ai"), own("own3", "open")];
         tidy_ring(&mut ring, &mut mine, &mut names);
-        assert_eq!(ring, ["zip", "shred", "own2"]);
+        assert_eq!(
+            ring,
+            ["chat", "zip", "shred", "own2"],
+            "Ask anything is always there"
+        );
         assert_eq!(mine.len(), 1, "own3 is not in the ring, so it is gone");
         assert_eq!(mine[0].name, "own2 name");
 
-        let mut ring = s(&["shred", "tidy", "zip", "copypath", "text", "read", "own1"]);
+        let mut ring = s(&["chat", "shred", "tidy", "zip", "copypath", "text", "own1"]);
         let mut mine = vec![own("own1", "ai")];
         tidy_ring(&mut ring, &mut mine, &mut names);
         assert_eq!(ring.len(), MAX_RING, "a seventh action never fits");
         assert!(mine.is_empty());
+
+        // a full ring saved before Ask anything: the last built-in makes room, own actions stay
+        let mut ring = s(&["shred", "tidy", "zip", "copypath", "own1", "own2"]);
+        let mut mine = vec![own("own1", "open"), own("own2", "ai")];
+        tidy_ring(&mut ring, &mut mine, &mut names);
+        assert_eq!(ring, ["chat", "shred", "tidy", "zip", "own1", "own2"]);
+        assert_eq!(mine.len(), 2);
+        let mut ring = s(&["own1", "own2", "own3", "own4", "own5", "own6"]);
+        let mut mine: Vec<Own> = (1..=6).map(|n| own(&format!("own{n}"), "ai")).collect();
+        tidy_ring(&mut ring, &mut mine, &mut names);
+        assert_eq!(ring[0], "chat");
+        assert_eq!(ring.len(), MAX_RING);
+        assert_eq!(
+            mine.len(),
+            5,
+            "only when the ring holds nothing else does an own action go"
+        );
     }
 
     #[test]
@@ -721,7 +752,7 @@ mod tests {
             .map(|x| x.to_string())
             .collect();
         tidy_ring(&mut ring, &mut mine, &mut names);
-        assert_eq!(ring, ["own4"]);
+        assert_eq!(ring, ["chat", "own4"]);
         assert_eq!(mine.len(), 1);
         assert_eq!(mine[0].kind, "ai", "the first own4 wins");
         assert_eq!(names.len(), 1);
@@ -730,6 +761,10 @@ mod tests {
 
     #[test]
     fn what_each_action_can_take() {
+        assert!(
+            supports("chat", Kind::Video) && supports("chat", Kind::Exe),
+            "ask anything about anything"
+        );
         assert!(supports("text", Kind::Img) && !supports("text", Kind::Video));
         assert!(!supports("zip", Kind::Zip));
         assert!(own_supports("ai", Kind::Pdf) && own_supports("ai", Kind::Folder));

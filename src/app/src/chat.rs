@@ -407,7 +407,8 @@ pub(crate) fn ask_small(app: &AppHandle, text: String, attachments: Vec<Attachme
     let Some(w) = app.get_webview_window(LABEL).or_else(|| build(app, false)) else {
         return;
     };
-    place_small(&w);
+    // ask_small runs on a worker thread, where Kumo's window cannot be reached directly
+    place_small(&w, crate::pebble::rect_off_main(app));
     let _ = w.unminimize();
     let _ = w.show();
     let _ = w.set_focus();
@@ -442,8 +443,8 @@ fn small_bounds(kumo: Option<teko_core::dock::Rect>, scale: f64) -> (i32, i32, i
     )
 }
 
-fn place_small(w: &tauri::WebviewWindow) {
-    let (x, y, cw, ch) = small_bounds(crate::pebble::rect(), w.scale_factor().unwrap_or(1.0));
+fn place_small(w: &tauri::WebviewWindow, kumo: Option<teko_core::dock::Rect>) {
+    let (x, y, cw, ch) = small_bounds(kumo, w.scale_factor().unwrap_or(1.0));
     let _ = w.set_position(tauri::PhysicalPosition::new(x, y));
     let _ = w.set_size(tauri::PhysicalSize::new(cw as u32, ch as u32));
 }
@@ -505,10 +506,61 @@ pub fn chat_take_ask(chat: tauri::State<ChatState>) -> Option<Ask> {
 /// The dropped files as chat attachments: pictures and PDFs as they are, Office and text files
 /// as their text, other pictures through OCR, a folder as its file list plus the text of its
 /// first small text files. Err is a drop error code: no_text (nothing readable) or too_big.
-pub(crate) fn attachments_for(paths: &[std::path::PathBuf]) -> Result<Vec<AttachmentIn>, String> {
-    use teko_core::drop::{kind_of, text_of, Kind};
+/// With `any` (Ask anything) nothing is refused: what cannot be read goes as a list of paths,
+/// kinds and sizes, so the person can still ask about it.
+pub(crate) fn attachments_for(
+    paths: &[std::path::PathBuf],
+    any: bool,
+) -> Result<Vec<AttachmentIn>, String> {
     let mut out = Vec::new();
-    for p in paths.iter().take(MAX_ATTACHMENTS) {
+    let mut other = Vec::new();
+    for (i, p) in paths.iter().enumerate() {
+        // with `any`, one place is kept for the list of the rest
+        let got = if i < MAX_ATTACHMENTS - usize::from(any) {
+            attachment_for(p)
+        } else {
+            Ok(None)
+        };
+        match got {
+            Ok(Some(a)) => out.push(a),
+            Err(e) if !any => return Err(e),
+            _ if any => other.push(p),
+            _ => {}
+        }
+    }
+    if !other.is_empty() {
+        let mut list = String::from(
+            "Dropped items Kumo could not read:
+",
+        );
+        for p in other {
+            let kind = teko_core::drop::kind_of(p, p.is_dir());
+            let size = std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+            list.push_str(&format!(
+                "- {} ({kind:?}, {size} bytes)
+",
+                p.display()
+            ));
+        }
+        out.push(AttachmentIn {
+            kind: "text".into(),
+            name: "Dropped items".into(),
+            mime: None,
+            data: cut_bytes(list, MAX_TEXT_BYTES),
+            dur_ms: None,
+            wave: None,
+        });
+    }
+    if out.is_empty() {
+        return Err("no_text".into());
+    }
+    Ok(out)
+}
+
+/// One dropped item as an attachment; None when there is nothing in it the chat can read.
+fn attachment_for(p: &std::path::Path) -> Result<Option<AttachmentIn>, String> {
+    use teko_core::drop::{kind_of, text_of, Kind};
+    {
         let name: String = p
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
@@ -569,12 +621,8 @@ pub(crate) fn attachments_for(paths: &[std::path::PathBuf]) -> Result<Vec<Attach
                 .map(text),
             _ => text_of(p, kind).map(text),
         };
-        out.extend(a);
+        Ok(a)
     }
-    if out.is_empty() {
-        return Err("no_text".into());
-    }
-    Ok(out)
 }
 
 /// A folder for the AI: its files (up to 200 names, with sizes) and the text of its first 10
@@ -1291,11 +1339,14 @@ mod tests {
         std::fs::write(d.path().join("pic.png"), [0x89, b'P', b'N', b'G']).unwrap();
         std::fs::write(d.path().join("song.mp3"), [1, 2, 3]).unwrap();
         std::fs::create_dir(d.path().join("sub")).unwrap();
-        let got = attachments_for(&[
-            d.path().join("notes.txt"),
-            d.path().join("pic.png"),
-            d.path().to_path_buf(),
-        ])
+        let got = attachments_for(
+            &[
+                d.path().join("notes.txt"),
+                d.path().join("pic.png"),
+                d.path().to_path_buf(),
+            ],
+            false,
+        )
         .unwrap();
         assert_eq!(got[0].kind, "text");
         assert_eq!(got[0].data, "buy milk");
@@ -1306,8 +1357,26 @@ mod tests {
         );
         assert!(validate_attachments(&got).is_ok());
         assert_eq!(
-            attachments_for(&[d.path().join("song.mp3")]).unwrap_err(),
+            attachments_for(&[d.path().join("song.mp3")], false).unwrap_err(),
             "no_text"
+        );
+        // Ask anything takes what it cannot read as a list, so the person can still ask
+        let any = attachments_for(
+            &[d.path().join("song.mp3"), d.path().join("notes.txt")],
+            true,
+        )
+        .unwrap();
+        assert_eq!(any.len(), 2);
+        assert_eq!(any[0].data, "buy milk");
+        assert_eq!(any[1].name, "Dropped items");
+        assert!(any[1].data.contains("song.mp3 (Audio, 3 bytes)"));
+        assert!(validate_attachments(&any).is_ok());
+        let many: Vec<_> = (0..9).map(|_| d.path().join("notes.txt")).collect();
+        let got = attachments_for(&many, true).unwrap();
+        assert_eq!(
+            got.len(),
+            MAX_ATTACHMENTS,
+            "five read, the rest listed in the sixth"
         );
         std::fs::remove_dir_all(d.path()).unwrap();
     }

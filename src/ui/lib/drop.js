@@ -323,7 +323,7 @@ async function run(action, dest = null) {
   if (action === "zip") return say(t("drop.done.zip", { name: out.out[0] }));
   if (action === "copypath") return say(t("drop.done.copypath"));
   const mine = own(action);
-  if (mine?.kind === "ai") return close(); // the small chat beside Kumo takes it from here
+  if (mine?.kind === "ai" || action === "chat") return close(); // the small chat beside Kumo takes it from here
   if (mine) return say(t("drop.done.open", { name: mine.name }));
   // text / read: the words in a card
   openCard(`<div class="ch"><span class="mi">${fileSVG(items[0])}</span><div><b>${esc(t(action === "read" ? "drop.read_title" : "drop.text_title"))}</b><small>${esc(items[0].name)}</small></div></div><p class="said">${esc(out.text || "")}</p><div class="cf">${action === "text" ? `<button class="btn primary copy" type="button">${esc(t("drop.copy"))}</button>` : ""}<button class="btn ok" type="button">${esc(t("drop.done_btn"))}</button></div>`);

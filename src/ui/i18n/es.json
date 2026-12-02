@@ -817,5 +817,8 @@
   "set.drop_delete_q": "¿Borrar {name}? Su instrucción o programa se va con ella.",
   "set.drop_err.name": "Ponle un nombre.",
   "set.drop_err.prompt": "Escribe una instrucción.",
-  "set.drop_err.program": "Indica un programa."
+  "set.drop_err.program": "Indica un programa.",
+  "drop.a.chat": "Pregunta lo que sea",
+  "set.drop_about.chat": "Abre un chat pequeño con los archivos: tú dices lo que quieres. Siempre está en el anillo.",
+  "chat.ask_drop": "¿Qué debe hacer Kumo con esto?"
 }

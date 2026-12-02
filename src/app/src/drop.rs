@@ -510,6 +510,21 @@ pub async fn drop_run(
             return Err(format!("refused_{why}"));
         }
     }
+    if action == core::ALWAYS {
+        // Ask anything: the small chat with the files; the person says what they want
+        let a = app.clone();
+        return tauri::async_runtime::spawn_blocking(move || {
+            let atts = crate::chat::attachments_for(&paths, true)?;
+            crate::chat::ask_small(&a, String::new(), atts);
+            Ok(Outcome {
+                action,
+                count: paths.len(),
+                ..Default::default()
+            })
+        })
+        .await
+        .map_err(|_| "failed".to_string())?;
+    }
     if let Some(own) = s.pebble_drop_own.iter().find(|o| o.id == action).cloned() {
         let kinds_ok = paths
             .iter()
@@ -591,7 +606,7 @@ pub async fn drop_run(
 fn run_own(app: &AppHandle, own: &core::Own, paths: &[PathBuf]) -> Result<Outcome, String> {
     match own.kind.as_str() {
         "ai" => {
-            let atts = crate::chat::attachments_for(paths)?;
+            let atts = crate::chat::attachments_for(paths, false)?;
             crate::chat::ask_small(app, own.prompt.clone(), atts);
         }
         "open" => {

@@ -226,6 +226,22 @@ def test_a_kumo_drop_opens_the_chat_small_and_open_in_chat_grows_it(browser, bas
     assert not c.page.evaluate("document.body.classList.contains('small')")
 
 
+def test_ask_anything_opens_the_small_chat_with_the_files_and_waits_for_the_question(browser, base):
+    c = Chat(browser, base, chat_take_ask={"text": "", "attachments": ASK["attachments"]})
+    wait_for(c.page, "document.body.classList.contains('small') && document.querySelectorAll('#attached .tile').length === 1")
+    assert not c.calls("chat_send"), "nothing is sent until the person says what they want"
+    assert c.page.get_attribute("#input", "placeholder") == "What should Kumo do with it?"
+    c.page.set_viewport_size({"width": 400, "height": 540})
+    c.shot("49-chat-ask-anything.png")
+    c.type_send("Turn this into a shopping list")
+    req = c.calls("chat_send")[-1]["req"]
+    assert req["text"] == "Turn this into a shopping list" and req["attachments"] == ASK["attachments"]
+    c.answer(req["run"], 100, "- Milk")
+    wait_for(c.page, "!document.getElementById('offer').hidden")
+    c.page.click("#grow")
+    assert c.page.get_attribute("#input", "placeholder") == "Tell Kumo…"
+
+
 def test_send_streams_then_second_message_reuses_the_thread(browser, base):
     c = Chat(browser, base)
     c.page.fill("#input", "hello there")

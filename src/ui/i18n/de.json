@@ -817,5 +817,8 @@
   "set.drop_delete_q": "{name} löschen? Die Anweisung oder das Programm geht mit.",
   "set.drop_err.name": "Gib ihr einen Namen.",
   "set.drop_err.prompt": "Schreibe eine Anweisung.",
-  "set.drop_err.program": "Nenne ein Programm."
+  "set.drop_err.program": "Nenne ein Programm.",
+  "drop.a.chat": "Frag alles",
+  "set.drop_about.chat": "Öffnet einen kleinen Chat mit den Dateien: Du sagst, was du willst. Immer im Ring.",
+  "chat.ask_drop": "Was soll Kumo damit machen?"
 }

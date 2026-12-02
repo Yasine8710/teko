@@ -758,6 +758,7 @@ function autosize() {
 function setSmall(on) {
   small = on;
   document.body.classList.toggle("small", on);
+  if (!on) $("input").placeholder = t("chat.placeholder");
   $("grow").hidden = !on;
   if (!on) $("offer").hidden = true;
 }
@@ -777,7 +778,9 @@ async function takeAsk() {
   renderAttached();
   $("input").value = ask.text;
   showChat();
-  await send();
+  // Ask anything brings only the files: the person says what they want
+  $("input").placeholder = t(ask.text ? "chat.placeholder" : "chat.ask_drop");
+  if (ask.text) await send();
 }
 
 /** Open in Chat: Rust grows the window while the page eases to its full sizes. */

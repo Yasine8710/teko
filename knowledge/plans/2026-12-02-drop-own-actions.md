@@ -23,5 +23,9 @@ Owner request 2026-12-02. Previews: Settings seats https://claude.ai/artifact/KH
 ## Open with a program
 - `teko_win::control::open_with(program, paths)`: alias, Start menu shortcut, App Paths, or an existing full path; ShellExecute with the paths quoted as arguments (no shell, no `%` expansion). A missing program is the drop error `no_program`.
 
+## 0.25.0 (owner, 2026-12-02)
+- Fix: the small chat opened in the middle of the screen. `ask_small` runs on a worker thread and Kumo's window lives in a main-thread `thread_local`, so `pebble::rect()` gave None. Now `pebble::rect_off_main` asks the main thread (the pattern `cheatsheet.rs` already used). Live before the fix: small chat at (760,246) with Kumo at (1828,940).
+- **Ask anything** (`chat`, `drop::ALWAYS`): a built-in that is always in the ring (rename and move, never remove; `tidy_ring` puts it first, and in a full ring saved before it the last built-in makes room, never an own action). Dropping on it opens the small chat with the files and no prompt; the input asks "What should Kumo do with it?". It takes any file: what the chat cannot read goes as a list of paths, kinds and sizes. Default ring: Ask anything, Shred, Tidy up, Zip, Extract text.
+
 ## Later (owner, not started)
 - See 2026-12-01-kumo-drop.md Scope: "Ask about it" drop target.

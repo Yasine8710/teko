@@ -817,5 +817,8 @@
   "set.drop_delete_q": "Supprimer {name} ? Sa consigne ou son programme part avec.",
   "set.drop_err.name": "Donnez-lui un nom.",
   "set.drop_err.prompt": "Écrivez une consigne.",
-  "set.drop_err.program": "Indiquez un programme."
+  "set.drop_err.program": "Indiquez un programme.",
+  "drop.a.chat": "Demander n'importe quoi",
+  "set.drop_about.chat": "Ouvre un petit chat avec les fichiers : vous dites ce que vous voulez. Toujours dans l'anneau.",
+  "chat.ask_drop": "Que doit faire Kumo avec ?"
 }

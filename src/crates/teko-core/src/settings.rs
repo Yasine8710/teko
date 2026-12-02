@@ -698,8 +698,8 @@ mod tests {
         assert_eq!(back.pebble_drop_catch, "inhale");
         assert_eq!(
             back.pebble_drop_actions,
-            ["zip", "own1", "read"],
-            "load drops a ring entry with no action behind it"
+            ["chat", "zip", "own1", "read"],
+            "load drops a ring entry with no action behind it and keeps Ask anything"
         );
         assert_eq!(back.pebble_drop_undo, 10);
         assert_eq!(back.pebble_drop_own, [mine]);

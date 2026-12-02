@@ -207,7 +207,13 @@ powershell -File scripts/check.ps1
 
 ## License
 
-Copyright © 2026 Teko. All rights reserved.
+Copyright © 2026 the Teko authors.
+
+Teko is free software under the [GNU General Public License v3.0 or later](LICENSE). You may use, study, change and share it. If you distribute Teko or a changed version, you must release its source code under the same license.
+
+Contributions are welcome. By opening a pull request, you agree that your contribution is licensed under the same terms.
+
+The license covers the code only. The Teko name, logo and mascots are not licensed: forks must use their own name and branding.
 
 <div align="center">
 <sub><a href="https://teko-website.example">teko-website.example</a></sub>

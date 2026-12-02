@@ -515,7 +515,7 @@ pub async fn drop_run(
         let a = app.clone();
         return tauri::async_runtime::spawn_blocking(move || {
             let atts = crate::chat::attachments_for(&paths, true)?;
-            crate::chat::ask_small(&a, String::new(), atts);
+            crate::chat::ask_small(&a, &paths, String::new(), atts);
             Ok(Outcome {
                 action,
                 count: paths.len(),
@@ -607,7 +607,7 @@ fn run_own(app: &AppHandle, own: &core::Own, paths: &[PathBuf]) -> Result<Outcom
     match own.kind.as_str() {
         "ai" => {
             let atts = crate::chat::attachments_for(paths, false)?;
-            crate::chat::ask_small(app, own.prompt.clone(), atts);
+            crate::chat::ask_small(app, paths, own.prompt.clone(), atts);
         }
         "open" => {
             teko_win::control::open_with(&own.program, paths).map_err(|_| {

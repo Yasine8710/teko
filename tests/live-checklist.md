@@ -453,3 +453,8 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Settings > Kumo: seat 1 is Ask anything; it has no Remove button. A ring that was full before keeps your own actions (the last built-in made room).
 - [ ] Drop a PDF on Ask anything: the small chat opens beside Kumo with the file attached, nothing sent, the input says "What should Kumo do with it?". Type a request: it answers about the file, then the Open in Chat offer shows.
 - [ ] Drop a video or an .exe on Ask anything: the chat gets a "Dropped items" note with its path and size; ask "where should I keep this?".
+
+## Kumo drop: each drop is its own named chat (0.25.1)
+- [ ] Drop a folder on Ask anything: the small chat's title is the folder's name before you type. Type "test" and send: the title stays the folder's name.
+- [ ] Drop a second file: a new chat named after that file opens; History lists both chats under their own names.
+- [ ] Click the small chat's title, type a new name, Enter: the name changes, before and after the first message.

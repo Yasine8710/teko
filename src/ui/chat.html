@@ -199,7 +199,40 @@
   .lightbox { position: fixed; inset: 0; z-index: 20; background: rgba(10, 12, 30, 0.75); display: grid; place-items: center; padding: 20px; cursor: zoom-out; }
   .lightbox img { max-width: 100%; max-height: 100%; border-radius: 14px; }
 
+
+  /* The small chat a Kumo drop opens beside Kumo. Rust grows the window into the full chat over
+     320 ms (chat_grow) while these sizes ease back to the full ones in step. */
+  .frame, header, #title, #msgs, .composer, .ico, .kumo, .act, .field, .panel, .msg, #hist { transition-duration: 0.32s; transition-timing-function: cubic-bezier(0.33, 1, 0.68, 1); }
+  .frame { transition-property: padding; }
+  header, .composer, #msgs { transition-property: padding, gap; }
+  #title { transition-property: font-size; }
+  .kumo, .act { transition-property: width, height, transform; }
+  .ico { transition-property: width, height, transform, opacity, margin; }
+  .field { transition-property: min-height, padding, box-shadow; }
+  .panel { transition-property: border-radius; }
+  .msg { transition-property: padding, font-size; }
+  body.small .frame { padding: 10px 12px 16px; }
+  body.small .panel { border-radius: 26px; }
+  body.small header { padding: 10px 10px 4px; gap: 8px; }
+  body.small #hist { width: 0; margin-inline-end: -8px; opacity: 0; pointer-events: none; }
+  body.small #title { font-size: 14.5px; }
+  body.small #sub { font-size: 11.5px; }
+  body.small .ico { width: 32px; height: 32px; }
+  body.small .kumo { width: 38px; height: 38px; }
+  body.small #msgs { padding: 4px 12px 8px; gap: 9px; }
+  body.small .msg { padding: 8px 12px; font-size: 13.5px; }
+  body.small .composer { padding: 2px 10px 12px; }
+  body.small .field { min-height: 42px; }
+  body.small .field .ico { width: 0; margin: 0; opacity: 0; pointer-events: none; }
+  body.small .act { width: 42px; height: 42px; }
+  body.small .card { transform-origin: 100% 100%; }
+  .offer { display: flex; align-items: center; gap: 10px; margin: 0 2px 10px; padding: 8px 8px 8px 14px; border-radius: 18px; background: var(--bubble); box-shadow: var(--clay); font-size: 12.5px; color: var(--ink-soft); animation: offer 0.45s var(--spring); }
+  .offer .btn { margin-inline-start: auto; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; border-radius: 999px; }
+  .offer svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  @keyframes offer { from { opacity: 0; transform: translateY(14px) scale(0.96); } }
   @media (prefers-reduced-motion: reduce) {
+    .frame, header, #title, #msgs, .composer, .ico, .kumo, .act, .field, .panel, .msg, #hist { transition: none; }
+    .offer { animation: none; }
     .card, .card.open { transform: none; transition: opacity 0.15s; }
     .turn, .note, .tile, .kumo .art, .kumo::before, .kumo::after, .drawer, .thought i { animation: none !important; }
   }
@@ -222,11 +255,13 @@
         <div class="kumo" id="avatar" data-mood="idle"><div class="art" id="avart"></div></div>
         <div class="thought" aria-hidden="true"><i></i><i></i><i></i></div>
       </div>
+      <button class="ico" id="grow" hidden data-i18n-title="chat.grow" data-i18n-aria-label="chat.grow"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg></button>
       <button class="ico close" id="x" data-i18n-title="chat.close" data-i18n-aria-label="chat.close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
       </div>
     </header>
     <div id="msgs" aria-live="polite"></div>
     <div class="composer">
+      <div class="offer" id="offer" hidden><span data-i18n="chat.offer"></span><button class="btn primary" id="offer-go" type="button"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg><span data-i18n="chat.grow"></span></button></div>
       <div class="tray" id="attached"></div>
       <div class="row">
         <div class="field" id="field">

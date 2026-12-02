@@ -134,6 +134,48 @@ def test_dropping_on_shred_runs_it_after_the_catch_and_undo_brings_it_back(brows
     wait_for(d.page, "document.querySelector('#toast span')?.textContent === 'Back where it was'")
 
 
+OWN = {**SCENE, "ring": ["shred", "own1", "zip", "own2"], "names": {"zip": "Pack it"},
+       "own": [{"id": "own1", "name": "3-line summary", "kind": "ai"}, {"id": "own2", "name": "Open in VS Code", "kind": "open"}]}
+
+
+def test_own_actions_sit_in_the_ring_with_their_names_and_an_ai_one_hands_over_to_the_chat(browser, base):
+    d = Drop(browser, base, [TXT], scene=OWN, run={"action": "own1", "count": 1, "out": [], "text": None, "undo": None, "secs": 0})
+    d.drag("enter", 500, 500, [TXT["path"]])
+    d.page.wait_for_timeout(450)
+    assert d.js("[...document.querySelectorAll('.petal')].map(p => p.dataset.a)") == ["shred", "own1", "zip", "own2"]
+    for a, name in [("own1", "3-line summary"), ("zip", "Pack it"), ("own2", "Open in VS Code"), ("shred", "Shred: gone for good")]:
+        x, y = d.petal(a)
+        d.drag("over", x, y)
+        assert d.js("document.getElementById('tag').textContent") == name
+    assert d.js("document.querySelector('.petal[data-a=own1] path').getAttribute('d').startsWith('M12 3l1.8 4.7')"), "the sparkle"
+    x, y = d.petal("own1")
+    d.drag("drop", x, y, [TXT["path"]])
+    wait_for(d.page, "__calls.some(c => c[0] === 'drop_run')")
+    assert d.calls("drop_run") == [{"action": "own1", "paths": [TXT["path"]], "dest": None}]
+    wait_for(d.page, "!document.getElementById('ring').classList.contains('open') && document.getElementById('toast').hidden")
+    assert d.js("document.getElementById('card').hidden"), "no card: the small chat beside Kumo answers"
+
+
+def test_an_open_with_action_says_done_and_ask_ai_skips_a_video(browser, base):
+    d = Drop(browser, base, [MP4], scene=OWN, run={"action": "own2", "count": 1, "out": [], "text": None, "undo": None, "secs": 0})
+    d.drag("enter", 500, 500, [MP4["path"]])
+    d.page.wait_for_timeout(450)
+    assert d.js("document.querySelector('.petal[data-a=own1]').classList.contains('off')"), "the AI cannot read a video"
+    assert not d.js("document.querySelector('.petal[data-a=own2]').classList.contains('off')")
+    x, y = d.petal("own2")
+    d.drag("drop", x, y, [MP4["path"]])
+    wait_for(d.page, "document.querySelector('#toast span')?.textContent === 'Done: Open in VS Code'")
+
+
+def test_ask_kumo_lists_own_actions_among_all_actions(browser, base):
+    d = Drop(browser, base, [TXT], scene=OWN, picks=[{"action": "copypath", "why": "path", "dest": None}])
+    d.drag("drop", 560, 560, [TXT["path"]])
+    wait_for(d.page, "!!document.querySelector('.pick')")
+    d.page.click(".more")
+    chips = d.js("[...document.querySelectorAll('.chip')].map(c => c.textContent)")
+    assert "3-line summary" in chips and "Open in VS Code" in chips and "Pack it" in chips
+
+
 def test_dropping_on_kumo_asks_and_a_pick_runs_with_its_folder(browser, base):
     picks = [{"action": "tidy", "why": "home", "dest": "C:\\Users\\a\\Videos"}, {"action": "copypath", "why": "path", "dest": None}]
     d = Drop(browser, base, [MP4], picks=picks,

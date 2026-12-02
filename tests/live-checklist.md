@@ -434,3 +434,15 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Kumo docked bottom-right: drag a file onto Kumo. Every drop choice is fully on screen (fanned up-left), the name above the cursor is never cut off.
 - [ ] Same with Kumo docked top-left and bottom-left, and with 6 drop actions in Settings.
 - [ ] Kumo docked in a corner: open the Teko menu in each style (Ring, Arc, Dial). No choice is cut off; the selected choice's name does not cover another choice.
+
+## Kumo drop: your own ring actions (0.24.0)
+- [ ] Settings > Kumo > Actions in the ring shows 6 seats in ring order. Click a seat: its editor opens below. Earlier / Later and dragging a seat change the order; the ring follows on the next drag.
+- [ ] Rename a built-in (Zip -> "Pack it"): the ring tag and Ask Kumo's "All actions" say "Pack it". Original name brings "Zip" back.
+- [ ] Shred's seat holds the undo window; Tidy up's seat takes one folder (empty = by file type). A Tidy up then moves into that folder.
+- [ ] Fill all 6 seats: no Add seat is left. Remove one: it can be added back from the free seat. Reset to default needs a second click and deletes your own actions.
+- [ ] New: Ask AI with name "3-line summary" and a prompt. Drop a PDF on it: a small chat rises beside Kumo with the file and the prompt, the answer types in, then "Want to dig deeper? Open in Chat" slides up.
+- [ ] Open in Chat (or the corner button): the small chat grows smoothly into the normal chat in the middle of the screen, same messages, History and the photo/file/screenshot buttons fade in. No flicker or jump at the end.
+- [ ] Ask AI on a picture, a Word file, a text file and a folder; on a video the AI petal is dimmed.
+- [ ] Alt+Q while the small chat is open: closes it; Alt+Q again opens it full size with the same chat.
+- [ ] New: Open with a program "code" (or "paint"): drop a file on it, it opens in that program. A wrong program name says Kumo couldn't find it.
+- [ ] Kumo docked top-left: the small chat opens below Kumo, inside the screen. At 150% scale it is the same size on screen.

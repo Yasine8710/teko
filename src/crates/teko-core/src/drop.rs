@@ -1,7 +1,8 @@
 //! Kumo drop: what Kumo offers for a file or folder dragged onto it, and the plain file work
 //! behind each action. No Windows API here: the app does OCR, speech and the clipboard.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -372,17 +373,82 @@ pub fn text_of(path: &Path, kind: Kind) -> Option<String> {
     Some(text[..end].to_string())
 }
 
-/// The ring a settings file asks for: known actions only, no repeats, at most `MAX_RING`.
-pub fn ring(saved: &[String]) -> Vec<&'static str> {
-    let mut out: Vec<&'static str> = Vec::new();
-    for s in saved {
-        if let Some(a) = ACTIONS.iter().find(|a| **a == s.as_str()) {
-            if !out.contains(a) && out.len() < MAX_RING {
-                out.push(a);
-            }
+/// Longest name in the ring, in characters.
+pub const MAX_NAME: usize = 24;
+pub const MAX_PROMPT: usize = 2000;
+pub const MAX_PROGRAM: usize = 260;
+
+/// An action the person made in Settings > Kumo. `kind` is "ai" (the prompt runs on the dropped
+/// files in a small chat) or "open" (the files open with `program`). Ids are `own1`..`own6`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Own {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub prompt: String,
+    pub program: String,
+}
+
+fn is_own_id(id: &str) -> bool {
+    id.strip_prefix("own")
+        .and_then(|n| n.parse::<usize>().ok())
+        .is_some_and(|n| (1..=MAX_RING).contains(&n))
+}
+
+fn cut(s: &str, max: usize) -> String {
+    s.trim()
+        .chars()
+        .take(max)
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
+/// Can the person's own action of `kind` ("ai" or "open") take a `k`? Ask AI needs something
+/// the chat can read; Open with works on anything.
+pub fn own_supports(kind: &str, k: Kind) -> bool {
+    match kind {
+        "ai" => matches!(
+            k,
+            Kind::Pdf | Kind::Doc | Kind::Img | Kind::Txt | Kind::Folder
+        ),
+        "open" => true,
+        _ => false,
+    }
+}
+
+/// Cleans what Settings saved for the ring: known built-ins and complete own actions only, no
+/// repeats, at most `MAX_RING`; own actions not in the ring are gone (removing one deletes it);
+/// names, prompts and programs are trimmed to their limits; renames only for built-ins.
+pub fn tidy_ring(ring: &mut Vec<String>, own: &mut Vec<Own>, names: &mut BTreeMap<String, String>) {
+    let mut seen: Vec<String> = Vec::new();
+    own.retain_mut(|o| {
+        o.name = cut(&o.name, MAX_NAME);
+        o.prompt = cut(&o.prompt, MAX_PROMPT);
+        o.program = cut(&o.program, MAX_PROGRAM);
+        let whole = match o.kind.as_str() {
+            "ai" => !o.prompt.is_empty(),
+            "open" => !o.program.is_empty(),
+            _ => false,
+        };
+        let keep = whole && !o.name.is_empty() && is_own_id(&o.id) && !seen.contains(&o.id);
+        seen.push(o.id.clone());
+        keep
+    });
+    let mut out: Vec<String> = Vec::new();
+    for id in ring.iter() {
+        let known = ACTIONS.contains(&id.as_str()) || own.iter().any(|o| &o.id == id);
+        if known && !out.contains(id) && out.len() < MAX_RING {
+            out.push(id.clone());
         }
     }
-    out
+    *ring = out;
+    own.retain(|o| ring.contains(&o.id));
+    names.retain(|id, n| {
+        *n = cut(n, MAX_NAME);
+        ACTIONS.contains(&id.as_str()) && !n.is_empty()
+    });
 }
 
 #[cfg(test)]
@@ -603,15 +669,71 @@ mod tests {
         fs::remove_dir_all(d).unwrap();
     }
 
+    fn own(id: &str, kind: &str) -> Own {
+        Own {
+            id: id.into(),
+            name: format!("  {id} name  "),
+            kind: kind.into(),
+            prompt: "Summarize it.".into(),
+            program: "code".into(),
+        }
+    }
+
     #[test]
-    fn ring_keeps_known_unique_actions_up_to_six() {
+    fn the_ring_keeps_known_unique_actions_up_to_six_and_drops_loose_own_ones() {
         let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
-        assert_eq!(
-            ring(&s(&["zip", "bogus", "zip", "shred"])),
-            ["zip", "shred"]
-        );
-        assert_eq!(ring(&s(&ACTIONS)).len(), 6);
+        let mut names = BTreeMap::new();
+        let mut ring = s(&["zip", "bogus", "zip", "shred", "own2"]);
+        let mut mine = vec![own("own2", "ai"), own("own3", "open")];
+        tidy_ring(&mut ring, &mut mine, &mut names);
+        assert_eq!(ring, ["zip", "shred", "own2"]);
+        assert_eq!(mine.len(), 1, "own3 is not in the ring, so it is gone");
+        assert_eq!(mine[0].name, "own2 name");
+
+        let mut ring = s(&["shred", "tidy", "zip", "copypath", "text", "read", "own1"]);
+        let mut mine = vec![own("own1", "ai")];
+        tidy_ring(&mut ring, &mut mine, &mut names);
+        assert_eq!(ring.len(), MAX_RING, "a seventh action never fits");
+        assert!(mine.is_empty());
+    }
+
+    #[test]
+    fn half_made_own_actions_and_odd_names_are_dropped() {
+        let mut names = BTreeMap::from([
+            ("zip".to_string(), format!("  {}  ", "Z".repeat(40))),
+            ("own1".to_string(), "x".to_string()),
+            ("tidy".to_string(), "   ".to_string()),
+        ]);
+        let mut no_prompt = own("own1", "ai");
+        no_prompt.prompt = " ".into();
+        let mut no_program = own("own2", "open");
+        no_program.program = String::new();
+        let mut mine = vec![
+            no_prompt,
+            no_program,
+            own("own3", "shell"),
+            own("own9", "ai"),
+            own("own4", "ai"),
+            own("own4", "open"),
+        ];
+        let mut ring: Vec<String> = ["own1", "own2", "own3", "own9", "own4"]
+            .iter()
+            .map(|x| x.to_string())
+            .collect();
+        tidy_ring(&mut ring, &mut mine, &mut names);
+        assert_eq!(ring, ["own4"]);
+        assert_eq!(mine.len(), 1);
+        assert_eq!(mine[0].kind, "ai", "the first own4 wins");
+        assert_eq!(names.len(), 1);
+        assert_eq!(names["zip"].chars().count(), MAX_NAME);
+    }
+
+    #[test]
+    fn what_each_action_can_take() {
         assert!(supports("text", Kind::Img) && !supports("text", Kind::Video));
         assert!(!supports("zip", Kind::Zip));
+        assert!(own_supports("ai", Kind::Pdf) && own_supports("ai", Kind::Folder));
+        assert!(!own_supports("ai", Kind::Video) && !own_supports("ai", Kind::Exe));
+        assert!(own_supports("open", Kind::Video) && !own_supports("run", Kind::Txt));
     }
 }

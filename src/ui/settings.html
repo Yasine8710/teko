@@ -67,8 +67,51 @@
   .life-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px 20px; margin-top: 12px; }
   .life-groups h4 { margin: 0 0 4px; font-size: 11.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
   .life-groups label { display: flex; gap: 8px; align-items: center; padding: 3px 0; font-size: 13px; }
-  .drop-ring { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 4px 20px; margin-top: 10px; }
-  .drop-ring label { display: flex; gap: 8px; align-items: center; padding: 3px 0; font-size: 13px; }
+  /* Settings > Kumo > Actions in the ring: 6 seats in ring order, then the seat's editor. */
+  .seats-wrap { width: 100%; }
+  .seats-top { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
+  .meter { display: flex; gap: 4px; align-items: center; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+  .meter i { width: 14px; height: 6px; border-radius: 3px; background: var(--line-strong); }
+  .meter i.on { background: var(--accent); }
+  .seats { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin: 16px 0 2px; }
+  .seat { font: inherit; color: var(--text); background: none; border: 0; padding: 6px 2px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 6px; border-radius: 16px; position: relative; min-width: 0; }
+  .seat .dot { width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); border: 2px solid transparent; transition: transform 0.15s, border-color 0.15s; }
+  .seat .dot .ic { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .seat.red .dot { background: var(--oops-soft); color: var(--oops); }
+  .seat.free .dot { background: none; border: 2px dashed var(--line-strong); color: var(--muted); }
+  .seat.free:disabled { cursor: default; }
+  .seat:not(:disabled):hover .dot { transform: translateY(-2px); }
+  .seat[aria-pressed="true"] .dot { border-color: var(--accent); }
+  .seat .nm { font-size: 12.5px; text-align: center; line-height: 1.25; overflow-wrap: anywhere; max-width: 100%; }
+  .seat.free .nm { color: var(--muted); }
+  .seat .own { position: absolute; top: 0; inset-inline-end: calc(50% - 34px); font-size: 10px; font-weight: 700; background: var(--accent); color: var(--on-accent); border-radius: 999px; padding: 1px 6px; }
+  .seat.dragging .dot { opacity: 0.4; }
+  .seat.over .dot { border-color: var(--accent); border-style: solid; }
+  .seats-note, .seat-panel .hint { font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+  .seats-note { margin: 8px 0 0; }
+  .seat-panel .hint { margin-top: 4px; }
+  .link { font: inherit; font-size: inherit; background: none; border: 0; color: var(--accent); cursor: pointer; padding: 0; text-decoration: underline; }
+  .seat-panel { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 14px; }
+  .seat-panel:empty { display: none; }
+  .seat-panel h3 { margin: 0 0 2px; font-size: 15px; }
+  .seat-panel .sub { color: var(--muted); font-size: 12.5px; margin: 0 0 4px; }
+  .seat-panel label.f { display: block; font-size: 12.5px; font-weight: 600; margin: 12px 0 4px; }
+  .seat-panel input[type="text"], .seat-panel textarea, .seat-panel select { width: 100%; }
+  .seat-panel textarea { min-height: 84px; resize: vertical; }
+  .seat-panel .err { font-size: 12.5px; color: var(--oops); margin-top: 6px; }
+  .seat-acts { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; align-items: center; }
+  .seat-acts .sp { flex: 1; }
+  .kind { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 3px; flex-wrap: wrap; }
+  .kind button { font: inherit; font-size: 13px; border: 0; background: none; color: var(--muted); padding: 6px 14px; border-radius: 999px; cursor: pointer; }
+  .kind button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+  .pickgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; margin-top: 10px; }
+  .pickgrid button { font: inherit; font-size: 13px; display: flex; gap: 10px; align-items: center; text-align: start; padding: 9px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--text); cursor: pointer; min-height: 46px; }
+  .pickgrid button:hover { border-color: var(--accent); }
+  .pickgrid .pi { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); flex: none; }
+  .pickgrid .pi .ic { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .pickgrid .new { border-style: dashed; color: var(--accent); }
+  .confirm { background: var(--oops-soft); border-radius: 14px; padding: 12px 14px; margin-top: 14px; font-size: 13px; }
+  @media (max-width: 560px) { .seats { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
   .life-show { display: block; }
   #life-moves { display: grid; gap: 10px; margin-top: 10px; }
   #life-moves .group { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
@@ -431,11 +474,12 @@
       </div>
     </div>
     <div class="row drop-more">
-      <div style="width: 100%"><div class="label" id="drop-ring-label" data-i18n="set.drop_ring"></div><div class="help" id="drop-ring-help"></div><div class="drop-ring" id="drop-ring" role="group" aria-labelledby="drop-ring-label"></div></div>
-    </div>
-    <div class="row drop-more">
-      <div><label class="label" for="pebble_drop_undo" data-i18n="set.drop_undo"></label><div class="help" data-i18n="set.drop_undo.help"></div></div>
-      <div class="ctl"><select id="pebble_drop_undo"><option value="0"></option><option value="3"></option><option value="5"></option><option value="10"></option></select></div>
+      <div class="seats-wrap">
+        <div class="seats-top"><div><div class="label" id="drop-ring-label" data-i18n="set.drop_ring"></div><div class="help" data-i18n="set.drop_seats.help"></div></div><div class="meter" id="drop-meter" aria-live="polite"></div></div>
+        <div class="seats" id="drop-seats" role="group" aria-labelledby="drop-ring-label"></div>
+        <p class="seats-note"><span data-i18n="set.drop_always"></span> <button class="link" id="drop-reset" type="button"></button></p>
+        <div class="seat-panel" id="drop-panel"></div>
+      </div>
     </div>
     </div></div>
     <div class="grp"><h2 data-i18n="set.grp.personality"></h2><div class="gcard">

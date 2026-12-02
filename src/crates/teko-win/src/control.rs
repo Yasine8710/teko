@@ -275,6 +275,22 @@ fn placement(h: HWND) -> WINDOWPLACEMENT {
     p
 }
 
+/// Moves and sizes one of Teko's own windows in a single step (physical pixels), so a window
+/// that grows frame by frame never shows a moved-but-not-resized frame.
+pub fn set_bounds(target: isize, x: i32, y: i32, w: i32, h: i32) {
+    unsafe {
+        let _ = SetWindowPos(
+            hwnd(target),
+            None,
+            x,
+            y,
+            w,
+            h,
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+    }
+}
+
 /// Acts on the window; returns what undoes it (not for Close).
 pub fn window(target: isize, a: WindowAction) -> Plain<Option<Undo>> {
     if a == WindowAction::ShowDesktop {
@@ -623,6 +639,52 @@ pub fn open(target: &str) -> Plain<String> {
     }
 }
 
+/// Where `program` (from Settings: a full path, an alias, an App Paths name or a Start menu
+/// name) lives, best guess first; None when Windows has nothing by that name.
+pub fn find_program(program: &str) -> Option<String> {
+    let p = program.trim().trim_matches('"');
+    if p.is_empty() {
+        return None;
+    }
+    if p.contains(['\\', '/']) {
+        return Path::new(p).is_file().then(|| p.to_string());
+    }
+    let lower = p.to_lowercase();
+    if let Some((_, to)) = ALIASES.iter().find(|(name, _)| *name == lower) {
+        // the shell: and ms-settings: aliases are places, not programs
+        return to.ends_with(".exe").then(|| to.to_string());
+    }
+    let exe = lower
+        .strip_suffix(".exe")
+        .unwrap_or(&lower)
+        .replace(' ', "");
+    if app_paths_has(&exe) {
+        return Some(format!("{exe}.exe"));
+    }
+    start_menu_shortcuts()
+        .into_iter()
+        .map(|(n, path)| (match_score(&n, p), n.len(), path))
+        .filter(|(s, _, _)| *s > 0)
+        .max_by_key(|(s, len, _)| (*s, std::cmp::Reverse(*len)))
+        .map(|(_, _, path)| path.to_string_lossy().into_owned())
+}
+
+/// The dropped `paths` as one argument line, each quoted (Windows paths never hold a quote).
+pub fn quoted(paths: &[PathBuf]) -> String {
+    paths
+        .iter()
+        .map(|p| format!("\"{}\"", p.to_string_lossy()))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Opens `paths` with `program` through the shell (no command line, so nothing in a file name
+/// is run). Err when the program cannot be found or Windows refuses.
+pub fn open_with(program: &str, paths: &[PathBuf]) -> Plain<()> {
+    let exe = find_program(program).ok_or("I couldn't find that program.")?;
+    shell_open(&exe, Some(&quoted(paths)))
+}
+
 // ---------------------------------------------------------------- files
 
 const RUNNABLE: [&str; 10] = [
@@ -835,6 +897,25 @@ pub fn set_hidden(path: &Path, hidden: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn programs_for_open_with_are_found_by_alias_path_or_not_at_all() {
+        assert_eq!(find_program("Notepad").as_deref(), Some("notepad.exe"));
+        assert_eq!(find_program(" paint ").as_deref(), Some("mspaint.exe"));
+        assert_eq!(find_program("documents"), None, "a place, not a program");
+        assert_eq!(find_program(r"C:\nowhere\no-such-app.exe"), None);
+        assert_eq!(find_program("zq-no-such-program-91"), None);
+        assert_eq!(find_program("  "), None);
+        let me = std::env::current_exe().unwrap();
+        assert_eq!(
+            find_program(&format!("\"{}\"", me.display())),
+            Some(me.display().to_string())
+        );
+        assert_eq!(
+            quoted(&[PathBuf::from(r"C:\a b\r&d.pdf"), PathBuf::from(r"D:\x")]),
+            r#""C:\a b\r&d.pdf" "D:\x""#
+        );
+    }
 
     #[test]
     fn files_are_written_inside_the_folder_and_never_over_the_persons_own() {

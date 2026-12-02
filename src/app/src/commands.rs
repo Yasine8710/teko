@@ -161,6 +161,7 @@ pub fn save_settings(
     let old = state.0.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let mut new = keep_server_fields(&old, new);
     new.actions.tidy();
+    new.tidy_drop();
     shortcut::rebind_all(&app, &old, &new)?;
     if let Err(e) = settings::save(&settings::default_path(), &new) {
         if let Err(rollback) = shortcut::rebind_all(&app, &new, &old) {

@@ -103,4 +103,25 @@ mod tests {
             "only the IPC host may use http"
         );
     }
+
+    /// Ask's Enter (`bubble::run_action`, a sync command) froze the app on a typed job: it built
+    /// the command window inside the WebView2 callback. Every call that opens the command window
+    /// from a command must go through `off_callback`.
+    #[test]
+    fn a_typed_job_opens_the_command_window_off_the_callback() {
+        let src = include_str!("bubble.rs");
+        let calls: Vec<usize> = src
+            .match_indices("agent::from_text(")
+            .map(|(i, _)| i)
+            .collect();
+        assert!(!calls.is_empty(), "Ask still hands jobs to the command");
+        for i in calls {
+            let before = &src[i.saturating_sub(160)..i];
+            assert!(
+                before.contains("off_callback(move ||"),
+                "from_text called on the callback thread: {}",
+                &src[i.saturating_sub(160)..i + 20]
+            );
+        }
+    }
 }

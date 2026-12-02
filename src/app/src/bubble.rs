@@ -625,7 +625,9 @@ pub fn run_action(app: AppHandle, id: u64, action: Action) -> Result<(), String>
             .map(|x| x.hwnd);
         if let Some(hwnd) = job.filter(|_| teko_core::command::is_job(question)) {
             close(&app);
-            crate::agent::from_text(&app, question.trim().to_string(), hwnd);
+            // from_text opens the command window: never inside this command's WebView2 callback.
+            let (app, job) = (app.clone(), question.trim().to_string());
+            crate::lock::off_callback(move || crate::agent::from_text(&app, job, hwnd));
             return Ok(());
         }
     }

@@ -12,8 +12,8 @@ pub struct Glide {
 }
 
 /// Shortest and longest glide (milliseconds): quick, but slow enough for the eye to follow.
-pub const MIN_MS: u32 = 240;
-pub const MAX_MS: u32 = 620;
+pub const MIN_MS: u32 = 150;
+pub const MAX_MS: u32 = 380;
 
 /// Plans the glide from `from` to `to`: longer trips take longer, and the path bends a little to
 /// one side (at most 60 px) so it reads as a hand moving, not a jump.
@@ -28,7 +28,7 @@ pub fn plan(from: (i32, i32), to: (i32, i32)) -> Glide {
             ms: 0,
         };
     }
-    let ms = (200.0 + d * 0.45).clamp(f64::from(MIN_MS), f64::from(MAX_MS)) as u32;
+    let ms = (120.0 + d * 0.3).clamp(f64::from(MIN_MS), f64::from(MAX_MS)) as u32;
     let bend = (d * 0.14).min(60.0);
     let (nx, ny) = (-dy / d, dx / d);
     let mid = (

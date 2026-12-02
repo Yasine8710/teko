@@ -221,7 +221,26 @@ Give every step you can do on THIS screen, in order (up to 8): fill several boxe
 For \"type\", target is the text box and \"text\" is the exact text; set \"clear\" true only when the box already holds text that must be replaced. Read questions, instructions and content from the picture and write real, correct answers. \
 When what you need is not in view (the next question, the rest of the page, a button at the bottom), scroll: \"do\": \"scroll\" with \"dir\", and as target the area to scroll (a list or panel) or null for the page. Scroll again until you find it; never repeat a step that did not change anything. \
 Point only at numbers from the list; never invent numbers. Still list buttons that send, submit, pay, delete or post: Teko asks the person before pressing them. Never type passwords or payment details. \
-Set \"done\" to true, with no steps, only when the goal is reached. Write \"say\" in the person's language.";
+Lessons and tours (\"teach me\", \"show me around\", \"explain\", \"tutorial\", \"how does this site work\"): use \"do\": \"explain\" with as target the part to explain and as \"say\" one or two short sentences on what it is and what it is for. Teko moves the pointer there, writes your words beside it, waits, then goes on by itself, so explain every important part on THIS screen in reading order (up to 8 steps), then click the control that opens the next section (a tab, a menu) and explain that section on the next screen. Do not click just to explain something; never leave the site or open things the lesson does not need. Set \"done\" when the main sections are explained. Set \"done\" to true, with no steps, only when the goal is reached. Write \"say\" in the person's language.";
+
+/// How long the step text takes to write itself in (ms), whatever the animation: the overlay
+/// stretches its animation to this, and Teko waits for it before going on.
+pub fn type_ms(say: &str) -> u64 {
+    (250 + 18 * say.chars().count() as u64).min(2600)
+}
+
+/// After an explanation is written, it stays this long before Teko moves on (the owner's 3 s).
+pub const HOLD_MS: u64 = 3000;
+
+/// The `guide_text` setting: how the step text writes itself in. Anything unknown is the default.
+pub fn text_style(s: &str) -> &'static str {
+    match s {
+        "typewriter" => "typewriter",
+        "words" => "words",
+        "decode" => "decode",
+        _ => "stream",
+    }
+}
 
 /// Most steps taken from one reply in Do it for me: a whole form can be filled from one look.
 pub const MAX_DO_STEPS: usize = 8;
@@ -243,6 +262,8 @@ pub enum Act {
     Scroll(i32),
     /// Press keys the way a person moves around a page: one of KEYS ("tab", "pagedown"...).
     Key(&'static str),
+    /// A tour stop: glide to the control, write what it is beside it, wait, go on. No press.
+    Explain,
 }
 
 impl Act {
@@ -254,6 +275,7 @@ impl Act {
             Act::Type { .. } => "type",
             Act::Scroll(_) => "scroll",
             Act::Key(_) => "press",
+            Act::Explain => "explain",
         }
     }
 }
@@ -305,7 +327,7 @@ pub fn allowed(el: &Element, act: &Act, title: &str) -> Allowed {
 /// box leave the rest where it was.
 pub fn looks_again(el: Option<&Element>, act: &Act) -> bool {
     match act {
-        Act::Type { .. } => false,
+        Act::Type { .. } | Act::Explain => false,
         Act::Scroll(_) => true,
         Act::Key(k) => !matches!(*k, "tab" | "shift+tab"),
         Act::Point => el.is_some(),
@@ -414,6 +436,7 @@ fn act_of(s: &Value, target: Option<u32>) -> Act {
                 None => Act::Point,
             }
         }
+        "explain" => Act::Explain,
         _ if target.is_none() => Act::Point,
         "click" => Act::Click,
         "type" => match s["text"]
@@ -739,6 +762,58 @@ mod tests {
             select(&[off]).is_empty(),
             "off-screen is left out even without a window"
         );
+    }
+
+    #[test]
+    fn a_tour_explains_many_parts_from_one_look_and_never_presses_them() {
+        let els = select(&[raw("Code", "TabItem", 0), raw("Issues", "TabItem", 40)]);
+        let r = parse_do(
+            r#"{"steps": [
+                {"say": "Every file lives here.", "target": 1, "do": "explain"},
+                {"say": "The to-do list.", "target": 2, "do": "explain"},
+                {"say": "This whole page is the project.", "target": null, "do": "explain"},
+                {"say": "Open Issues", "target": 2, "do": "click"}
+            ]}"#,
+            &els,
+        )
+        .unwrap();
+        let acts: Vec<_> = r.steps.iter().map(|s| s.act.clone()).collect();
+        assert_eq!(
+            acts,
+            vec![Act::Explain, Act::Explain, Act::Explain, Act::Click]
+        );
+        assert_eq!(
+            r.steps[2].target, None,
+            "a stop without a control is still explained"
+        );
+        let tab = &els[0];
+        assert!(
+            !looks_again(Some(tab), &Act::Explain),
+            "explaining changes nothing on screen: the next stop needs no new look"
+        );
+        assert!(looks_again(Some(tab), &Act::Click));
+        assert_eq!(Act::Explain.label(), "explain");
+    }
+
+    #[test]
+    fn text_writes_in_quickly_and_waits_the_owners_three_seconds() {
+        assert_eq!(type_ms(""), 250);
+        assert!(
+            type_ms(&"a".repeat(80)) < 1800,
+            "a normal sentence is written in under 2 s"
+        );
+        assert_eq!(type_ms(&"a".repeat(900)), 2600, "long text is capped");
+        assert_eq!(HOLD_MS, 3000);
+        for (set, got) in [
+            ("typewriter", "typewriter"),
+            ("words", "words"),
+            ("decode", "decode"),
+            ("stream", "stream"),
+            ("", "stream"),
+            ("bubble", "stream"),
+        ] {
+            assert_eq!(text_style(set), got);
+        }
     }
 
     #[test]

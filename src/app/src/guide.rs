@@ -31,7 +31,7 @@ const NODES: usize = 600;
 /// How long one step waits for the person before Teko gives up.
 const WAIT: Duration = Duration::from_secs(90);
 /// Let the voice command card settle before the first pointer appears.
-const SETTLE: Duration = Duration::from_millis(1200);
+const SETTLE: Duration = Duration::from_millis(600);
 /// How long the closing card stays.
 const LINGER: Duration = Duration::from_millis(3200);
 /// A click this close to a control (pixels) still counts as a click on it.
@@ -41,7 +41,7 @@ const PEBBLE: i32 = 96;
 /// Kumo's flight beside a control takes about 300 ms and a squash: then it looks at the control.
 const LANDED: Duration = Duration::from_millis(420);
 /// Do it for me: after a press that changes the screen, before it is read again.
-const AFTER_ACT: Duration = Duration::from_millis(300);
+const AFTER_ACT: Duration = Duration::from_millis(200);
 /// Longest edge of the window picture sent in Do it for me (pixels).
 const PICTURE_EDGE: u32 = 1024;
 /// A window read ahead (while the AI plans the job) is used when it is this fresh.
@@ -313,6 +313,7 @@ fn drive(
         app,
         id,
         style: Style::from_setting(&s.guide_style),
+        text: guide::text_style(&s.guide_text),
         presses: 0,
         put: None,
         origin: PhysicalPosition::new(0, 0),
@@ -395,6 +396,22 @@ fn drive(
                         return End::Notice(e);
                     }
                 }
+                (Act::Explain, _) => {
+                    // A tour stop: glide there, the text writes itself in, it stays HOLD_MS, go on.
+                    let at = el
+                        .as_ref()
+                        .map(|e| (e.x + (e.w / 2).min(40), e.y + e.h * 5 / 8))
+                        .or(anchor)
+                        .unwrap_or_else(|| input::cursor_pos().unwrap_or((0, 0)));
+                    d.stage(at);
+                    if let Err(end) = d.glide_to(at) {
+                        return end;
+                    }
+                    d.show(n, step, el.as_ref(), frame, at);
+                    if let Some(end) = d.pause(guide::type_ms(&step.say) + guide::HOLD_MS) {
+                        return end;
+                    }
+                }
                 (Act::Scroll(notches), _) => {
                     let at = anchor.unwrap_or_else(|| input::cursor_pos().unwrap_or((0, 0)));
                     d.show(n, step, None, frame, at);
@@ -454,12 +471,8 @@ fn drive(
                     let read = Duration::from_millis(
                         (900 + 25 * step.say.chars().count() as u64).min(2500),
                     );
-                    let until = Instant::now() + read;
-                    while Instant::now() < until {
-                        if let Some(end) = d.check() {
-                            return end;
-                        }
-                        std::thread::sleep(Duration::from_millis(30));
+                    if let Some(end) = d.pause(read.as_millis() as u64) {
+                        return end;
                     }
                 }
             }
@@ -483,6 +496,8 @@ struct Drive<'a> {
     app: &'a AppHandle,
     id: u64,
     style: Style,
+    /// How the step text writes itself in (setting `guide_text`).
+    text: &'static str,
     presses: usize,
     put: Option<(i32, i32)>,
     origin: PhysicalPosition<i32>,
@@ -523,6 +538,18 @@ impl Drive<'_> {
             .then(|| End::Notice("You moved the mouse, so I let go. Ask again to carry on.".into()))
     }
 
+    /// Waits `ms` while still noticing Esc, the mouse and newer runs.
+    fn pause(&mut self, ms: u64) -> Option<End> {
+        let until = Instant::now() + Duration::from_millis(ms);
+        while Instant::now() < until {
+            if let Some(end) = self.check() {
+                return Some(end);
+            }
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        None
+    }
+
     /// The spinning arc on the pointer while the AI looks at the window ("just wait").
     fn thinking(&mut self) {
         let at = input::cursor_pos().unwrap_or((0, 0));
@@ -555,6 +582,8 @@ impl Drive<'_> {
                 "by": "teko",
                 "drive": true,
                 "style": self.style.name(),
+                "text": self.text,
+                "type_ms": guide::type_ms(&step.say),
                 "read": 0,
                 "frame": frame.map_or(Value::Null, |(x, y, w, h)| json!({"x": x - o.x, "y": y - o.y, "w": w, "h": h})),
             }),
@@ -1018,6 +1047,8 @@ fn point_at(
                     By::Yours => json!("yours"),
                 },
                 "read": read.as_millis() as u64,
+                "text": guide::text_style(&s.guide_text),
+                "type_ms": guide::type_ms(&step.say),
                 // Do it for me: the window Teko is driving gets a glowing frame.
                 "frame": frame.map_or(Value::Null, |(x, y, w, h)| json!({
                     "x": x - origin.x, "y": y - origin.y, "w": w, "h": h,

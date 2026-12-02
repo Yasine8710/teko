@@ -5,6 +5,7 @@
 // devicePixelRatio.
 import { init, t, apply } from "../i18n.js";
 import * as drive from "./drive.js";
+import { typeOut } from "./typeout.js";
 
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
@@ -16,8 +17,11 @@ const TIP_W = 320;
 const LAND = 420;
 
 let timers = [];
+/** Stops the step text that is still writing itself in. */
+let stopType = () => {};
 
 function clear() {
+  stopType();
   timers.forEach(clearTimeout);
   timers = [];
   for (const id of ["ring", "tip", "end", "dim", "choose", "looking"]) $(id).classList.remove("on", "tap", "closing", "done");
@@ -128,7 +132,8 @@ function placeTip(r, from) {
 function show(p) {
   clear();
   $("num").textContent = t("guide.step", { n: p.n });
-  $("say").textContent = p.say;
+  // the step text writes itself in (setting guide_text), finishing in type_ms like Rust expects
+  stopType = typeOut($("say"), p.say, p.text, p.type_ms);
   badge(p.by);
   if (p.drive) document.body.dataset.style = p.style || "comet";
   frame(p.frame);

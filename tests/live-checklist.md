@@ -430,6 +430,13 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] If a step changes nothing, Teko tries another way once, then stops with "I'm stuck on this screen". teko.log shows "guide: step <kind> on <control kind>" per step.
 - [ ] Two monitors and 150% scale: the pointer lands on the right control, the drawing follows it.
 
+## Ask: tours and faster steps (0.27.0)
+- [ ] Open a project page on github.com, menu > Ask: "teach me how to use GitHub, step by step". The pointer glides to each part (Code, branch, Code button, commits, README, Issues, Pull requests...), stops, a ring lights the part, the explanation writes itself in beside it, stays about 3 s, then Teko moves on without asking. It only clicks to open the next section.
+- [ ] Settings > Voice > Step text: Glow stream is picked by default. Each button plays a sample line in its way (Glow stream, Typewriter with a caret, Word glow, Decode). The next tour uses the picked one.
+- [ ] Speed: glides feel quick (about 0.15-0.4 s) but still easy to follow; a tour of one screen runs from one AI look (teko.log: "guide: step explain" several times after one "guide: look took").
+- [ ] Moving the mouse or Esc during a tour stops it at once.
+- [ ] Windows "reduce animations" on: the step text appears at once.
+
 ## Kumo in a corner: choices stay on screen
 - [ ] Kumo docked bottom-right: drag a file onto Kumo. Every drop choice is fully on screen (fanned up-left), the name above the cursor is never cut off.
 - [ ] Same with Kumo docked top-left and bottom-left, and with 6 drop actions in Settings.

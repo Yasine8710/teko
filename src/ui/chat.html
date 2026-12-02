@@ -14,6 +14,7 @@
     --user-1: #6d86ff; --user-2: #4a64ec; --on-user: #ffffff; --rec: #c8324f;
     --clay: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 8px 20px rgba(60, 80, 160, 0.14), 0 1px 3px rgba(60, 80, 160, 0.14);
     --polaroid: #ffffff;
+    --rail: rgba(255, 255, 255, 0.5); --rail-line: rgba(74, 100, 236, 0.12);
   }
   :root[data-theme="dark"] {
     --sky-1: #141c42; --sky-2: #1d2550; --cloud: rgba(255, 255, 255, 0.06);
@@ -21,6 +22,7 @@
     --user-1: #8ea0ff; --user-2: #6d84ff; --on-user: #0d1230; --rec: #ff7d95;
     --clay: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 8px 20px rgba(0, 0, 0, 0.35), 0 1px 3px rgba(0, 0, 0, 0.3);
     --polaroid: #f4f5fb;
+    --rail: rgba(8, 12, 36, 0.32); --rail-line: rgba(255, 255, 255, 0.06);
   }
   html, body { height: 100%; overflow: hidden; background: transparent; }
   .frame { height: 100%; padding: 22px 26px 30px; }
@@ -31,7 +33,7 @@
   }
   .card.open { opacity: 1; transform: none; pointer-events: auto; transition: transform 0.5s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.3s ease-out; }
   .panel {
-    position: absolute; inset: 0; border-radius: 34px; overflow: hidden; display: flex; flex-direction: column;
+    position: absolute; inset: 0; border-radius: 34px; overflow: hidden; display: flex;
     color: var(--ink);
     background:
       radial-gradient(40% 16% at 18% 16%, var(--cloud), transparent 70%),
@@ -65,7 +67,8 @@
   .kumo[data-mood="thinking"] ~ .thought { opacity: 1; }
   @keyframes dot { 30% { transform: translateY(-4px); } }
 
-  header { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; padding: 14px 16px 8px; }
+  .main { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  header { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px; padding: 14px 16px 8px; }
   .mid { min-width: 0; }
   .right { display: flex; align-items: center; gap: 8px; }
   #title { font-weight: 800; font-size: 17px; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -172,18 +175,23 @@
   .rec.busy #rec-bars i { animation: wave 0.9s ease-in-out infinite; }
   .rec.busy .dot { background: var(--accent); }
 
-  /* the chats drawer */
-  .scrim { position: absolute; inset: 0; z-index: 3; background: rgba(15, 20, 50, 0.28); animation: fade 0.2s; }
+  /* the chats rail: always beside the full chat; the small chat has none */
+  .drawer { flex: none; width: 240px; display: flex; flex-direction: column; gap: 10px; padding: 18px 12px 14px; background: var(--rail); color: var(--ink); border-inline-end: 1px solid var(--rail-line); animation: fade 0.32s; }
   @keyframes fade { from { opacity: 0; } }
-  .drawer { position: absolute; top: 0; bottom: 0; inset-inline-start: 0; width: min(330px, 86%); z-index: 4; display: flex; flex-direction: column; gap: 10px; padding: 18px 14px 14px; background: var(--surface); color: var(--text); box-shadow: 0 0 40px rgba(20, 30, 80, 0.3); border-radius: 0 28px 28px 0; animation: slidein 0.3s cubic-bezier(0.16, 1, 0.3, 1); }
-  @keyframes slidein { from { transform: translateX(-100%); } }
-  .dtop { display: flex; align-items: center; justify-content: space-between; }
-  .dtop b { font-size: 16px; }
-  .drawer .ico { box-shadow: none; background: var(--fill); width: 32px; height: 32px; }
+  .dtop b { font-size: 15px; padding-inline-start: 6px; }
   #new { justify-content: center; border-radius: 999px; height: 40px; }
   #search { border-radius: 999px; }
   #list { flex: 1; overflow-y: auto; display: grid; gap: 2px; align-content: start; margin: 0 -6px; padding: 0 6px; }
-  .item { display: block; width: 100%; text-align: start; background: none; border: 0; color: var(--text); font: 13.5px var(--font); padding: 9px 12px; border-radius: 14px; cursor: pointer; }
+  .item { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 10px; width: 100%; text-align: start; background: none; border: 0; color: var(--ink); font: 13.5px var(--font); padding: 7px 8px; border-radius: 14px; cursor: pointer; }
+  .item .ext { grid-row: span 2; width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center; font: 800 8.5px var(--font); color: #fff; background: #6e56cf; }
+  .item .ext[data-k="dir"] { background: #d9932b; }
+  .item .ext[data-k="pdf"] { background: #d1343f; }
+  .item .ext[data-k="docx"], .item .ext[data-k="doc"] { background: #2f5bd3; }
+  .item .ext[data-k="xlsx"], .item .ext[data-k="csv"] { background: #1f8a55; }
+  .item .ext[data-k="pptx"] { background: #c8501a; }
+  .item .ext[data-k="img"] { background: #2e9c82; }
+  .item .ext[data-k="chat"] { background: var(--user-2); }
+  .item .ext svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
   .item:hover { background: var(--hover); }
   .item[aria-current="true"] { background: var(--accent-soft); }
   .item .t { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -203,7 +211,7 @@
 
   /* The small chat a Kumo drop opens beside Kumo. Rust grows the window into the full chat over
      320 ms (chat_grow) while these sizes ease back to the full ones in step. */
-  .frame, header, #title, #msgs, .composer, .ico, .kumo, .act, .field, .panel, .msg, #hist { transition-duration: 0.32s; transition-timing-function: cubic-bezier(0.33, 1, 0.68, 1); }
+  .frame, header, #title, #msgs, .composer, .ico, .kumo, .act, .field, .panel, .msg { transition-duration: 0.32s; transition-timing-function: cubic-bezier(0.33, 1, 0.68, 1); }
   .frame { transition-property: padding; }
   header, .composer, #msgs { transition-property: padding, gap; }
   #title { transition-property: font-size; }
@@ -215,7 +223,6 @@
   body.small .frame { padding: 10px 12px 16px; }
   body.small .panel { border-radius: 26px; }
   body.small header { padding: 10px 10px 4px; gap: 8px; }
-  body.small #hist { width: 0; margin-inline-end: -8px; opacity: 0; pointer-events: none; }
   body.small #title { font-size: 14.5px; }
   body.small #sub { font-size: 11.5px; }
   body.small .ico { width: 32px; height: 32px; }
@@ -232,7 +239,7 @@
   .offer svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   @keyframes offer { from { opacity: 0; transform: translateY(14px) scale(0.96); } }
   @media (prefers-reduced-motion: reduce) {
-    .frame, header, #title, #msgs, .composer, .ico, .kumo, .act, .field, .panel, .msg, #hist { transition: none; }
+    .frame, header, #title, #msgs, .composer, .ico, .kumo, .act, .field, .panel, .msg { transition: none; }
     .offer { animation: none; }
     .card, .card.open { transform: none; transition: opacity 0.15s; }
     .turn, .note, .tile, .kumo .art, .kumo::before, .kumo::after, .drawer, .thought i { animation: none !important; }
@@ -244,8 +251,26 @@
 <div class="frame">
 <div class="card" id="card">
   <div class="panel" id="main">
+    <aside class="drawer" id="drawer">
+      <div class="dtop"><b data-i18n="chat.hist"></b></div>
+      <button class="btn primary" id="new" data-i18n="chat.new"></button>
+      <input type="search" id="search" data-i18n-placeholder="chat.search" autocomplete="off" spellcheck="false">
+      <div id="list" role="list"></div>
+      <div class="this" id="this">
+        <span class="lbl" data-i18n="chat.this"></span>
+        <div class="model">
+          <select id="model" data-i18n-title="chat.model"></select>
+          <input type="text" id="model-text" hidden autocomplete="off" spellcheck="false" data-i18n-title="chat.model">
+        </div>
+        <div class="btns">
+          <button class="btn quiet" id="rename" data-i18n="chat.rename" hidden></button>
+          <button class="btn quiet danger" id="delete" data-i18n="chat.delete" hidden></button>
+        </div>
+      </div>
+      <button class="btn quiet danger" id="wipe" data-i18n="chat.wipe"></button>
+    </aside>
+    <div class="main">
     <header>
-      <button class="ico" id="hist" data-i18n-title="chat.hist" data-i18n-aria-label="chat.hist"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2"/></svg></button>
       <div class="mid">
         <div id="title"></div>
         <input type="text" id="title-edit" hidden maxlength="120" autocomplete="off">
@@ -282,25 +307,7 @@
         <button class="act stop" id="stop" hidden data-i18n-title="chat.stop" data-i18n-aria-label="chat.stop"><svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></svg></button>
       </div>
     </div>
-    <div class="scrim" id="scrim" hidden></div>
-    <aside class="drawer" id="drawer" hidden>
-      <div class="dtop"><b data-i18n="chat.hist"></b><button class="ico" id="dclose" data-i18n-title="chat.close" data-i18n-aria-label="chat.close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
-      <button class="btn primary" id="new" data-i18n="chat.new"></button>
-      <input type="search" id="search" data-i18n-placeholder="chat.search" autocomplete="off" spellcheck="false">
-      <div id="list" role="list"></div>
-      <div class="this" id="this">
-        <span class="lbl" data-i18n="chat.this"></span>
-        <div class="model">
-          <select id="model" data-i18n-title="chat.model"></select>
-          <input type="text" id="model-text" hidden autocomplete="off" spellcheck="false" data-i18n-title="chat.model">
-        </div>
-        <div class="btns">
-          <button class="btn quiet" id="rename" data-i18n="chat.rename" hidden></button>
-          <button class="btn quiet danger" id="delete" data-i18n="chat.delete" hidden></button>
-        </div>
-      </div>
-      <button class="btn quiet danger" id="wipe" data-i18n="chat.wipe"></button>
-    </aside>
+    </div>
     <div class="drop" id="drop" hidden data-i18n="chat.drop"></div>
   </div>
 </div>

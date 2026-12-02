@@ -1,5 +1,5 @@
 // Chat window (Kumo Sky): Kumo on top of the card, the conversation, a composer for text, photos,
-// files and voice notes, and a drawer with your chats.
+// files and voice notes, and a rail with your chats.
 // Every piece of message text is shown with textContent, so nothing a model or a file says can
 // inject markup. The only HTML set from outside is the mascot SVG that Teko draws itself.
 import { init, t, apply } from "../i18n.js";
@@ -292,18 +292,22 @@ function setHeader() {
   $("title").title = $("rename").hidden ? "" : t("chat.rename");
 }
 
-// ---------- drawer: thread list and search ----------
+// ---------- rail: thread list and search ----------
 
-function openDrawer() {
-  $("drawer").hidden = false;
-  $("scrim").hidden = false;
-  refreshList();
-  $("search").focus();
-}
+const CHAT_ICON = '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4.2A8 8 0 1 1 20 12z"/></svg>';
 
-function closeDrawer() {
-  $("drawer").hidden = true;
-  $("scrim").hidden = true;
+/** A chat's icon from what started it: a dropped folder, a file's type, a picture, or plain words. */
+function badge(lead) {
+  const slash = lead.indexOf("/");
+  const kind = lead.slice(0, slash);
+  const name = lead.slice(slash + 1);
+  // shortcut: a text attachment with no extension is taken as a folder; "my.app" folders show ".app"
+  const k = !lead ? "chat" : kind === "image" ? "img" : kind === "pdf" ? "pdf" : ext(name) || (kind === "text" ? "dir" : "chat");
+  const b = el("span", "ext");
+  b.dataset.k = k;
+  if (k === "chat") b.innerHTML = CHAT_ICON;
+  else b.textContent = (k === "img" ? "IMG" : k === "dir" ? "DIR" : k.toUpperCase()).slice(0, 4);
+  return b;
 }
 
 function when(ms) {
@@ -329,7 +333,7 @@ function snippet(node, s) {
   flush();
 }
 
-function item(id, title, sub, hit) {
+function item(id, title, sub, hit, lead) {
   const b = el("button", "item");
   b.setAttribute("role", "listitem");
   b.dataset.id = id;
@@ -337,7 +341,7 @@ function item(id, title, sub, hit) {
   const ss = el("span", "s");
   if (hit) snippet(ss, sub);
   else ss.textContent = sub;
-  b.append(el("span", "t", title), ss);
+  b.append(badge(lead ?? ""), el("span", "t", title), ss);
   b.addEventListener("click", () => openThread(id));
   return b;
 }
@@ -352,7 +356,7 @@ async function refreshList() {
     return;
   }
   const threads = await invoke("chat_threads");
-  list.replaceChildren(...threads.map((th) => item(th.id, th.title, when(th.updated), false)));
+  list.replaceChildren(...threads.map((th) => item(th.id, th.title, when(th.updated), false, th.lead)));
   if (!threads.length) list.replaceChildren(el("div", "empty", t("chat.empty")));
 }
 
@@ -394,7 +398,6 @@ async function openThread(id) {
   } catch (e) {
     return addNote(String(e), "oops");
   }
-  closeDrawer();
   threadId = open.thread.id;
   threadModel = open.thread.model;
   $("title").dataset.name = open.thread.title;
@@ -415,7 +418,6 @@ async function openThread(id) {
 
 async function newChat() {
   if (running || rec) return;
-  closeDrawer();
   threadId = null;
   threadModel = "";
   $("title").dataset.name = "";
@@ -700,7 +702,6 @@ function finishRun() {
 // ---------- header and drawer actions ----------
 
 function startRename() {
-  closeDrawer();
   const e = $("title-edit");
   e.value = $("title").dataset.name;
   $("title").hidden = true;
@@ -770,6 +771,9 @@ function autosize() {
 function setSmall(on) {
   small = on;
   document.body.classList.toggle("small", on);
+  // the small chat beside Kumo has no rail; Open in Chat brings it back
+  $("drawer").hidden = on;
+  if (!on) refreshList();
   if (!on) $("input").placeholder = t("chat.placeholder");
   $("grow").hidden = !on;
   if (!on) $("offer").hidden = true;
@@ -826,13 +830,9 @@ async function main() {
   $("x").addEventListener("click", closeChat);
   $("grow").addEventListener("click", grow);
   $("offer-go").addEventListener("click", grow);
-  $("hist").addEventListener("click", () => ($("drawer").hidden ? openDrawer() : closeDrawer()));
-  $("dclose").addEventListener("click", closeDrawer);
-  $("scrim").addEventListener("click", closeDrawer);
   window.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || e.defaultPrevented || e.target === $("title-edit")) return;
     if (!$("lightbox").hidden) $("lightbox").hidden = true;
-    else if (!$("drawer").hidden) closeDrawer();
     else if (rec) cancelVoice();
     else closeChat();
   });

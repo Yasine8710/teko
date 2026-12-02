@@ -458,3 +458,9 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Drop a folder on Ask anything: the small chat's title is the folder's name before you type. Type "test" and send: the title stays the folder's name.
 - [ ] Drop a second file: a new chat named after that file opens; History lists both chats under their own names.
 - [ ] Click the small chat's title, type a new name, Enter: the name changes, before and after the first message.
+
+## Chat: Rail design (0.26.0)
+- [ ] Open the chat from the shortcut or the tray: your chats are listed on the left, each with its icon (DIR for a dropped folder, PDF, IMG, a speech bubble for typed chats), the open one highlighted.
+- [ ] Drop a file on Kumo: the small chat beside Kumo has no list. Open in Chat: it grows to the middle and the list appears with the new chat in it.
+- [ ] Search, New chat, Rename, Delete chat and Delete all history work from the left list; Esc closes the window.
+- [ ] Dark theme and Arabic: the list sits on the correct side and stays readable.

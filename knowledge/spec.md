@@ -72,7 +72,7 @@ Core loop: shortcut → `teko-win` captures the selection → Pebble flies to th
 - One global shortcut, rebindable, default `Ctrl+Alt+Space` (Orbit's).
   - **Tap with a selection:** the bubble offers **F**ix, **R**ewrite, **T**ranslate, **E**xplain, or typing to Ask.
   - **Tap without a selection:** an Ask box with **S** Screen, **D** Find, **C** Do it for me (agent).
-  - **Hold for 250 ms or more:** push-to-talk. Releasing the key sends.
+  - **Hold for 400 ms or more:** push-to-talk. Releasing the key sends; a hold let go before 800 ms opens the menu like a tap.
 - Inside the bubble, single keys work as listed above. Tab = keep, Esc = discard or close.
 
 ### Results

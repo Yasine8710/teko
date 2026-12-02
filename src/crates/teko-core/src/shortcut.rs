@@ -1,7 +1,10 @@
 //! Tap vs hold for the global shortcut. Times are milliseconds from any monotonic clock.
 
 /// Released in under this many ms is a tap; held this long or more is a hold (push-to-talk).
-pub const HOLD_MS: u64 = 250;
+/// 250 ms was shorter than a normal three-key press, so taps became holds.
+pub const HOLD_MS: u64 = 400;
+/// A hold let go before this was too short to say anything: it counts as a tap (the menu).
+pub const SHORT_HOLD_MS: u64 = 800;
 pub const DEFAULT: &str = "Ctrl+Alt+Space";
 /// The default before 0.4.0 (Orbit's is Ctrl+Alt+Space); a settings file that still holds it moves once.
 pub const LEGACY_DEFAULT: &str = "Ctrl+Shift+Space";
@@ -155,6 +158,8 @@ pub enum Gesture {
     Tap,
     HoldStart,
     HoldEnd,
+    /// A hold too short to speak in: drop the recording, nothing is sent (a Tap follows).
+    HoldCancel,
 }
 
 #[derive(Debug, Default)]
@@ -195,9 +200,15 @@ impl TapHold {
         let Some(t) = self.down_at.take() else {
             return vec![]; // release without press (registered mid-hold)
         };
+        let held = now.saturating_sub(t);
         if std::mem::take(&mut self.holding) {
-            vec![Gesture::HoldEnd]
-        } else if now.saturating_sub(t) < HOLD_MS {
+            if held < SHORT_HOLD_MS {
+                vec![Gesture::HoldCancel, Gesture::Tap]
+            } else {
+                vec![Gesture::HoldEnd]
+            }
+        } else if held < SHORT_HOLD_MS {
+            // Under HOLD_MS, or a long press whose timer has not fired yet but too short to speak.
             vec![Gesture::Tap]
         } else {
             // Long press whose timer has not fired yet: still a hold.
@@ -220,13 +231,24 @@ mod tests {
     }
 
     #[test]
-    fn boundary_249_is_tap_250_is_hold() {
+    fn boundary_399_is_tap_400_is_hold() {
         let mut c = TapHold::new();
         c.press(0);
-        assert_eq!(c.release(249), vec![Tap]);
+        assert_eq!(c.release(399), vec![Tap]);
         c.press(1000);
-        assert_eq!(c.tick(1250), Some(HoldStart));
-        assert_eq!(c.release(1250), vec![HoldEnd]);
+        assert_eq!(c.tick(1399), None);
+        assert_eq!(c.tick(1400), Some(HoldStart));
+        assert_eq!(c.release(1800), vec![HoldEnd]);
+    }
+
+    #[test]
+    fn a_slow_press_too_short_to_speak_is_a_tap() {
+        let mut c = TapHold::new();
+        c.press(0);
+        assert_eq!(c.tick(400), Some(HoldStart));
+        assert_eq!(c.release(799), vec![HoldCancel, Tap]);
+        c.press(1000);
+        assert_eq!(c.release(1500), vec![Tap], "timer not fired yet");
     }
 
     #[test]
@@ -234,8 +256,8 @@ mod tests {
         let mut c = TapHold::new();
         c.press(0);
         c.press(30); // key repeat
-        assert_eq!(c.tick(260), Some(HoldStart));
-        assert_eq!(c.tick(400), None);
+        assert_eq!(c.tick(410), Some(HoldStart));
+        assert_eq!(c.tick(600), None);
         assert_eq!(c.release(2000), vec![HoldEnd]);
     }
 
@@ -243,7 +265,7 @@ mod tests {
     fn late_timer_still_reports_a_hold() {
         let mut c = TapHold::new();
         c.press(0);
-        assert_eq!(c.release(300), vec![HoldStart, HoldEnd]);
+        assert_eq!(c.release(900), vec![HoldStart, HoldEnd]);
     }
 
     #[test]

@@ -138,6 +138,13 @@ pub fn hold_start(app: &AppHandle) {
     }
 }
 
+/// A hold let go too soon to say anything: drop the recording quietly (the menu opens instead).
+pub fn hold_cancel() {
+    // Dropping the Recorder stops the microphone; the tap that follows moves Kumo on.
+    active().take();
+    HELD.lock().unwrap_or_else(|e| e.into_inner()).take();
+}
+
 /// Hold released: stop, then transcribe in the background and let the bubble answer.
 pub fn hold_end(app: &AppHandle, show_pebble: bool) {
     let Some(state) = active().take() else {

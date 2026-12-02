@@ -159,6 +159,7 @@ fn dispatch(app: &AppHandle, gestures: Vec<Gesture>) {
             Gesture::Tap => on_tap(&a),
             Gesture::HoldStart => on_hold_start(&a),
             Gesture::HoldEnd => on_hold_end(&a),
+            Gesture::HoldCancel => crate::voice::hold_cancel(),
         });
     }
 }

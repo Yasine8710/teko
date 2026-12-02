@@ -436,6 +436,7 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Speed: glides feel quick (about 0.15-0.4 s) but still easy to follow; a tour of one screen runs from one AI look (teko.log: "guide: step explain" several times after one "guide: look took").
 - [ ] Moving the mouse or Esc during a tour stops it at once.
 - [ ] Windows "reduce animations" on: the step text appears at once.
+- [ ] 0.28.0 speed: the pointer starts moving before the AI has finished (teko.log "first after N ms" is well under "look took"); in a tour there is no "Looking at the window" between batches on the same page; "read took" is lower than before (controls and picture read at once).
 
 ## Kumo in a corner: choices stay on screen
 - [ ] Kumo docked bottom-right: drag a file onto Kumo. Every drop choice is fully on screen (fanned up-left), the name above the cursor is never cut off.

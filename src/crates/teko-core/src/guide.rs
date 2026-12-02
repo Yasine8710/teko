@@ -221,7 +221,7 @@ Give every step you can do on THIS screen, in order (up to 8): fill several boxe
 For \"type\", target is the text box and \"text\" is the exact text; set \"clear\" true only when the box already holds text that must be replaced. Read questions, instructions and content from the picture and write real, correct answers. \
 When what you need is not in view (the next question, the rest of the page, a button at the bottom), scroll: \"do\": \"scroll\" with \"dir\", and as target the area to scroll (a list or panel) or null for the page. Scroll again until you find it; never repeat a step that did not change anything. \
 Point only at numbers from the list; never invent numbers. Still list buttons that send, submit, pay, delete or post: Teko asks the person before pressing them. Never type passwords or payment details. \
-Lessons and tours (\"teach me\", \"show me around\", \"explain\", \"tutorial\", \"how does this site work\"): use \"do\": \"explain\" with as target the part to explain and as \"say\" one or two short sentences on what it is and what it is for. Teko moves the pointer there, writes your words beside it, waits, then goes on by itself, so explain every important part on THIS screen in reading order (up to 8 steps), then click the control that opens the next section (a tab, a menu) and explain that section on the next screen. Do not click just to explain something; never leave the site or open things the lesson does not need. Set \"done\" when the main sections are explained. Set \"done\" to true, with no steps, only when the goal is reached. Write \"say\" in the person's language.";
+Lessons and tours (\"teach me\", \"show me around\", \"explain\", \"tutorial\", \"how does this site work\"): use \"do\": \"explain\" with as target the part to explain and as \"say\" one or two short sentences on what it is and what it is for. Teko moves the pointer there, writes your words beside it, waits, then goes on by itself, so list EVERY important part on THIS screen in ONE answer, in reading order (4 to 8 explain steps, never just one), then click the control that opens the next section (a tab, a menu) and explain that section on the next screen. Do not click just to explain something; never leave the site or open things the lesson does not need. Set \"done\" when the main sections are explained. Set \"done\" to true, with no steps, only when the goal is reached. Write \"say\" in the person's language.";
 
 /// How long the step text takes to write itself in (ms), whatever the animation: the overlay
 /// stretches its animation to this, and Teko waits for it before going on.
@@ -459,34 +459,117 @@ fn read(reply: &str, els: &[Element], max: usize) -> Result<Reply, ParseError> {
     let end = reply.rfind('}').ok_or(ParseError::NotJson)?;
     let v: Value = serde_json::from_str(&reply[start..=end]).map_err(|_| ParseError::NotJson)?;
     let done = v["done"].as_bool().unwrap_or(false);
-    let mut steps = Vec::new();
-    for s in v["steps"].as_array().map(Vec::as_slice).unwrap_or_default() {
-        let say: String = s["say"]
-            .as_str()
-            .unwrap_or_default()
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-            .chars()
-            .take(MAX_SAY)
-            .collect();
-        if say.is_empty() {
-            continue;
-        }
-        let target = s["target"]
-            .as_u64()
-            .and_then(|n| u32::try_from(n).ok())
-            .filter(|n| els.iter().any(|e| e.id == *n));
-        let act = act_of(s, target);
-        steps.push(Step { say, target, act });
-        if steps.len() >= max {
-            break;
-        }
-    }
+    let steps: Vec<Step> = v["steps"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|s| step_of(s, els))
+        .take(max)
+        .collect();
     if steps.is_empty() && !done {
         return Err(ParseError::NoSteps);
     }
     Ok(Reply { done, steps })
+}
+
+/// One step object of a reply; `None` when it has nothing to say.
+fn step_of(s: &Value, els: &[Element]) -> Option<Step> {
+    let say: String = s["say"]
+        .as_str()
+        .unwrap_or_default()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(MAX_SAY)
+        .collect();
+    if say.is_empty() {
+        return None;
+    }
+    let target = s["target"]
+        .as_u64()
+        .and_then(|n| u32::try_from(n).ok())
+        .filter(|n| els.iter().any(|e| e.id == *n));
+    let act = act_of(s, target);
+    Some(Step { say, target, act })
+}
+
+/// Reads Do it for me steps out of a reply that is still arriving: each step is handed out as
+/// soon as its closing brace arrives, so Teko starts moving while the AI writes the rest.
+#[derive(Debug, Default)]
+pub struct StepStream {
+    /// Step objects already looked at.
+    seen: usize,
+    /// Steps handed out.
+    taken: usize,
+}
+
+impl StepStream {
+    /// The steps completed since the last call. `text` is the whole reply so far.
+    pub fn feed(&mut self, text: &str, els: &[Element]) -> Vec<Step> {
+        let objs = step_objects(text);
+        let mut out = Vec::new();
+        while self.seen < objs.len() && self.taken < MAX_DO_STEPS {
+            let raw = objs[self.seen];
+            self.seen += 1;
+            if let Some(st) = serde_json::from_str::<Value>(raw)
+                .ok()
+                .and_then(|v| step_of(&v, els))
+            {
+                self.taken += 1;
+                out.push(st);
+            }
+        }
+        out
+    }
+
+    /// How many steps were handed out.
+    pub const fn taken(&self) -> usize {
+        self.taken
+    }
+}
+
+/// The complete `{...}` objects inside the reply's "steps" array, as far as it has arrived.
+fn step_objects(text: &str) -> Vec<&str> {
+    let Some(key) = text.find("\"steps\"") else {
+        return Vec::new();
+    };
+    let Some(open) = text[key..].find('[').map(|i| key + i + 1) else {
+        return Vec::new();
+    };
+    let (mut depth, mut in_str, mut esc, mut start) = (0usize, false, false, 0usize);
+    let mut out = Vec::new();
+    for (i, c) in text[open..].char_indices() {
+        let at = open + i;
+        if in_str {
+            match (esc, c) {
+                (true, _) => esc = false,
+                (false, '\\') => esc = true,
+                (false, '"') => in_str = false,
+                _ => {}
+            }
+            continue;
+        }
+        match c {
+            '"' => in_str = true,
+            '{' => {
+                if depth == 0 {
+                    start = at;
+                }
+                depth += 1;
+            }
+            '}' if depth > 0 => {
+                depth -= 1;
+                if depth == 0 {
+                    out.push(&text[start..=at]);
+                }
+            }
+            ']' if depth == 0 => break,
+            _ => {}
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -814,6 +897,45 @@ mod tests {
         ] {
             assert_eq!(text_style(set), got);
         }
+    }
+
+    #[test]
+    fn steps_stream_out_as_each_one_closes() {
+        let els = select(&[raw("Code", "TabItem", 0), raw("Issues", "TabItem", 40)]);
+        let full = r#"{"done": false, "steps": [{"say": "Files {here}, \"quoted\"", "target": 1, "do": "explain"}, {"say": "The to-do list.", "target": 2, "do": "explain"}]}"#;
+        let mut st = StepStream::default();
+        let mut got = Vec::new();
+        let mut at_first = None;
+        for end in 1..=full.len() {
+            if !full.is_char_boundary(end) {
+                continue;
+            }
+            let new = st.feed(&full[..end], &els);
+            if !new.is_empty() && at_first.is_none() {
+                at_first = Some(end);
+            }
+            got.extend(new);
+        }
+        assert_eq!(
+            got.len(),
+            2,
+            "each step once, braces inside text do not confuse it"
+        );
+        assert_eq!(got[0].say, "Files {here}, \"quoted\"");
+        assert_eq!(got[1].act, Act::Explain);
+        assert!(
+            at_first.unwrap() < full.find("The to-do").unwrap(),
+            "the first step is out before the second is written"
+        );
+        assert_eq!(st.taken(), 2);
+        assert_eq!(
+            got,
+            parse_do(full, &els).unwrap().steps,
+            "same steps as the whole reply"
+        );
+        let mut none = StepStream::default();
+        assert!(none.feed(r#"{"done": true, "steps": []}"#, &els).is_empty());
+        assert!(none.feed("Sure! Let me", &els).is_empty());
     }
 
     #[test]

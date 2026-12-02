@@ -425,6 +425,9 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] A box that already has text: Teko adds to the end unless the AI says to replace it. Undo (Ctrl+Z) in the page brings the old text back.
 - [ ] Time it: from Enter to the first glide, and between steps on one screen (should feel continuous; each new screen costs one AI look). Note the numbers from teko.log ("guide: look took ... ms").
 - [ ] An app run as administrator: Teko says Windows won't let it use the pointer there.
+- [ ] A long page (lab with questions below the fold): Teko scrolls on its own to reach the next question and the buttons at the bottom, then keeps going without stopping after the first step.
+- [ ] Teko uses keys like a person when it helps (Tab to the next box, Page Down); it never presses Enter itself.
+- [ ] If a step changes nothing, Teko tries another way once, then stops with "I'm stuck on this screen". teko.log shows "guide: step <kind> on <control kind>" per step.
 - [ ] Two monitors and 150% scale: the pointer lands on the right control, the drawing follows it.
 
 ## Kumo in a corner: choices stay on screen

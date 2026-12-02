@@ -25,6 +25,8 @@ pub struct UiNode {
     pub is_password: bool,
     pub is_enabled: bool,
     pub automation_id: String,
+    /// Scrolled out of view or hidden (a web page's content below the fold, for one).
+    pub is_offscreen: bool,
     /// 0 for the root element, 1 for its children, and so on.
     pub depth: u32,
 }
@@ -107,6 +109,7 @@ fn node(e: &IUIAutomationElement, depth: u32) -> Result<UiNode> {
             is_password: e.CurrentIsPassword()?.as_bool(),
             is_enabled: e.CurrentIsEnabled()?.as_bool(),
             automation_id: e.CurrentAutomationId()?.to_string(),
+            is_offscreen: e.CurrentIsOffscreen().is_ok_and(|b| b.as_bool()),
             depth,
         })
     }
@@ -115,6 +118,16 @@ fn node(e: &IUIAutomationElement, depth: u32) -> Result<UiNode> {
 /// Up to `max_nodes` elements of window `h` in the control view, depth-first, root first.
 /// Elements that vanish mid-walk are skipped.
 pub fn snapshot(h: isize, max_nodes: usize) -> Result<Vec<UiNode>> {
+    walk(h, max_nodes, false)
+}
+
+/// [`snapshot`] of only what can be seen: an off-screen element is left out with everything in
+/// it, so a long web page spends the budget on the part in view, not on what is scrolled away.
+pub fn snapshot_visible(h: isize, max_nodes: usize) -> Result<Vec<UiNode>> {
+    walk(h, max_nodes, true)
+}
+
+fn walk(h: isize, max_nodes: usize, visible: bool) -> Result<Vec<UiNode>> {
     with_uia(|uia| unsafe {
         let walker = uia.ControlViewWalker()?;
         let mut out = Vec::new();
@@ -123,8 +136,10 @@ pub fn snapshot(h: isize, max_nodes: usize) -> Result<Vec<UiNode>> {
             if out.len() >= max_nodes {
                 break;
             }
-            if let Ok(n) = node(&e, depth) {
-                out.push(n);
+            match node(&e, depth) {
+                Ok(n) if visible && n.is_offscreen && depth > 0 => continue,
+                Ok(n) => out.push(n),
+                Err(_) => {}
             }
             // Push children last-to-first so the first child is visited next.
             let mut kids = Vec::new();

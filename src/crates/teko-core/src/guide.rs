@@ -30,6 +30,8 @@ pub struct Raw {
     pub h: i32,
     pub password: bool,
     pub enabled: bool,
+    /// Windows says it is scrolled out of view or hidden.
+    pub offscreen: bool,
 }
 
 /// A control Teko may point at. `id` is what the AI answers with.
@@ -60,18 +62,30 @@ const KINDS: [&str; 12] = [
     "Menu",
 ];
 
-/// The controls to list: named, enabled, big enough, not password fields, no duplicates, capped.
-/// A text box is listed by its name only; what is typed in it never leaves the PC.
+/// The controls to list: named, enabled, big enough, in view, not password fields, no
+/// duplicates, capped. A text box is listed by its name only; what is typed in it never leaves the
+/// PC. "In view": not off-screen, and (with `view`, the window's x, y, w, h) its middle inside
+/// the window, so a web page's content below the fold is never offered: the AI scrolls to it.
 pub fn select(raw: &[Raw]) -> Vec<Element> {
+    select_in(raw, None)
+}
+
+pub fn select_in(raw: &[Raw], view: Option<(i32, i32, i32, i32)>) -> Vec<Element> {
+    let in_view = |r: &Raw| {
+        let (cx, cy) = (r.x + r.w / 2, r.y + r.h / 2);
+        view.is_none_or(|(x, y, w, h)| cx >= x && cx < x + w && cy >= y && cy < y + h)
+    };
     let mut out: Vec<Element> = Vec::new();
     for r in raw {
         let name = r.name.split_whitespace().collect::<Vec<_>>().join(" ");
         if name.is_empty()
             || r.password
             || !r.enabled
+            || r.offscreen
             || r.w < MIN_SIZE
             || r.h < MIN_SIZE
             || !KINDS.contains(&r.kind.as_str())
+            || !in_view(r)
         {
             continue;
         }
@@ -108,18 +122,65 @@ Never ask for passwords or payments. Write the instructions in the person's lang
 
 /// The user message: the goal, what was already shown, and the controls now.
 pub fn prompt(goal: &str, lang: &str, title: &str, shown: &[String], els: &[Element]) -> String {
+    build(
+        goal,
+        lang,
+        title,
+        "Already shown to the person, in order:",
+        shown,
+        None,
+        els,
+    )
+}
+
+/// The Do it for me message: what Teko already did, and a warning when the same step was done
+/// again without the screen changing (`stuck`: that step's words).
+pub fn prompt_do(
+    goal: &str,
+    lang: &str,
+    title: &str,
+    done: &[String],
+    stuck: Option<&str>,
+    els: &[Element],
+) -> String {
+    build(
+        goal,
+        lang,
+        title,
+        "Already done, in order:",
+        done,
+        stuck,
+        els,
+    )
+}
+
+fn build(
+    goal: &str,
+    lang: &str,
+    title: &str,
+    heading: &str,
+    shown: &[String],
+    stuck: Option<&str>,
+    els: &[Element],
+) -> String {
     let mut s = format!("Language: {lang}\nGoal: {}\n", goal.trim());
     if !title.trim().is_empty() {
         let t: String = title.chars().take(60).collect();
         s.push_str(&format!("Window: {t}\n"));
     }
     if !shown.is_empty() {
-        s.push_str("Already shown to the person, in order:\n");
+        s.push_str(heading);
+        s.push('\n');
         for (i, t) in shown.iter().enumerate() {
             s.push_str(&format!("{}. {t}\n", i + 1));
         }
     }
-    s.push_str("Controls on screen now:\n");
+    if let Some(step) = stuck {
+        s.push_str(&format!(
+            "Warning: \"{step}\" was already done and nothing moved on. Do something else: scroll to find what is missing, use another control, or press a key.\n"
+        ));
+    }
+    s.push_str("Controls on screen now (only what is in view; scroll for the rest):\n");
     if els.is_empty() {
         s.push_str("(none can be read in this window)\n");
     }
@@ -153,13 +214,13 @@ impl Mode {
 
 /// Do it for me: Teko moves the person's real pointer, clicks, types and scrolls. It also gets a
 /// picture of the window, so it can read the page (a lab, a form) and not only the control names.
-pub const SYSTEM_DO: &str = "You do a job for a person on their Windows PC: you move their pointer, click, type and scroll in the window in front of them. \
-You are given the goal, what you already did, a picture of the window, and a numbered list of the controls visible right now (kind, name). Answer with ONLY one JSON object: \
-{\"done\": true|false, \"steps\": [{\"say\": \"what you do, a few friendly words\", \"target\": <control number or null>, \"do\": \"click\"|\"type\"|\"scroll\", \"text\": \"for type: what to type\", \"clear\": true|false, \"dir\": \"down\"|\"up\"}]}. \
-Give every step you can do on THIS screen, in order (up to 8): fill several boxes, tick boxes, pick options, then the button. Stop the list after a step that opens a new page, menu or dialog, because the screen changes. \
+pub const SYSTEM_DO: &str = "You do a job for a person on their Windows PC, the way they would do it themselves: you move their pointer, click, type, scroll and press keys in the window in front of them. \
+You are given the goal, what you already did, a picture of the window as it is now, and a numbered list of the controls IN VIEW right now (kind, name). Content above or below the visible part is NOT listed: scroll to reach it. Answer with ONLY one JSON object: \
+{\"done\": true|false, \"steps\": [{\"say\": \"what you do, a few friendly words\", \"target\": <control number or null>, \"do\": \"click\"|\"type\"|\"scroll\"|\"key\", \"text\": \"for type: what to type\", \"clear\": true|false, \"dir\": \"down\"|\"up\", \"keys\": \"for key: tab, shift+tab, pagedown, pageup, home, end, up, down, left, right, space or escape\"}]}. \
+Give every step you can do on THIS screen, in order (up to 8): fill several boxes, tick boxes, pick options, then the button. Stop the list after a step that opens a new page, menu or dialog, or after a scroll, because the screen changes. \
 For \"type\", target is the text box and \"text\" is the exact text; set \"clear\" true only when the box already holds text that must be replaced. Read questions, instructions and content from the picture and write real, correct answers. \
-Use \"scroll\" (target null or the area to scroll) when what you need is below or above the visible part. Point only at numbers from the list; never invent numbers. \
-Still list buttons that send, submit, pay, delete or post: Teko asks the person before pressing them. Never type passwords or payment details. \
+When what you need is not in view (the next question, the rest of the page, a button at the bottom), scroll: \"do\": \"scroll\" with \"dir\", and as target the area to scroll (a list or panel) or null for the page. Scroll again until you find it; never repeat a step that did not change anything. \
+Point only at numbers from the list; never invent numbers. Still list buttons that send, submit, pay, delete or post: Teko asks the person before pressing them. Never type passwords or payment details. \
 Set \"done\" to true, with no steps, only when the goal is reached. Write \"say\" in the person's language.";
 
 /// Most steps taken from one reply in Do it for me: a whole form can be filled from one look.
@@ -180,7 +241,42 @@ pub enum Act {
     },
     /// Turn the wheel by this many notches: positive scrolls down.
     Scroll(i32),
+    /// Press keys the way a person moves around a page: one of KEYS ("tab", "pagedown"...).
+    Key(&'static str),
 }
+
+impl Act {
+    /// A word for the log (never what is typed).
+    pub const fn label(&self) -> &'static str {
+        match self {
+            Act::Point => "point",
+            Act::Click => "click",
+            Act::Type { .. } => "type",
+            Act::Scroll(_) => "scroll",
+            Act::Key(_) => "press",
+        }
+    }
+}
+
+/// Keys Teko may press on its own. Enter is not one: it can send a form, and sending waits for
+/// the person (Teko clicks the button instead, which asks first).
+pub const KEYS: [&str; 12] = [
+    "tab",
+    "shift+tab",
+    "pagedown",
+    "pageup",
+    "home",
+    "end",
+    "up",
+    "down",
+    "left",
+    "right",
+    "space",
+    "escape",
+];
+
+/// Wheel notches per scroll: about two thirds of a page in a browser, so nothing is skipped.
+pub const SCROLL_NOTCHES: i32 = 5;
 
 /// Whether Teko may do a step itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -211,6 +307,7 @@ pub fn looks_again(el: Option<&Element>, act: &Act) -> bool {
     match act {
         Act::Type { .. } => false,
         Act::Scroll(_) => true,
+        Act::Key(k) => !matches!(*k, "tab" | "shift+tab"),
         Act::Point => el.is_some(),
         Act::Click => {
             !el.is_some_and(|e| matches!(e.kind.as_str(), "CheckBox" | "RadioButton" | "Edit"))
@@ -306,10 +403,17 @@ pub fn parse_do(reply: &str, els: &[Element]) -> Result<Reply, ParseError> {
 fn act_of(s: &Value, target: Option<u32>) -> Act {
     match s["do"].as_str().unwrap_or_default() {
         "scroll" => Act::Scroll(if s["dir"].as_str() == Some("up") {
-            -3
+            -SCROLL_NOTCHES
         } else {
-            3
+            SCROLL_NOTCHES
         }),
+        "key" => {
+            let want = s["keys"].as_str().unwrap_or_default().trim().to_lowercase();
+            match KEYS.iter().find(|k| **k == want) {
+                Some(k) => Act::Key(k),
+                None => Act::Point,
+            }
+        }
         _ if target.is_none() => Act::Point,
         "click" => Act::Click,
         "type" => match s["text"]
@@ -443,7 +547,12 @@ mod tests {
         assert!(!looks_again(Some(&el("CheckBox")), &Act::Click));
         assert!(looks_again(Some(&el("Button")), &Act::Click));
         assert!(looks_again(Some(&el("Hyperlink")), &Act::Click));
-        assert!(looks_again(None, &Act::Scroll(3)));
+        assert!(looks_again(None, &Act::Scroll(5)));
+        assert!(looks_again(None, &Act::Key("pagedown")));
+        assert!(
+            !looks_again(None, &Act::Key("tab")),
+            "focus moves, the page stays"
+        );
         assert!(!looks_again(None, &Act::Point));
     }
 
@@ -507,8 +616,8 @@ mod tests {
                     text: "B. Student".into(),
                     clear: true
                 },
-                Act::Scroll(3),
-                Act::Scroll(-3),
+                Act::Scroll(SCROLL_NOTCHES),
+                Act::Scroll(-SCROLL_NOTCHES),
                 Act::Click,
                 Act::Point,
                 Act::Click,
@@ -543,6 +652,7 @@ mod tests {
             h: 30,
             password: false,
             enabled: true,
+            offscreen: false,
         }
     }
 
@@ -597,6 +707,82 @@ mod tests {
             "only names go to the AI, not places"
         );
         assert!(prompt("g", "en", "", &[], &[]).contains("(none can be read"));
+    }
+
+    #[test]
+    fn only_controls_in_view_are_offered() {
+        let mut below = raw("Q2 answer", "Edit", 0);
+        below.y = 2400; // a web page's box below the fold
+        let mut hidden = raw("Menu item", "MenuItem", 200);
+        hidden.offscreen = true;
+        let mut left = raw("Side", "Button", -900);
+        left.y = 300;
+        let list = select_in(
+            &[
+                raw("Name", "Edit", 0),
+                below,
+                hidden,
+                left,
+                raw("Save", "Button", 400),
+            ],
+            Some((-8, 0, 1936, 1048)),
+        );
+        let names: Vec<_> = list.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(
+            names,
+            vec!["Name", "Save"],
+            "scrolled away, hidden and outside the window are left out"
+        );
+        let mut off = raw("Gone", "Button", 0);
+        off.offscreen = true;
+        assert!(
+            select(&[off]).is_empty(),
+            "off-screen is left out even without a window"
+        );
+    }
+
+    #[test]
+    fn parse_do_reads_safe_keys_only() {
+        let els = select(&[raw("Name", "Edit", 0)]);
+        let r = parse_do(
+            r#"{"steps": [
+                {"say": "Next page", "do": "key", "keys": "PageDown"},
+                {"say": "Next box", "do": "key", "keys": "tab"},
+                {"say": "Send it", "do": "key", "keys": "enter"},
+                {"say": "Close all", "do": "key", "keys": "alt+f4"}
+            ]}"#,
+            &els,
+        )
+        .unwrap();
+        let acts: Vec<_> = r.steps.iter().map(|s| s.act.clone()).collect();
+        assert_eq!(
+            acts,
+            vec![
+                Act::Key("pagedown"),
+                Act::Key("tab"),
+                Act::Point,
+                Act::Point
+            ],
+            "Enter and other keys are never pressed by Teko"
+        );
+    }
+
+    #[test]
+    fn the_do_it_message_lists_what_was_done_and_warns_when_stuck() {
+        let els = select(&[raw("Next", "Button", 0)]);
+        let p = prompt_do(
+            "do the lab",
+            "en",
+            "Lab 1",
+            &["Typed the name".into()],
+            Some("Click Next"),
+            &els,
+        );
+        assert!(p.contains("Already done, in order:\n1. Typed the name"));
+        assert!(p.contains("\"Click Next\" was already done and nothing moved on"));
+        assert!(p.contains("only what is in view; scroll for the rest"));
+        assert!(!prompt_do("g", "en", "", &[], None, &els).contains("Warning"));
+        assert!(SYSTEM_DO.contains("NOT listed: scroll to reach it"));
     }
 
     #[test]

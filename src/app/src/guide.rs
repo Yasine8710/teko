@@ -168,7 +168,7 @@ pub fn prefetch(h: isize) {
         return;
     }
     std::thread::spawn(move || {
-        let nodes = uia::snapshot(h, NODES).unwrap_or_default();
+        let nodes = uia::snapshot_visible(h, NODES).unwrap_or_default();
         let pic = nodes
             .first()
             .and_then(|n| picture(n.rect.x, n.rect.y, n.rect.w, n.rect.h));
@@ -207,7 +207,7 @@ fn run(app: &AppHandle, id: u64, target: isize, goal: &str, said: Option<Mode>) 
     let first = {
         let (cfg, goal, lang) = (cfg.clone(), goal.to_string(), s.ui_lang.clone());
         let doing = wanted == Mode::Teko;
-        std::thread::spawn(move || look(target, &cfg, &goal, &lang, &[], doing))
+        std::thread::spawn(move || look(target, &cfg, &goal, &lang, &[], None, doing))
     };
     let mode = match wanted {
         Mode::Ask => {
@@ -246,7 +246,7 @@ fn run(app: &AppHandle, id: u64, target: isize, goal: &str, said: Option<Mode>) 
                     0 => target,
                     h => h,
                 };
-                look(h, &cfg, goal, &s.ui_lang, &shown, false)
+                look(h, &cfg, goal, &s.ui_lang, &shown, None, false)
             }
         };
         let (_, _, _, els, reply) = match looked {
@@ -320,6 +320,9 @@ fn drive(
     };
     sfx::play(app, Sfx::TakeOn);
     let mut done: Vec<String> = Vec::new();
+    // The same click or typing again on a screen that did not change: the AI is told once, then
+    // Teko stops.
+    let (mut last, mut stuck): (Option<String>, Option<String>) = (None, None);
     for round in 0..guide::MAX_ROUNDS {
         if let Some(end) = d.check() {
             return end;
@@ -334,7 +337,7 @@ fn drive(
                     0 => target,
                     h => h,
                 };
-                look(h, cfg, goal, &s.ui_lang, &done, true)
+                look(h, cfg, goal, &s.ui_lang, &done, stuck.as_deref(), true)
             }
         };
         let (h, title, frame, els, reply) = match looked {
@@ -347,6 +350,30 @@ fn drive(
         if round == 0 {
             perch(app, d.style, frame);
         }
+        let first_step = reply
+            .steps
+            .first()
+            .filter(|st| !matches!(st.act, Act::Scroll(_) | Act::Key(_)));
+        let sig = first_step.map(|st| {
+            let name = st
+                .target
+                .and_then(|t| els.iter().find(|e| e.id == t))
+                .map(|e| e.name.as_str());
+            // With the controls in view and where they are: a "Next" on a new page is not stuck.
+            format!("{:?}|{:?}|{:?}", st.act, name, els)
+        });
+        if sig.is_some() && sig == last {
+            if stuck.is_some() {
+                return End::Notice(
+                    "I'm stuck on this screen: the same step changes nothing. Scroll or open the right page, then ask again."
+                        .into(),
+                );
+            }
+            log("guide: same step again, asking for another way");
+            stuck = first_step.map(|st| st.say.clone());
+            continue;
+        }
+        (last, stuck) = (sig, None);
         for step in &reply.steps {
             let el = step
                 .target
@@ -358,7 +385,16 @@ fn drive(
                 .as_ref()
                 .map(middle)
                 .or_else(|| frame.map(|(x, y, w, h)| (x + w / 2, y + h / 2)));
+            let kind = el.as_ref().map_or("nothing", |e| e.kind.as_str());
+            log(&format!("guide: step {} on {kind}", step.act.label()));
             match (&step.act, el.as_ref()) {
+                (Act::Key(keys), _) => {
+                    d.show(n, step, el.as_ref(), frame, anchor.unwrap_or((0, 0)));
+                    sfx::play(app, Sfx::Key);
+                    if let Err(e) = control::press_keys(h, keys) {
+                        return End::Notice(e);
+                    }
+                }
                 (Act::Scroll(notches), _) => {
                     let at = anchor.unwrap_or_else(|| input::cursor_pos().unwrap_or((0, 0)));
                     d.show(n, step, None, frame, at);
@@ -688,6 +724,7 @@ fn look(
     goal: &str,
     lang: &str,
     shown: &[String],
+    stuck: Option<&str>,
     doing: bool,
 ) -> Result<Looked, String> {
     let ahead = PREFETCH
@@ -698,7 +735,7 @@ fn look(
     let (nodes, pic) = match ahead {
         Some((_, _, nodes, pic)) => (nodes, pic),
         None => {
-            let nodes = uia::snapshot(h, NODES).unwrap_or_else(|e| {
+            let nodes = uia::snapshot_visible(h, NODES).unwrap_or_else(|e| {
                 log(&format!("guide: could not read the window: {e}"));
                 Vec::new()
             });
@@ -728,10 +765,15 @@ fn look(
             h: n.rect.h,
             password: n.is_password,
             enabled: n.is_enabled,
+            offscreen: n.is_offscreen,
         })
         .collect();
-    let els = guide::select(&raw);
-    let prompt = guide::prompt(goal, lang, &title, shown, &els);
+    let els = guide::select_in(&raw, frame);
+    let prompt = if doing {
+        guide::prompt_do(goal, lang, &title, shown, stuck, &els)
+    } else {
+        guide::prompt(goal, lang, &title, shown, &els)
+    };
     let reply = ask(cfg, &prompt, &els, pic.filter(|_| doing), doing)?;
     Ok((h, title, frame, els, reply))
 }

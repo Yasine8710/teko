@@ -559,12 +559,18 @@ impl Drive<'_> {
         if pressed {
             return Some(End::Stopped);
         }
-        let moved = self
-            .put
-            .zip(input::cursor_pos())
-            .is_some_and(|(put, now)| glide::taken_back(put, now));
-        moved
-            .then(|| End::Notice("You moved the mouse, so I let go. Ask again to carry on.".into()))
+        let (put, now) = self.put.zip(input::cursor_pos())?;
+        if !glide::taken_back(put, now) {
+            return None;
+        }
+        log(&format!(
+            "guide: pointer moved {} px, {} px from where Teko put it: letting go",
+            now.0 - put.0,
+            now.1 - put.1
+        ));
+        Some(End::Notice(
+            "You moved the mouse, so I let go. Ask again to carry on.".into(),
+        ))
     }
 
     /// The next message of a running look, waiting while noticing Esc, the mouse and newer runs.
@@ -669,7 +675,9 @@ impl Drive<'_> {
             let t = start.elapsed().as_millis() as u32;
             let p = g.at(t);
             pointer::place(p.0, p.1);
-            self.put = Some(p);
+            // Where it really landed: Windows keeps the pointer on a screen, so a point past the
+            // edge lands elsewhere, and that is not the person moving it.
+            self.put = Some(input::cursor_pos().unwrap_or(p));
             if t >= g.ms {
                 return Ok(());
             }

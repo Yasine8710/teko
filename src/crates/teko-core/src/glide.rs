@@ -75,9 +75,13 @@ impl Glide {
     }
 }
 
+/// How far (pixels, on either axis) the pointer must be from where Teko put it before Teko lets
+/// go. A resting mouse drifts a few pixels over a long tour stop; a hand moves it much further.
+pub const TAKE_BACK: i32 = 16;
+
 /// The person moved the mouse: the pointer is no longer where Teko last put it.
 pub fn taken_back(put: (i32, i32), now: (i32, i32)) -> bool {
-    (put.0 - now.0).abs() > 3 || (put.1 - now.1).abs() > 3
+    (put.0 - now.0).abs() > TAKE_BACK || (put.1 - now.1).abs() > TAKE_BACK
 }
 
 #[cfg(test)]
@@ -125,7 +129,11 @@ mod tests {
     #[test]
     fn a_small_wobble_is_not_the_person_taking_over() {
         assert!(!taken_back((500, 300), (502, 297)));
-        assert!(taken_back((500, 300), (510, 300)));
-        assert!(taken_back((500, 300), (500, 290)));
+        // A mouse left on the desk drifts a few pixels during a 5 s tour stop: not a take-over.
+        assert!(!taken_back((500, 300), (508, 294)));
+        assert!(!taken_back((500, 300), (490, 310)));
+        // A hand on the mouse moves it much further at once.
+        assert!(taken_back((500, 300), (530, 300)));
+        assert!(taken_back((500, 300), (500, 270)));
     }
 }

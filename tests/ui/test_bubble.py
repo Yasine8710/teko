@@ -261,8 +261,12 @@ def test_fix_streams_then_diff_then_tab_replaces(browser, base):
     assert not b.visible(".actions"), "no buttons while streaming"
     b.shot("02-fix-streaming.png")
     b.emit("ai://done", {"id": rid, "text": FIXED, "diff": diff_segs(SELECTION, FIXED)})
-    assert b.page.locator("#answer del").all_inner_texts() == ["thursday", "becuase", "cant", "monday."]
+    # Before and after: your text shows what went out, the result shows only the new text.
+    assert b.page.locator("#quote del").all_inner_texts() == ["thursday", "becuase", "cant", "monday."]
     assert b.page.locator("#answer ins").all_inner_texts() == ["Thursday", "because", "can't", "Monday."]
+    assert b.text("#answer") == FIXED and b.page.locator("#answer del").count() == 0
+    assert b.text("#you-lbl") == "Your text" and b.text("#result-lbl") == "Result"
+    assert "primary" not in b.page.get_attribute("#copy", "class"), "Replace is the one primary button"
     assert b.visible("#replace") and b.visible("#copy")
     assert b.text("#status") == "Fixed"
     assert b.page.get_attribute("#bubble", "data-mood") == "happy"
@@ -273,6 +277,51 @@ def test_fix_streams_then_diff_then_tab_replaces(browser, base):
     b.page.click("#copy")
     assert b.calls("copy_text")[-1] == {"text": FIXED}
     assert b.text("#copy") == "Copied"
+
+
+def test_answers_render_markdown_as_safe_elements(browser, base):
+    b = Bubble(browser, base, text_state(), size=(520, 820))
+    b.page.keyboard.press("e")
+    rid = b.last_run_id()
+    md = (
+        "A **CDN** keeps *copies* near you.\n\n### Why\n- **Faster** pages\n- Less load\n\n"
+        "1. One\n2. Two\n\nRun `npm i` then:\n```\n<script>window.__pwned=1</script>\n```\n---\n<b>not bold</b>"
+    )
+    b.emit("ai://delta", {"id": rid, "text": md[:40]})
+    assert b.page.locator("#answer strong").all_inner_texts() == ["CDN"], "markdown shows while streaming"
+    b.emit("ai://done", {"id": rid, "text": md, "diff": None})
+    b.page.wait_for_selector("#copy", state="visible")
+    a = b.page.locator("#answer")
+    assert a.locator("h4").all_inner_texts() == ["Why"]
+    assert a.locator("ul li").all_inner_texts() == ["Faster pages", "Less load"]
+    assert a.locator("ol li").all_inner_texts() == ["One", "Two"]
+    assert a.locator("em").all_inner_texts() == ["copies"] and a.locator("p code").all_inner_texts() == ["npm i"]
+    assert a.locator("pre code").inner_text() == "<script>window.__pwned=1</script>"
+    assert a.locator("script, b").count() == 0 and "<b>not bold</b>" in b.text("#answer")
+    assert b.page.evaluate("window.__pwned") is None
+    assert "**" not in b.text("#answer") and "###" not in b.text("#answer")
+    assert b.text("#result-lbl") == "Answer" and "primary" in b.page.get_attribute("#copy", "class")
+    b.page.click("#copy")
+    assert b.calls("copy_text")[-1] == {"text": md}, "Copy keeps the answer as written"
+    b.shot("05-markdown-answer.png")
+
+
+def test_try_again_runs_the_same_request(browser, base):
+    b = Bubble(browser, base, ask_state())
+    b.page.fill("#ask", "what is a CDN?")
+    b.page.press("#ask", "Enter")
+    first = b.calls("run_action")[-1]
+    assert b.text("#you-lbl") == "You asked" and b.text("#quote") == "what is a CDN?"
+    with_text = Bubble(browser, base, text_state())
+    with_text.page.fill("#ask", "what does it mean?")
+    with_text.page.press("#ask", "Enter")
+    assert with_text.text("#you-lbl") == "Your text" and with_text.text("#quote") == SELECTION.strip()
+    assert not b.visible("#retry"), "nothing to try again while it streams"
+    b.emit("ai://done", {"id": first["id"], "text": "A network.", "diff": None})
+    b.page.click("#retry")
+    again = b.calls("run_action")[-1]
+    assert again["action"] == first["action"] and again["id"] != first["id"]
+    assert b.text("#answer") == "" and b.text("#quote") == "what is a CDN?"
 
 
 def test_continue_in_chat_appears_after_an_answer(browser, base):

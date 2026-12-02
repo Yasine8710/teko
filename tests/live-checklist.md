@@ -473,3 +473,9 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Drop a file on Kumo: the small chat beside Kumo has no list. Open in Chat: it grows to the middle and the list appears with the new chat in it.
 - [ ] Search, New chat, Rename, Delete chat and Delete all history work from the left list; Esc closes the window.
 - [ ] Dark theme and Arabic: the list sits on the correct side and stays readable.
+
+## Answer window: before and after (0.30.0)
+- [ ] Select a sentence with typos, Ctrl+Alt+Space, Fix: "Your text" shows the old words struck in red, the "Result" panel shows the clean sentence, Replace is the one blue button; Tab replaces it.
+- [ ] Ask "explain what a CDN is with a short list": the "Answer" panel shows bold words, headings and bullets, no ** or ### marks; Copy is blue and copies the answer as written.
+- [ ] Try again runs the same request once more; Show full answer sits inside the panel for long answers.
+- [ ] Dark theme and Arabic: labels and panels stay readable and on the correct side.

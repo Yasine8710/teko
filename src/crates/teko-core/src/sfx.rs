@@ -30,10 +30,17 @@ pub enum Sfx {
     AllDone,
     Refuse,
     Undo,
+    TakeOn,
+    Whoosh,
+    Glass,
+    Key,
+    YourTurn,
+    Pencil,
+    Crisp,
 }
 
 impl Sfx {
-    pub const ALL: [Sfx; 28] = [
+    pub const ALL: [Sfx; 35] = [
         Sfx::Fly,
         Sfx::Bloom,
         Sfx::Tick,
@@ -62,6 +69,13 @@ impl Sfx {
         Sfx::AllDone,
         Sfx::Refuse,
         Sfx::Undo,
+        Sfx::TakeOn,
+        Sfx::Whoosh,
+        Sfx::Glass,
+        Sfx::Key,
+        Sfx::YourTurn,
+        Sfx::Pencil,
+        Sfx::Crisp,
     ];
 
     /// The file stem and the name pages use.
@@ -95,6 +109,13 @@ impl Sfx {
             Sfx::AllDone => "all_done",
             Sfx::Refuse => "refuse",
             Sfx::Undo => "undo",
+            Sfx::TakeOn => "take_on",
+            Sfx::Whoosh => "whoosh",
+            Sfx::Glass => "glass",
+            Sfx::Key => "key",
+            Sfx::YourTurn => "your_turn",
+            Sfx::Pencil => "pencil",
+            Sfx::Crisp => "crisp",
         }
     }
 
@@ -135,7 +156,7 @@ mod tests {
             assert_eq!(Sfx::parse(s.name()), Some(s));
             assert!(seen.insert(s.name()), "{}", s.name());
         }
-        assert_eq!(seen.len(), 28);
+        assert_eq!(seen.len(), 35);
     }
 
     #[test]

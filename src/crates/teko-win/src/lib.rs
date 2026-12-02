@@ -15,6 +15,7 @@ pub mod mouse;
 pub mod ocr;
 pub mod paste;
 pub mod pcm;
+pub mod pointer;
 pub mod screen;
 pub mod search;
 pub mod sfx;

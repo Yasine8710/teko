@@ -1,6 +1,7 @@
-//! Guide: Teko shows the way through a program. The window in front is read as a short list of
-//! named controls (names and places only, never values), the AI picks the next steps from that
-//! list, and Teko points at them. This module is the pure part: which controls are worth listing,
+//! Guide: Teko shows the way through a program, or does the job (Do it for me). The window in
+//! front is read as a short list of named controls (names and places only, never values), the AI
+//! picks the next steps from that list, and Teko points at them or drives the pointer to them. Do
+//! it for me also sends a picture of that one window, so the AI can read the page. This module is the pure part: which controls are worth listing,
 //! the prompt, and a safe reading of the AI's reply.
 
 use serde_json::Value;
@@ -150,12 +151,121 @@ impl Mode {
     }
 }
 
-/// May Teko press this control itself? Never a text box (Teko does not type), never a button whose
-/// click cannot be taken back (Send, Delete, Pay...), never anything in a bank or sign-in window.
-pub fn teko_may_press(el: &Element, title: &str) -> bool {
-    el.kind != "Edit"
-        && !crate::command::risky_name(&el.name)
-        && !crate::command::protected_title(title)
+/// Do it for me: Teko moves the person's real pointer, clicks, types and scrolls. It also gets a
+/// picture of the window, so it can read the page (a lab, a form) and not only the control names.
+pub const SYSTEM_DO: &str = "You do a job for a person on their Windows PC: you move their pointer, click, type and scroll in the window in front of them. \
+You are given the goal, what you already did, a picture of the window, and a numbered list of the controls visible right now (kind, name). Answer with ONLY one JSON object: \
+{\"done\": true|false, \"steps\": [{\"say\": \"what you do, a few friendly words\", \"target\": <control number or null>, \"do\": \"click\"|\"type\"|\"scroll\", \"text\": \"for type: what to type\", \"clear\": true|false, \"dir\": \"down\"|\"up\"}]}. \
+Give every step you can do on THIS screen, in order (up to 8): fill several boxes, tick boxes, pick options, then the button. Stop the list after a step that opens a new page, menu or dialog, because the screen changes. \
+For \"type\", target is the text box and \"text\" is the exact text; set \"clear\" true only when the box already holds text that must be replaced. Read questions, instructions and content from the picture and write real, correct answers. \
+Use \"scroll\" (target null or the area to scroll) when what you need is below or above the visible part. Point only at numbers from the list; never invent numbers. \
+Still list buttons that send, submit, pay, delete or post: Teko asks the person before pressing them. Never type passwords or payment details. \
+Set \"done\" to true, with no steps, only when the goal is reached. Write \"say\" in the person's language.";
+
+/// Most steps taken from one reply in Do it for me: a whole form can be filled from one look.
+pub const MAX_DO_STEPS: usize = 8;
+/// Longest text Teko types in one step (characters).
+const MAX_TYPE: usize = 2000;
+
+/// What Teko does in one step of Do it for me.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Act {
+    /// Nothing to press: show the step (Show me, or a step without a control).
+    Point,
+    Click,
+    /// Click the text box, then type. `clear`: select what it holds first, so the text replaces it.
+    Type {
+        text: String,
+        clear: bool,
+    },
+    /// Turn the wheel by this many notches: positive scrolls down.
+    Scroll(i32),
+}
+
+/// Whether Teko may do a step itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Allowed {
+    Yes,
+    /// A press that cannot be taken back (Send, Submit, Pay, Delete...): the person says yes first.
+    AskFirst,
+    /// The person's own: anything in a bank or sign-in window, or typing into something that is
+    /// not a text box.
+    Yours,
+}
+
+pub fn allowed(el: &Element, act: &Act, title: &str) -> Allowed {
+    if crate::command::protected_title(title) {
+        return Allowed::Yours;
+    }
+    match act {
+        Act::Type { .. } if !matches!(el.kind.as_str(), "Edit" | "ComboBox") => Allowed::Yours,
+        _ if crate::command::risky_name(&el.name) => Allowed::AskFirst,
+        _ => Allowed::Yes,
+    }
+}
+
+/// After this step the screen may look different, so Teko reads it again before the next one:
+/// buttons, links, menus and tabs open things, a scroll moves everything. Typing and ticking a
+/// box leave the rest where it was.
+pub fn looks_again(el: Option<&Element>, act: &Act) -> bool {
+    match act {
+        Act::Type { .. } => false,
+        Act::Scroll(_) => true,
+        Act::Point => el.is_some(),
+        Act::Click => {
+            !el.is_some_and(|e| matches!(e.kind.as_str(), "CheckBox" | "RadioButton" | "Edit"))
+        }
+    }
+}
+
+/// How Do it for me looks and sounds (setting `guide_style`): the owner picked three.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Style {
+    /// A fading pearl tail behind the pointer, a ring on each click. The default.
+    Comet,
+    /// The whole path stays drawn with a numbered stop at each click.
+    Route,
+    /// Quiet: a soft glow and a name tag on the pointer.
+    Halo,
+}
+
+impl Style {
+    /// The `guide_style` setting; anything unknown is Comet.
+    pub fn from_setting(s: &str) -> Self {
+        match s {
+            "route" => Self::Route,
+            "halo" => Self::Halo,
+            _ => Self::Comet,
+        }
+    }
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Comet => "comet",
+            Self::Route => "route",
+            Self::Halo => "halo",
+        }
+    }
+
+    /// The sound of a glide, when the style has one.
+    pub fn move_sound(self) -> Option<crate::sfx::Sfx> {
+        use crate::sfx::Sfx;
+        match self {
+            Self::Comet => Some(Sfx::Whoosh),
+            Self::Route => Some(Sfx::Pencil),
+            Self::Halo => None,
+        }
+    }
+
+    /// The sound of the `n`th click (from 0): Route climbs a scale, one note per stop.
+    pub fn click_sound(self, n: usize) -> crate::sfx::Sfx {
+        use crate::sfx::Sfx;
+        match self {
+            Self::Comet => Sfx::Glass,
+            Self::Route => Sfx::step(n),
+            Self::Halo => Sfx::Crisp,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -163,6 +273,8 @@ pub struct Step {
     pub say: String,
     /// The control to point at, when there is one.
     pub target: Option<u32>,
+    /// What Teko does with it in Do it for me (Show me only points).
+    pub act: Act,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -182,6 +294,40 @@ pub enum ParseError {
 /// Reads the AI's reply. Tolerates code fences and chatter around the object. A target that is
 /// not in the list becomes "no target" (the step is still shown as text); at most MAX_STEPS steps.
 pub fn parse(reply: &str, els: &[Element]) -> Result<Reply, ParseError> {
+    read(reply, els, MAX_STEPS)
+}
+
+/// Reads a Do it for me reply: the same, with up to MAX_DO_STEPS steps and what to do in each.
+/// A click or type without a known control cannot be done, so it is only shown.
+pub fn parse_do(reply: &str, els: &[Element]) -> Result<Reply, ParseError> {
+    read(reply, els, MAX_DO_STEPS)
+}
+
+fn act_of(s: &Value, target: Option<u32>) -> Act {
+    match s["do"].as_str().unwrap_or_default() {
+        "scroll" => Act::Scroll(if s["dir"].as_str() == Some("up") {
+            -3
+        } else {
+            3
+        }),
+        _ if target.is_none() => Act::Point,
+        "click" => Act::Click,
+        "type" => match s["text"]
+            .as_str()
+            .map(str::trim_end)
+            .filter(|t| !t.trim().is_empty())
+        {
+            Some(t) => Act::Type {
+                text: t.chars().take(MAX_TYPE).collect(),
+                clear: s["clear"].as_bool().unwrap_or(false),
+            },
+            None => Act::Click,
+        },
+        _ => Act::Point,
+    }
+}
+
+fn read(reply: &str, els: &[Element], max: usize) -> Result<Reply, ParseError> {
     let start = reply.find('{').ok_or(ParseError::NotJson)?;
     let end = reply.rfind('}').ok_or(ParseError::NotJson)?;
     let v: Value = serde_json::from_str(&reply[start..=end]).map_err(|_| ParseError::NotJson)?;
@@ -204,8 +350,9 @@ pub fn parse(reply: &str, els: &[Element]) -> Result<Reply, ParseError> {
             .as_u64()
             .and_then(|n| u32::try_from(n).ok())
             .filter(|n| els.iter().any(|e| e.id == *n));
-        steps.push(Step { say, target });
-        if steps.len() >= MAX_STEPS {
+        let act = act_of(s, target);
+        steps.push(Step { say, target, act });
+        if steps.len() >= max {
             break;
         }
     }
@@ -227,8 +374,8 @@ mod tests {
     }
 
     #[test]
-    fn teko_presses_only_safe_controls() {
-        use super::{teko_may_press, Element};
+    fn teko_does_safe_steps_asks_before_risky_ones_and_leaves_bank_windows_alone() {
+        use super::{allowed, Act, Allowed, Element};
         let el = |name: &str, kind: &str| Element {
             id: 1,
             name: name.into(),
@@ -238,24 +385,150 @@ mod tests {
             w: 40,
             h: 20,
         };
-        assert!(teko_may_press(
-            &el("Personalization", "ListItem"),
-            "Settings"
-        ));
-        assert!(teko_may_press(&el("Background", "Button"), "Settings"));
-        assert!(
-            !teko_may_press(&el("Search", "Edit"), "Settings"),
-            "never types"
+        let typing = Act::Type {
+            text: "A. Student".into(),
+            clear: false,
+        };
+        assert_eq!(
+            allowed(&el("Background", "Button"), &Act::Click, "Settings"),
+            Allowed::Yes
         );
-        assert!(!teko_may_press(&el("Send", "Button"), "Mail"), "risky name");
-        assert!(!teko_may_press(
-            &el("Delete account", "Hyperlink"),
-            "Settings"
-        ));
-        assert!(
-            !teko_may_press(&el("Next", "Button"), "PayPal - Log in"),
+        assert_eq!(
+            allowed(&el("Student name", "Edit"), &typing, "Lab 1"),
+            Allowed::Yes,
+            "Teko types now"
+        );
+        assert_eq!(
+            allowed(&el("Background", "Button"), &typing, "Settings"),
+            Allowed::Yours,
+            "typing needs a text box"
+        );
+        assert_eq!(
+            allowed(&el("Send", "Button"), &Act::Click, "Mail"),
+            Allowed::AskFirst
+        );
+        assert_eq!(
+            allowed(&el("Submit lab", "Button"), &Act::Click, "Lab 1"),
+            Allowed::AskFirst
+        );
+        assert_eq!(
+            allowed(&el("Delete account", "Hyperlink"), &Act::Click, "Settings"),
+            Allowed::AskFirst
+        );
+        assert_eq!(
+            allowed(&el("Next", "Button"), &Act::Click, "PayPal - Log in"),
+            Allowed::Yours,
             "protected window"
         );
+    }
+
+    #[test]
+    fn the_screen_is_read_again_only_after_steps_that_change_it() {
+        use super::{looks_again, Act, Element};
+        let el = |kind: &str| Element {
+            id: 1,
+            name: "x".into(),
+            kind: kind.into(),
+            x: 0,
+            y: 0,
+            w: 40,
+            h: 20,
+        };
+        let typing = Act::Type {
+            text: "hi".into(),
+            clear: false,
+        };
+        assert!(!looks_again(Some(&el("Edit")), &typing));
+        assert!(!looks_again(Some(&el("RadioButton")), &Act::Click));
+        assert!(!looks_again(Some(&el("CheckBox")), &Act::Click));
+        assert!(looks_again(Some(&el("Button")), &Act::Click));
+        assert!(looks_again(Some(&el("Hyperlink")), &Act::Click));
+        assert!(looks_again(None, &Act::Scroll(3)));
+        assert!(!looks_again(None, &Act::Point));
+    }
+
+    #[test]
+    fn styles_read_the_setting_and_pick_their_sounds() {
+        use super::Style;
+        use crate::sfx::Sfx;
+        assert_eq!(Style::from_setting("route"), Style::Route);
+        assert_eq!(Style::from_setting("halo"), Style::Halo);
+        assert_eq!(Style::from_setting("comet"), Style::Comet);
+        assert_eq!(
+            Style::from_setting("neon"),
+            Style::Comet,
+            "unknown is the default"
+        );
+        for s in [Style::Comet, Style::Route, Style::Halo] {
+            assert_eq!(Style::from_setting(s.name()), s);
+        }
+        assert_eq!(Style::Halo.move_sound(), None, "Halo is the quiet one");
+        assert_eq!(Style::Comet.click_sound(4), Sfx::Glass);
+        assert_eq!(Style::Route.click_sound(0), Sfx::Step1);
+        assert_eq!(
+            Style::Route.click_sound(2),
+            Sfx::Step3,
+            "Route climbs a note per stop"
+        );
+    }
+
+    #[test]
+    fn parse_do_reads_what_to_do_in_each_step() {
+        let els = select(&[
+            raw("Name", "Edit", 0),
+            raw("/26", "RadioButton", 200),
+            raw("Submit", "Button", 400),
+        ]);
+        let r = parse_do(
+            r#"{"done": false, "steps": [
+                {"say": "Your name", "target": 1, "do": "type", "text": "A. Student"},
+                {"say": "Pick /26", "target": 2, "do": "click"},
+                {"say": "Fix the name", "target": 1, "do": "type", "text": "B. Student", "clear": true},
+                {"say": "Scroll to Q2", "target": null, "do": "scroll", "dir": "down"},
+                {"say": "Back up", "do": "scroll", "dir": "up"},
+                {"say": "Empty text", "target": 1, "do": "type", "text": "  "},
+                {"say": "Ghost click", "target": 42, "do": "click"},
+                {"say": "Submit", "target": 3, "do": "click"},
+                {"say": "Ninth", "target": 3, "do": "click"}
+            ]}"#,
+            &els,
+        )
+        .unwrap();
+        let acts: Vec<_> = r.steps.iter().map(|s| s.act.clone()).collect();
+        assert_eq!(
+            acts,
+            vec![
+                Act::Type {
+                    text: "A. Student".into(),
+                    clear: false
+                },
+                Act::Click,
+                Act::Type {
+                    text: "B. Student".into(),
+                    clear: true
+                },
+                Act::Scroll(3),
+                Act::Scroll(-3),
+                Act::Click,
+                Act::Point,
+                Act::Click,
+            ],
+            "empty text only clicks the box; an unknown control is only shown; 8 steps at most"
+        );
+        let shown = parse(
+            r#"{"steps":[{"say":"Click it","target":1,"do":"click"}]}"#,
+            &els,
+        )
+        .unwrap();
+        assert_eq!(shown.steps[0].act, Act::Click, "the same reader");
+        let long = format!(
+            r#"{{"steps":[{{"say":"t","target":1,"do":"type","text":"{}"}}]}}"#,
+            "z".repeat(5000)
+        );
+        match &parse_do(&long, &els).unwrap().steps[0].act {
+            Act::Type { text, .. } => assert_eq!(text.chars().count(), 2000),
+            other => panic!("{other:?}"),
+        }
     }
 
     use super::*;
@@ -340,11 +613,13 @@ mod tests {
             vec![
                 Step {
                     say: "Click A".into(),
-                    target: Some(1)
+                    target: Some(1),
+                    act: Act::Point,
                 },
                 Step {
                     say: "Then look around".into(),
-                    target: None
+                    target: None,
+                    act: Act::Point,
                 },
             ],
             "unknown targets become text steps; empty steps are dropped"

@@ -55,25 +55,6 @@ def test_a_step_lights_the_control_as_kumo_lands_beside_it(browser, base):
     g.page.screenshot(path=str(OUT / "97-guide-step.png"))
 
 
-def test_do_it_for_me_frames_the_window_and_ripples_each_press(browser, base):
-    g = Guide(browser, base)
-    win = {"x": 400, "y": 120, "w": 560, "h": 460}
-    g.emit("guide://show", {**SHOW, "by": "teko", "read": 900, "frame": win})
-    wait_for(g.page, "document.querySelector('#ring').classList.contains('on')")
-    assert g.on("#frame")
-    assert g.box("#frame") == [400, 120, 560, 460]
-    assert g.page.inner_text("#frame") == "Teko is doing it · Esc to stop"
-    g.emit("guide://tap", {})
-    assert g.on("#ripple")
-    x, y, w, h = g.box("#ripple")
-    assert abs(x + w / 2 - 730) < 30 and abs(y + h / 2 - 242) < 30, "the ripple starts in the middle of the control"
-    g.page.screenshot(path=str(OUT / "98-guide-do-it.png"))
-    g.emit("guide://show", {**SHOW, "by": "teko", "read": 900, "frame": win})
-    assert g.on("#frame"), "the frame stays between steps"
-    g.emit("guide://end", {"ok": True, "text": "That's it. You're done."})
-    assert not g.on("#frame"), "the frame goes when Teko is done"
-
-
 def test_the_tip_sits_below_the_control_and_stays_on_screen(browser, base):
     g = Guide(browser, base)
     g.emit("guide://show", SHOW)
@@ -147,11 +128,14 @@ def test_the_overlay_is_translated_and_has_no_raw_keys(browser, base):
     assert not re.findall(r"\bguide\.[a-z_.]+\b", g.page.inner_text("body"))
 
 
-def test_only_the_choice_screen_takes_clicks(browser, base):
+def test_only_the_choice_screen_and_the_confirm_card_take_clicks(browser, base):
     html = (pathlib.Path(__file__).parent.parent.parent / "src" / "ui" / "guide.html").read_text(encoding="utf-8")
     outside = re.sub(r'<div class="choose".*?\n  </div>\n', "", html, flags=re.S)
+    outside = re.sub(r'<div class="confirm".*?\n  </div>\n', "", outside, flags=re.S)
     assert "pick-teko" in html and "pick-teko" not in outside
+    assert "confirm-yes" in html and "confirm-yes" not in outside
     assert not re.search(r"<(input|button|a|textarea|select)\b", outside), "the rest of the overlay is drawn, never clicked"
+
 
 
 def test_the_choice_deals_two_cards_and_sends_the_pick(browser, base):
@@ -186,21 +170,127 @@ def test_a_late_page_shows_the_choice(browser, base):
     wait_for(g.page, "document.querySelector('#choose').classList.contains('on')")
 
 
-def test_teko_steps_show_a_badge_with_a_filling_bar_and_a_tap(browser, base):
+def test_a_step_left_to_the_person_says_your_turn(browser, base):
     g = Guide(browser, base)
-    g.emit("guide://show", {**SHOW, "by": "teko", "read": 1500})
-    wait_for(g.page, "document.querySelector('#tip').classList.contains('on')")
-    assert g.page.inner_text("#badge-text") == "Teko clicks"
-    assert g.page.evaluate("document.querySelector('#bar').classList.contains('run')")
-    assert g.page.evaluate("document.querySelector('#bar').style.getPropertyValue('--read')") == "1500ms"
-    g.emit("guide://tap", {})
-    assert g.page.evaluate("document.querySelector('#ring').classList.contains('tap')")
     g.emit("guide://show", {**SHOW, "by": "yours"})
+    wait_for(g.page, "document.querySelector('#tip').classList.contains('on')")
     assert g.page.inner_text("#badge-text") == "Your turn"
     assert g.page.evaluate("document.querySelector('#badge').classList.contains('yours')")
-    assert not g.page.evaluate("document.querySelector('#bar').classList.contains('run')")
     g.emit("guide://show", SHOW)
     assert not g.on("#badge"), "Show me steps have no badge"
+
+
+WIN = {"x": 400, "y": 120, "w": 560, "h": 460}
+DRIVE = {**SHOW, "by": "teko", "drive": True, "read": 0, "frame": WIN}
+
+
+def glide(g, style, to=(730, 242), ms=300):
+    g.emit("guide://move", {"from": {"x": 150, "y": 560}, "to": {"x": to[0], "y": to[1]}, "ctrl": {"x": 400, "y": 450}, "ms": ms, "style": style})
+
+
+def fx(g, expr):
+    return g.page.evaluate(f"(() => {{ const f = window.__fx; return {expr}; }})()")
+
+
+def test_do_it_for_me_frames_the_window_and_lights_the_control_at_once(browser, base):
+    g = Guide(browser, base)
+    g.emit("guide://show", {**DRIVE, "style": "comet"})
+    assert g.on("#ring"), "Kumo stays put in Do it for me: the control lights at once"
+    assert g.on("#frame")
+    assert g.box("#frame") == [400, 120, 560, 460]
+    assert g.page.inner_text("#frame") == "Teko is doing it · Esc to stop"
+    assert not g.page.is_visible("#badge"), "no countdown bar: the glide shows what comes"
+    assert g.page.evaluate("document.body.dataset.style") == "comet"
+    g.emit("guide://show", {**DRIVE, "style": "comet"})
+    assert g.on("#frame"), "the frame stays between steps"
+    g.emit("guide://end", {"ok": True, "text": "That's it. You're done."})
+    assert not g.on("#frame"), "the frame goes when Teko is done"
+
+
+def test_comet_draws_a_tail_along_the_glide_and_a_ring_on_each_click(browser, base):
+    g = Guide(browser, base)
+    g.emit("guide://think", {"at": {"x": 150, "y": 560}, "style": "comet"})
+    assert fx(g, "f.think && f.think.x") == 150, "the spinning arc waits on the pointer"
+    g.emit("guide://show", {**DRIVE, "style": "comet"})
+    glide(g, "comet")
+    assert fx(g, "f.think") is None, "the arc goes when the pointer moves"
+    g.page.wait_for_timeout(120)
+    mid = fx(g, "f.last")
+    assert 150 < mid["x"] < 730 and mid["y"] != 560, f"half way along the arc: {mid}"
+    assert fx(g, "f.trail.length") > 2, "a tail follows the pointer"
+    g.page.screenshot(path=str(OUT / "98-guide-comet.png"))
+    wait_for(g.page, "window.__fx.glide === null")
+    assert fx(g, "f.last") == {"x": 730, "y": 242}, "it ends exactly on the control"
+    g.emit("guide://tap", {"at": {"x": 730, "y": 242}, "n": 1, "style": "comet"})
+    assert fx(g, "f.rings.length") == 1
+    assert fx(g, "f.stops.length") == 0, "numbered stops are Route map's"
+    wait_for(g.page, "window.__fx.rings.length === 0 && window.__fx.trail.length === 0")
+
+
+def test_route_map_keeps_the_path_and_numbers_each_stop(browser, base):
+    g = Guide(browser, base)
+    g.emit("guide://show", {**DRIVE, "style": "route"})
+    glide(g, "route", ms=120)
+    wait_for(g.page, "window.__fx.glide === null")
+    g.emit("guide://tap", {"at": {"x": 730, "y": 242}, "n": 1, "style": "route"})
+    glide(g, "route", to=(520, 400), ms=120)
+    wait_for(g.page, "window.__fx.glide === null")
+    g.emit("guide://tap", {"at": {"x": 520, "y": 400}, "n": 2, "style": "route"})
+    g.page.wait_for_timeout(700)
+    assert [s["n"] for s in fx(g, "f.stops")] == [1, 2]
+    assert fx(g, "f.route.length") > 4, "the path stays drawn after the glide"
+    assert g.page.evaluate("getComputedStyle(document.querySelector('#ring')).fill") == "none", "an outline only"
+    g.page.screenshot(path=str(OUT / "98-guide-route.png"))
+    g.emit("guide://end", {"ok": True, "text": "That's it. You're done."})
+    assert g.page.evaluate("document.querySelector('#trail').classList.contains('fade')"), "the map fades out at the end"
+    wait_for(g.page, "window.__fx.stops.length === 0 && window.__fx.route.length === 0")
+
+
+def test_halo_rides_on_the_pointer_with_a_name_tag(browser, base):
+    g = Guide(browser, base)
+    g.emit("guide://show", {**DRIVE, "style": "halo"})
+    glide(g, "halo", ms=150)
+    wait_for(g.page, "window.__fx.glide === null && document.querySelector('#halo').classList.contains('on')")
+    g.page.wait_for_timeout(250)
+    assert g.page.evaluate("getComputedStyle(document.querySelector('#halo')).transform") == "matrix(1, 0, 0, 1, 730, 242)"
+    assert g.page.inner_text("#halo .tag") == "Teko"
+    g.emit("guide://tap", {"at": {"x": 730, "y": 242}, "n": 1, "style": "halo"})
+    assert g.page.evaluate("document.querySelector('#halo').classList.contains('tap')"), "the glow squeezes on a click"
+    g.page.screenshot(path=str(OUT / "98-guide-halo.png"))
+    g.emit("guide://show", {**DRIVE, "style": "comet"})
+    glide(g, "comet", ms=50)
+    g.page.wait_for_timeout(100)
+    assert not g.page.evaluate("document.querySelector('#halo').classList.contains('on')"), "only Halo shows the tag"
+
+
+def test_a_risky_button_waits_for_a_yes_on_a_card_beside_it(browser, base):
+    g = Guide(browser, base)
+    g.emit("guide://show", {**DRIVE, "say": "Submit the lab", "style": "comet"})
+    g.emit("guide://confirm", {"name": "Submit lab", "to": {"x": 640, "y": 220, "w": 180, "h": 44}})
+    assert g.on("#confirm")
+    wait_for(g.page, "document.querySelector('#confirm-q').innerText.length > 0")  # it fades in
+    assert g.page.inner_text("#confirm-q") == "Press “Submit lab”?"
+    assert "never sends, submits, pays or deletes without you" in g.page.inner_text("#confirm")
+    x, y, w, h = g.box("#confirm")
+    assert x >= 820 + 14 and x + w <= 1000 or x + w <= 640 - 14, f"beside the button, not over it: {x, w}"
+    assert 0 <= y and y + h <= 640
+    assert fx(g, "f.attn") is not None, "the pulse says: your turn"
+    g.page.screenshot(path=str(OUT / "98-guide-confirm.png"))
+    g.page.click("#confirm-yes")
+    g.page.click("#confirm-no")
+    calls = [a for c, a in g.page.evaluate("__calls") if c == "guide_confirm"]
+    assert calls == [{"yes": True}, {"yes": False}], calls
+    g.emit("guide://confirmed", {})
+    assert not g.on("#confirm")
+    assert fx(g, "f.attn") is None
+
+
+def test_the_confirm_card_reads_in_french(browser, base):
+    g = Guide(browser, base, lang="fr")
+    g.emit("guide://confirm", {"name": "Envoyer", "to": {"x": 640, "y": 220, "w": 180, "h": 44}})
+    wait_for(g.page, "document.querySelector('#confirm-q').innerText.length > 0")
+    assert g.page.inner_text("#confirm-q") == "Appuyer sur « Envoyer » ?"
+    assert "Pas maintenant" in g.page.inner_text("#confirm-no")
 
 
 def main():

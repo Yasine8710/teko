@@ -14,7 +14,7 @@ from test_bubble import LANG_FAKE, OPEN, OUT, STUB, serve, take_violations, wait
 
 DEFAULTS = {
     "dock": "bottom_right", "show_pebble": True, "shortcut": "Ctrl+Alt+Space",
-    "tts_voice": "", "tts_speed": 1.0, "read_answers": False, "read_along": True, "guide_enabled": True, "guide_voice": False, "guide_mode": "ask",
+    "tts_voice": "", "tts_speed": 1.0, "read_answers": False, "read_along": True, "guide_enabled": True, "guide_voice": False, "guide_mode": "ask", "guide_style": "comet",
     "chat_shortcut": "Alt+Q", "speak_shortcut": "Ctrl+Alt+R", "translate_shortcut": "Ctrl+Alt+T", "command_shortcut": "Ctrl+Alt+G", "command_enabled": True, "find_shortcut": "Ctrl+Alt+F", "find_enabled": True, "dictate_shortcut": "Ctrl+Alt+M", "dictate_enabled": True, "highlight_shortcut": "Ctrl+Alt+P", "highlight_mouse": "off", "memory_enabled": True, "theme": "system", "actions": {"overrides": {}, "custom": []}, "brook_shortcut": "Ctrl+Alt+J", "brook_folder": "", "brook_connections": 8, "brook_limit_kbps": 0, "brook_watch_clipboard": False,
     "voice_engine": "provider", "provider_voice": "", "sfx_enabled": True, "sfx_volume": 60,
     "pebble_mascot": "kumo", "pebble_life": {"personality": "playful", "custom": [], "energy": 6},
@@ -745,7 +745,8 @@ def test_guide_settings_default_on_with_voice_off_and_save(browser, base):
     s.page.click("#guide_enabled")
     assert s.calls("save_settings")[-1]["new"]["guide_enabled"] is False
     body = s.page.inner_text("#voice")
-    assert "names of the visible buttons" in body and "never what you typed" in body, "says what is sent"
+    assert "names of the visible buttons" in body and "never password fields" in body, "says what is sent"
+    assert "picture of that one window" in body, "Do it for me also sends the window's picture: say so"
     no_raw_keys(s)
 
 
@@ -753,11 +754,24 @@ def test_guide_mode_asks_by_default_and_saves_a_choice(browser, base):
     s = Settings(browser, base)
     s.tab("voice")
     assert s.page.get_attribute('#guide_mode [data-mode="ask"]', "aria-pressed") == "true"
-    assert "Ask each time" in s.text("#guide_mode") and "Teko clicks" in s.text("#guide_mode")
+    assert "Ask each time" in s.text("#guide_mode") and "Teko does it" in s.text("#guide_mode")
     s.page.click('#guide_mode [data-mode="teko"]')
     assert s.calls("save_settings")[-1]["new"]["guide_mode"] == "teko"
     s.page.wait_for_selector('#guide_mode [data-mode="teko"][aria-pressed="true"]')
-    assert "risky buttons" in s.text("#voice"), "says what Teko never presses"
+    assert "always wait for your yes" in s.text("#voice"), "says what Teko never presses alone"
+    assert "picture of that one window" in s.text("#voice"), "says what Do it for me sends"
+    no_raw_keys(s)
+
+
+def test_do_it_for_me_looks_like_a_comet_by_default_and_saves_a_pick(browser, base):
+    s = Settings(browser, base)
+    s.tab("voice")
+    assert s.page.get_attribute('#guide_style [data-style="comet"]', "aria-pressed") == "true"
+    assert [s.page.inner_text(f'#guide_style [data-style="{k}"]') for k in ("comet", "route", "halo")] == ["Comet", "Route map", "Halo"]
+    s.page.click('#guide_style [data-style="route"]')
+    assert s.calls("save_settings")[-1]["new"]["guide_style"] == "route"
+    s.page.wait_for_selector('#guide_style [data-style="route"][aria-pressed="true"]')
+    assert s.page.get_attribute('#guide_style [data-style="comet"]', "aria-pressed") == "false"
     no_raw_keys(s)
 
 

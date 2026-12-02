@@ -40,6 +40,13 @@ pub fn bytes(s: Sfx) -> &'static [u8] {
         Sfx::AllDone => include_bytes!("../assets/sfx/all_done.wav"),
         Sfx::Refuse => include_bytes!("../assets/sfx/refuse.wav"),
         Sfx::Undo => include_bytes!("../assets/sfx/undo.wav"),
+        Sfx::TakeOn => include_bytes!("../assets/sfx/take_on.wav"),
+        Sfx::Whoosh => include_bytes!("../assets/sfx/whoosh.wav"),
+        Sfx::Glass => include_bytes!("../assets/sfx/glass.wav"),
+        Sfx::Key => include_bytes!("../assets/sfx/key.wav"),
+        Sfx::YourTurn => include_bytes!("../assets/sfx/your_turn.wav"),
+        Sfx::Pencil => include_bytes!("../assets/sfx/pencil.wav"),
+        Sfx::Crisp => include_bytes!("../assets/sfx/crisp.wav"),
     }
 }
 

@@ -1,7 +1,10 @@
 // The Guide overlay (Kumo flies beside each control, in its own window): draws what Rust tells it (guide://choose, guide://picked, guide://show,
-// guide://tap, guide://end). Rust coordinates are physical pixels from this window's top-left
-// corner; the page divides by devicePixelRatio.
+// guide://end). Do it for me adds guide://think, guide://move, guide://tap, guide://scroll and the
+// "press it?" card (guide://confirm, guide://confirmed); the pointer drawing lives in drive.js.
+// Rust coordinates are physical pixels from this window's top-left corner; the page divides by
+// devicePixelRatio.
 import { init, t, apply } from "../i18n.js";
+import * as drive from "./drive.js";
 
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
@@ -17,10 +20,9 @@ let timers = [];
 function clear() {
   timers.forEach(clearTimeout);
   timers = [];
-  for (const id of ["ring", "ripple", "tip", "end", "dim", "choose"]) $(id).classList.remove("on", "tap", "closing");
+  for (const id of ["ring", "tip", "end", "dim", "choose"]) $(id).classList.remove("on", "tap", "closing");
   for (const c of document.querySelectorAll(".choice")) c.classList.remove("picked", "gone");
   $("badge").classList.remove("on", "yours");
-  $("bar").classList.remove("run");
 }
 
 /** The choice screen: Show me or Do it for me. Rust answers with guide://picked. */
@@ -43,32 +45,42 @@ function picked(p) {
   }, REDUCED ? 0 : 450));
 }
 
-/** Who presses: "teko" (the bar fills until Teko presses), "yours", or nobody named. */
-function badge(by, read) {
+/** A step in Do it for me that stays the person's (a bank or sign-in window): "Your turn". */
+function badge(by) {
   const b = $("badge");
-  b.classList.toggle("on", !!by);
+  b.classList.toggle("on", by === "yours");
   b.classList.toggle("yours", by === "yours");
-  $("badge-text").textContent = by ? t(by === "teko" ? "guide.badge.teko" : "guide.badge.yours") : "";
-  const bar = $("bar");
-  bar.classList.remove("run");
-  if (by !== "teko") return;
-  bar.style.setProperty("--read", `${read || 1600}ms`);
-  void bar.offsetWidth; // restart the fill
-  bar.classList.add("run");
+  $("badge-text").textContent = by === "yours" ? t("guide.badge.yours") : "";
 }
 
-function tap() {
+/** Teko clicks: the lit control squeezes, drive.js draws the style's ring or stop. */
+function tap(p) {
   const ring = $("ring");
-  ring.classList.remove("on", "tap");
-  void ring.getBoundingClientRect();
-  ring.classList.add("tap");
-  const box = ring.getBBox();
-  const rip = $("ripple");
-  rip.classList.remove("on");
-  rip.style.left = `${box.x + box.width / 2}px`;
-  rip.style.top = `${box.y + box.height / 2}px`;
-  void rip.offsetWidth; // restart the ripple
-  rip.classList.add("on");
+  if (ring.classList.contains("on")) {
+    ring.classList.remove("on", "tap");
+    void ring.getBoundingClientRect();
+    ring.classList.add("tap");
+  }
+  drive.tap(p);
+}
+
+/** The "press it?" card beside a button that sends, submits, pays or deletes. */
+function confirm(p) {
+  const card = $("confirm");
+  $("confirm-q").textContent = t("guide.confirm.q", { name: p.name });
+  const r = { x: css(p.to.x), y: css(p.to.y), w: css(p.to.w), h: css(p.to.h) };
+  card.classList.add("on");
+  const w = card.offsetWidth || 300;
+  const h = card.offsetHeight || 130;
+  const right = r.x + r.w + GAP + w <= innerWidth - GAP;
+  card.style.left = `${right ? r.x + r.w + GAP : Math.max(GAP, r.x - GAP - w)}px`;
+  card.style.top = `${Math.min(Math.max(GAP, r.y + r.h / 2 - h / 2), innerHeight - h - GAP)}px`;
+  drive.attention({ x: p.to.x + p.to.w / 2, y: p.to.y + p.to.h / 2 });
+}
+
+function confirmed() {
+  $("confirm").classList.remove("on");
+  drive.attention(null);
 }
 
 /** Do it for me: a glowing frame around the window Teko is driving (`null` hides it). */
@@ -103,7 +115,8 @@ function show(p) {
   clear();
   $("num").textContent = t("guide.step", { n: p.n });
   $("say").textContent = p.say;
-  badge(p.by, p.read);
+  badge(p.by);
+  if (p.drive) document.body.dataset.style = p.style || "comet";
   frame(p.frame);
   const r = p.to && { x: css(p.to.x), y: css(p.to.y), w: css(p.to.w), h: css(p.to.h) };
   const from = p.from ? { x: css(p.from.x), y: css(p.from.y) } : null;
@@ -116,12 +129,16 @@ function show(p) {
   ring.setAttribute("y", r.y - pad);
   ring.setAttribute("width", r.w + 2 * pad);
   ring.setAttribute("height", r.h + 2 * pad);
-  timers.push(setTimeout(() => ring.classList.add("on"), REDUCED ? 0 : LAND));
+  // Do it for me: Kumo stays put, so the control lights at once and the pointer glides to it.
+  if (p.drive) ring.classList.add("on");
+  else timers.push(setTimeout(() => ring.classList.add("on"), REDUCED ? 0 : LAND));
 }
 
 function finish(p) {
   clear();
   frame(null);
+  confirmed();
+  drive.fadeOut();
   const end = $("end");
   end.classList.toggle("bad", !p.ok);
   $("end-text").textContent = p.text;
@@ -138,12 +155,21 @@ function replay(msg) {
 listen("guide://choose", ({ payload }) => choose(payload));
 listen("guide://picked", ({ payload }) => picked(payload));
 listen("guide://show", ({ payload }) => show(payload));
-listen("guide://tap", () => tap());
+listen("guide://tap", ({ payload }) => tap(payload));
+listen("guide://think", ({ payload }) => drive.think(payload));
+listen("guide://move", ({ payload }) => drive.move(payload));
+listen("guide://confirm", ({ payload }) => confirm(payload));
+listen("guide://confirmed", () => confirmed());
+$("confirm-yes").addEventListener("click", () => invoke("guide_confirm", { yes: true }));
+$("confirm-no").addEventListener("click", () => invoke("guide_confirm", { yes: false }));
 listen("guide://end", ({ payload }) => finish(payload));
 for (const c of document.querySelectorAll(".choice")) {
   c.addEventListener("click", () => invoke("guide_choice", { mode: c.dataset.mode, always: $("always").checked }));
 }
 $("always").addEventListener("change", (e) => invoke("guide_choice", { mode: "", always: e.target.checked }));
+
+drive.setup($("trail"), $("halo"));
+window.__fx = drive.fx; // the UI tests read what is drawn
 
 const s = await invoke("get_settings");
 await init(s.ui_lang);

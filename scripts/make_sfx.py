@@ -134,7 +134,23 @@ SOUNDS = {
     "all_done": lambda: mix(at(0, bell(C5, 0.16, 0.28, 0.06)), at(60, bell(E5, 0.16, 0.28, 0.06)), at(120, bell(G5, 0.18, 0.30, 0.07)), at(185, bell(C6, 0.38, 0.34, 0.14))),
     "refuse": lambda: mix(at(0, soft(329.63, 0.14, 0.34)), at(160, soft(329.63, 0.20, 0.34))),
     "undo": lambda: mix(at(0, soft(G5, 0.22, 0.34, glide=C5)), at(110, bell(C5, 0.14, 0.18, 0.05))),
+    # Do it for me: Teko takes the pointer
+    "take_on": lambda: mix(at(0, soft(C5, 0.18, 0.30, glide=A5)), at(80, bell(E6, 0.22, 0.28, 0.08))),
+    # Comet: the pointer glides, a glass tick on each click
+    "whoosh": lambda: noise(0.28, 0.20, 500, 2600, 11),
+    "glass": lambda: mix(at(0, bell(E6, 0.10, 0.40, 0.03)), at(0, bell(G6, 0.06, 0.12, 0.015))),
+    # Teko types (every few letters)
+    "key": lambda: mix(at(5, click(0.014, 0.50, 13, 0.7)), at(0, bell(2637.0, 0.045, 0.30, 0.02))),
+    # a risky button waits for the person
+    "your_turn": lambda: mix(at(0, bell(E5, 0.14, 0.34, 0.06)), at(130, bell(A5, 0.20, 0.34, 0.08))),
+    # Route: a light pencil stroke while the path draws (clicks climb step_1..step_6)
+    "pencil": lambda: noise(0.22, 0.20, 3000, 4800, 17),
+    # Halo: a small crisp click, nothing else
+    "crisp": lambda: mix(at(5, click(0.012, 0.60, 19, 0.85)), at(0, bell(1250.0, 0.045, 0.25, 0.012))),
 }
+
+# Quieter than the rest: they repeat while Teko works.
+PEAK = {"whoosh": 0.3, "key": 0.28, "pencil": 0.27, "crisp": 0.4}
 
 
 
@@ -160,7 +176,7 @@ def write(path, samples):
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     for name, make in SOUNDS.items():
-        samples = finish(make())
+        samples = finish(make(), PEAK.get(name, 0.5))
         write(OUT / f"{name}.wav", samples)
         print(f"{name:10} {len(samples) / RATE * 1000:5.0f} ms")
 

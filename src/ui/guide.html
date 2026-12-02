@@ -9,10 +9,11 @@
 </head>
 <body>
   <div class="frame" id="frame" aria-hidden="true"><span data-i18n="guide.driving"></span></div>
+  <canvas id="trail" aria-hidden="true"></canvas>
   <svg id="fx" aria-hidden="true">
     <rect id="ring" class="ring" rx="10"/>
   </svg>
-  <div class="ripple" id="ripple" aria-hidden="true"></div>
+  <div class="halo" id="halo" aria-hidden="true"><span class="tag" data-i18n="guide.tag"></span></div>
   <div class="dim" id="dim"></div>
   <div class="choose" id="choose" role="dialog" aria-labelledby="choose-q">
     <div class="q"><span id="choose-q" data-i18n="guide.choose.q"></span><small id="goal"></small></div>
@@ -27,8 +28,13 @@
     <div class="foot"><label><input type="checkbox" id="always"><span data-i18n="guide.choose.always"></span></label><span><kbd>Esc</kbd><span data-i18n="guide.cancel"></span></span></div>
   </div>
   <div class="tip" id="tip" role="status" aria-live="polite">
-    <div class="meta"><b id="num"></b><span class="badge" id="badge"><span id="badge-text"></span><span class="bar" id="bar"></span></span><span class="esc"><kbd>Esc</kbd><span data-i18n="guide.stop"></span></span></div>
+    <div class="meta"><b id="num"></b><span class="badge" id="badge"><span id="badge-text"></span></span><span class="esc"><kbd>Esc</kbd><span data-i18n="guide.stop"></span></span></div>
     <p id="say"></p>
+  </div>
+  <div class="confirm" id="confirm" role="dialog" aria-labelledby="confirm-q">
+    <b id="confirm-q"></b>
+    <p data-i18n="guide.confirm.help"></p>
+    <div class="row"><button class="yes" id="confirm-yes"><span data-i18n="guide.confirm.yes"></span><kbd>Enter</kbd></button><button class="no" id="confirm-no"><span data-i18n="guide.confirm.no"></span><kbd>Esc</kbd></button></div>
   </div>
   <div class="end" id="end" role="status" aria-live="polite"><span id="end-text"></span></div>
 <script type="module" src="lib/guide.js"></script>

@@ -45,6 +45,11 @@ function fill() {
     b.classList.toggle("primary", on);
     b.setAttribute("aria-pressed", String(on));
   }
+  for (const b of document.querySelectorAll("#guide_style [data-style]")) {
+    const on = b.dataset.style === (cur.guide_style ?? "comet");
+    b.classList.toggle("primary", on);
+    b.setAttribute("aria-pressed", String(on));
+  }
   $("provider").value = cur.provider;
   $("show").checked = cur.show_pebble;
   $("crash").checked = cur.crash_reports;
@@ -1094,6 +1099,7 @@ async function main() {
   $("guide_enabled").addEventListener("change", (e) => save({ guide_enabled: e.target.checked }));
   $("guide_voice").addEventListener("change", (e) => save({ guide_voice: e.target.checked }));
   for (const b of document.querySelectorAll("#guide_mode [data-mode]")) b.addEventListener("click", () => save({ guide_mode: b.dataset.mode }));
+  for (const b of document.querySelectorAll("#guide_style [data-style]")) b.addEventListener("click", () => save({ guide_style: b.dataset.style }));
   $("tts-preview").addEventListener("click", () => invoke("preview_speech", { text: t("set.tts_preview.text") }).catch((e) => say(String(e), "oops")));
   $("mic").addEventListener("change", (e) => save({ mic: e.target.value }));
   $("voice_input").addEventListener("change", async (e) => { await save({ voice_input: e.target.value }); showLocalVoice(); });

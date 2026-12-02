@@ -416,6 +416,17 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Voice "show me how to change the wallpaper" still offers the choice screen (or follows Settings); voice "do it for me" jobs skip it.
 - [ ] Two monitors and 150% scale: Kumo lands beside the right control, the frame fits the window.
 
+## Ask: Teko takes the pointer (Comet, Route map, Halo)
+- [ ] Open a web form or a lab page, nothing selected, menu > Ask: "do the lab 1" (or "fill in this form"). Within a moment the spinning arc sits on the pointer; then the pointer glides to each box, clicks, types the answers, picks options, scrolls when needed.
+- [ ] Comet (default): a fading tail behind the pointer, a ring on each click, Kumo waits on the window's top corner. Whoosh on moves, glass tick on clicks, soft ticks while typing.
+- [ ] Settings > Voice > Do it for me look: Route map keeps the path with numbered stops (notes climb); Halo shows only a glow and a "Teko" tag on the pointer (small crisp clicks). Sounds off in Settings: silent.
+- [ ] A Submit / Send button: Teko stops on it and shows "Press “Submit lab”?" beside it. Not now (or Esc) stops with "Everything before it is done"; Press it (or Enter) clicks it.
+- [ ] Move the mouse while Teko works: it lets go at once ("You moved the mouse, so I let go"). Esc does the same.
+- [ ] A box that already has text: Teko adds to the end unless the AI says to replace it. Undo (Ctrl+Z) in the page brings the old text back.
+- [ ] Time it: from Enter to the first glide, and between steps on one screen (should feel continuous; each new screen costs one AI look). Note the numbers from teko.log ("guide: look took ... ms").
+- [ ] An app run as administrator: Teko says Windows won't let it use the pointer there.
+- [ ] Two monitors and 150% scale: the pointer lands on the right control, the drawing follows it.
+
 ## Kumo in a corner: choices stay on screen
 - [ ] Kumo docked bottom-right: drag a file onto Kumo. Every drop choice is fully on screen (fanned up-left), the name above the cursor is never cut off.
 - [ ] Same with Kumo docked top-left and bottom-left, and with 6 drop actions in Settings.

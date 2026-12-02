@@ -12,6 +12,7 @@ pub mod dock;
 pub mod drop;
 pub mod endpoint;
 pub mod find;
+pub mod glide;
 pub mod guide;
 pub mod history;
 pub mod languages;

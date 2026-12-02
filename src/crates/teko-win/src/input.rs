@@ -57,6 +57,11 @@ pub fn escape_down() -> bool {
 }
 
 /// Read-only: whether the digit key `d` (top row or number pad) is held. For the Guide choice.
+/// Read-only: whether Enter is held.
+pub fn enter_down() -> bool {
+    unsafe { GetAsyncKeyState(0x0D) as u16 & 0x8000 != 0 }
+}
+
 pub fn digit_down(d: u8) -> bool {
     let (top, pad) = (0x30 + i32::from(d), 0x60 + i32::from(d));
     unsafe { (GetAsyncKeyState(top) | GetAsyncKeyState(pad)) as u16 & 0x8000 != 0 }

@@ -1,12 +1,15 @@
-//! Guide: the voice command "show me how". Teko reads the names of the controls in the window in
-//! front (never what is typed in them), asks the AI for the next step, and points at it with an
-//! overlay and Pebble. The person picks how it runs (setting `guide_mode`, or a choice on screen):
-//! they click each step, or Teko presses the safe ones through UI Automation while they watch.
-//! Teko never types; text boxes, risky buttons and bank or sign-in windows stay the person's.
-//! The pure parts live in `teko_core::guide`.
+//! Guide: the voice command "show me how", and Ask's "do it for me". Teko reads the names of the
+//! controls in the window in front (never what is typed in them), asks the AI for the next steps,
+//! and either points at them (Show me: the person clicks) or drives the person's real pointer to
+//! them (Do it for me): it glides, clicks, types and scrolls while the overlay draws the chosen
+//! style (setting `guide_style`: Comet, Route map or Halo) and plays its sounds. Do it for me also
+//! sends a picture of that one window so the AI can read the page. Buttons that send, submit, pay
+//! or delete wait for the person's yes; bank and sign-in windows stay the person's. Moving the
+//! mouse or pressing Esc takes the pointer back at once.
+//! The pure parts live in `teko_core::guide` and `teko_core::glide`.
 
 use crate::bubble::{ai_config, ai_request};
-use crate::{log, pebble, read_aloud, State};
+use crate::{log, pebble, read_aloud, sfx, State};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
 use std::sync::Mutex;
@@ -15,10 +18,12 @@ use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder,
 };
-use teko_ai::{stream_resilient, CancellationToken};
-use teko_core::guide::{self, Element, Mode, ParseError, Raw, Reply, Step};
+use teko_ai::{stream_resilient, CancellationToken, Part};
+use teko_core::glide;
+use teko_core::guide::{self, Act, Allowed, Element, Mode, ParseError, Raw, Reply, Step, Style};
 use teko_core::settings::{self as settings_file, Settings};
-use teko_win::{foreground, input, uia};
+use teko_core::sfx::Sfx;
+use teko_win::{control, foreground, input, pointer, screen, uia};
 
 const LABEL: &str = "guide";
 /// Most UI nodes read from the window.
@@ -35,10 +40,12 @@ const SLACK: i32 = 6;
 const PEBBLE: i32 = 96;
 /// Kumo's flight beside a control takes about 300 ms and a squash: then it looks at the control.
 const LANDED: Duration = Duration::from_millis(420);
-/// In Do it for me, how long a step shows before Teko presses it.
-const TEKO_BEAT: Duration = Duration::from_millis(900);
-/// Let Teko's press take effect before the screen is read again.
-const AFTER_PRESS: Duration = Duration::from_millis(700);
+/// Do it for me: after a press that changes the screen, before it is read again.
+const AFTER_ACT: Duration = Duration::from_millis(300);
+/// Longest edge of the window picture sent in Do it for me (pixels).
+const PICTURE_EDGE: u32 = 1280;
+/// A window read ahead (while the AI plans the job) is used when it is this fresh.
+const FRESH: Duration = Duration::from_secs(5);
 
 /// The current run; 0 when none. A newer run or a stop makes older ones give up.
 static RUN: AtomicU64 = AtomicU64::new(0);
@@ -48,6 +55,11 @@ static LAST: Mutex<Option<Value>> = Mutex::new(None);
 static PICK: Mutex<Option<Mode>> = Mutex::new(None);
 /// The "Always do this" switch on the choice screen.
 static ALWAYS: AtomicBool = AtomicBool::new(false);
+/// The answer on the "press it?" card, set by `guide_confirm`.
+static CONFIRM: Mutex<Option<bool>> = Mutex::new(None);
+/// A window read ahead by `prefetch`: (window, when, controls, picture).
+type Read = (isize, Instant, Vec<uia::UiNode>, Option<Vec<u8>>);
+static PREFETCH: Mutex<Option<Read>> = Mutex::new(None);
 
 fn live(id: u64) -> bool {
     RUN.load(SeqCst) == id
@@ -143,6 +155,38 @@ pub fn guide_choice(mode: String, always: bool) {
     }
 }
 
+/// The "press it?" card in Do it for me: yes presses the button, no stops there.
+#[tauri::command]
+pub fn guide_confirm(yes: bool) {
+    *CONFIRM.lock().unwrap_or_else(|e| e.into_inner()) = Some(yes);
+}
+
+/// Reads window `h` (controls and a picture) ahead, while the AI is still planning a typed job,
+/// so a Do it for me that follows starts sooner. Returns at once.
+pub fn prefetch(h: isize) {
+    if h == 0 {
+        return;
+    }
+    std::thread::spawn(move || {
+        let nodes = uia::snapshot(h, NODES).unwrap_or_default();
+        let pic = nodes
+            .first()
+            .and_then(|n| picture(n.rect.x, n.rect.y, n.rect.w, n.rect.h));
+        *PREFETCH.lock().unwrap_or_else(|e| e.into_inner()) = Some((h, Instant::now(), nodes, pic));
+    });
+}
+
+/// A PNG of one window's rectangle, at most PICTURE_EDGE pixels on its longest edge.
+fn picture(x: i32, y: i32, w: i32, h: i32) -> Option<Vec<u8>> {
+    if w <= 0 || h <= 0 {
+        return None;
+    }
+    let img = screen::capture_rect(x, y, w, h)
+        .map_err(|e| log(&format!("guide: no window picture: {e}")))
+        .ok()?;
+    screen::encode_png(&screen::downscale(&img, PICTURE_EDGE)).ok()
+}
+
 /// Stops the guide and hides the overlay.
 #[tauri::command]
 pub fn guide_stop(app: AppHandle) {
@@ -158,19 +202,35 @@ fn run(app: &AppHandle, id: u64, target: isize, goal: &str, said: Option<Mode>) 
     let Ok(cfg) = ai_config(&s) else {
         return End::Notice("Guide needs an AI key. Add one in Settings > AI.".into());
     };
+    let wanted = said.unwrap_or_else(|| Mode::from_setting(&s.guide_mode));
     // The first look runs while the voice card settles and the choice screen is up.
     let first = {
         let (cfg, goal, lang) = (cfg.clone(), goal.to_string(), s.ui_lang.clone());
-        std::thread::spawn(move || look(target, &cfg, &goal, &lang, &[]))
+        let doing = wanted == Mode::Teko;
+        std::thread::spawn(move || look(target, &cfg, &goal, &lang, &[], doing))
     };
-    std::thread::sleep(SETTLE);
-    let mode = match said.unwrap_or_else(|| Mode::from_setting(&s.guide_mode)) {
-        Mode::Ask => match choose(app, id, goal) {
-            Ok(m) => m,
-            Err(end) => return end,
-        },
+    let mode = match wanted {
+        Mode::Ask => {
+            std::thread::sleep(SETTLE);
+            match choose(app, id, goal) {
+                Ok(m) => m,
+                Err(end) => return end,
+            }
+        }
         m => m,
     };
+    if mode == Mode::Teko {
+        // A first look made before the choice is a Show me look (no picture): Teko looks again.
+        return drive(
+            app,
+            id,
+            &s,
+            &cfg,
+            target,
+            goal,
+            (wanted == Mode::Teko).then_some(first),
+        );
+    }
     let mut shown: Vec<String> = Vec::new();
     let mut first = Some(first);
     for _ in 0..guide::MAX_ROUNDS {
@@ -186,10 +246,10 @@ fn run(app: &AppHandle, id: u64, target: isize, goal: &str, said: Option<Mode>) 
                     0 => target,
                     h => h,
                 };
-                look(h, &cfg, goal, &s.ui_lang, &shown)
+                look(h, &cfg, goal, &s.ui_lang, &shown, false)
             }
         };
-        let (h, title, frame, els, reply) = match looked {
+        let (_, _, _, els, reply) = match looked {
             Ok(l) => l,
             Err(m) => return End::Notice(m),
         };
@@ -201,21 +261,15 @@ fn run(app: &AppHandle, id: u64, target: isize, goal: &str, said: Option<Mode>) 
                 .target
                 .and_then(|t| els.iter().find(|e| e.id == t))
                 .cloned();
-            let by = match (&el, mode) {
-                (Some(e), Mode::Teko) if guide::teko_may_press(e, &title) => By::Teko,
-                (Some(_), Mode::Teko) => By::Yours,
-                _ => By::Person,
-            };
             match point_at(
                 app,
                 id,
                 &s,
-                h,
                 shown.len() as u32 + 1,
                 step,
                 el.as_ref(),
-                by,
-                (mode == Mode::Teko).then_some(frame).flatten(),
+                By::Person,
+                None,
             ) {
                 Wait::Next | Wait::Due => {}
                 Wait::Stop => return End::Stopped,
@@ -237,6 +291,385 @@ fn run(app: &AppHandle, id: u64, target: isize, goal: &str, said: Option<Mode>) 
     End::Notice("That took more steps than I can follow. Try a smaller goal.".into())
 }
 
+/// Do it for me: Teko drives the person's pointer through the job while they watch. One look at
+/// the window gives every step it can do on that screen; Teko does them in a row and looks again
+/// only after a step that changes the screen.
+fn drive(
+    app: &AppHandle,
+    id: u64,
+    s: &Settings,
+    cfg: &teko_ai::ProviderConfig,
+    target: isize,
+    goal: &str,
+    mut first: Option<std::thread::JoinHandle<Result<Looked, String>>>,
+) -> End {
+    if foreground::input_blocked(target) {
+        return End::Notice(
+            "That window runs as administrator, so Windows won't let me use the pointer there."
+                .into(),
+        );
+    }
+    let mut d = Drive {
+        app,
+        id,
+        style: Style::from_setting(&s.guide_style),
+        presses: 0,
+        put: None,
+        origin: PhysicalPosition::new(0, 0),
+        esc: input::escape_down(),
+    };
+    sfx::play(app, Sfx::TakeOn);
+    let mut done: Vec<String> = Vec::new();
+    for round in 0..guide::MAX_ROUNDS {
+        if let Some(end) = d.check() {
+            return end;
+        }
+        d.thinking();
+        let looked = match first.take() {
+            Some(t) => t
+                .join()
+                .unwrap_or_else(|_| Err("I couldn't read the window.".into())),
+            None => {
+                let h = match foreground::get() {
+                    0 => target,
+                    h => h,
+                };
+                look(h, cfg, goal, &s.ui_lang, &done, true)
+            }
+        };
+        let (h, title, frame, els, reply) = match looked {
+            Ok(l) => l,
+            Err(m) => return End::Notice(m),
+        };
+        if let Some(end) = d.check() {
+            return end;
+        }
+        if round == 0 {
+            perch(app, d.style, frame);
+        }
+        for step in &reply.steps {
+            let el = step
+                .target
+                .and_then(|t| els.iter().find(|e| e.id == t))
+                .cloned();
+            let n = done.len() as u32 + 1;
+            let middle = |e: &Element| (e.x + e.w / 2, e.y + e.h / 2);
+            let anchor = el
+                .as_ref()
+                .map(middle)
+                .or_else(|| frame.map(|(x, y, w, h)| (x + w / 2, y + h / 2)));
+            match (&step.act, el.as_ref()) {
+                (Act::Scroll(notches), _) => {
+                    let at = anchor.unwrap_or_else(|| input::cursor_pos().unwrap_or((0, 0)));
+                    d.show(n, step, None, frame, at);
+                    if let Err(end) = d.glide_to(at) {
+                        return end;
+                    }
+                    pointer::wheel(*notches);
+                }
+                (Act::Click | Act::Type { .. }, Some(e)) => {
+                    let at = middle(e);
+                    match guide::allowed(e, &step.act, &title) {
+                        Allowed::Yours => {
+                            d.put = None; // the person's own click moves the pointer
+                            match point_at(app, id, s, n, step, Some(e), By::Yours, frame) {
+                                Wait::Next | Wait::Due => {}
+                                Wait::Stop => return End::Stopped,
+                                Wait::TimedOut => {
+                                    return End::Notice(
+                                        "I stopped waiting. Ask again when you are ready.".into(),
+                                    )
+                                }
+                                Wait::Superseded => return End::Superseded,
+                            }
+                            done.push(step.say.clone());
+                            break;
+                        }
+                        Allowed::AskFirst => {
+                            d.show(n, step, Some(e), frame, at);
+                            if let Err(end) = d.glide_to(at) {
+                                return end;
+                            }
+                            match d.confirm(e) {
+                                Ok(true) => {}
+                                Ok(false) => {
+                                    return End::Notice(format!(
+                                        "I stopped before \u{201c}{}\u{201d}. Everything before it is done.",
+                                        e.name
+                                    ))
+                                }
+                                Err(end) => return end,
+                            }
+                        }
+                        Allowed::Yes => d.show(n, step, Some(e), frame, at),
+                    }
+                    if let Err(end) = d.glide_to(at).and_then(|()| d.press(at)) {
+                        return end;
+                    }
+                    if let Act::Type { text, clear } = &step.act {
+                        if let Err(end) = d.type_in(h, text, *clear) {
+                            return end;
+                        }
+                    }
+                }
+                _ => {
+                    // Nothing to press: show the step long enough to read it.
+                    d.show(n, step, el.as_ref(), frame, anchor.unwrap_or((0, 0)));
+                    let read = Duration::from_millis(
+                        (900 + 25 * step.say.chars().count() as u64).min(2500),
+                    );
+                    let until = Instant::now() + read;
+                    while Instant::now() < until {
+                        if let Some(end) = d.check() {
+                            return end;
+                        }
+                        std::thread::sleep(Duration::from_millis(30));
+                    }
+                }
+            }
+            done.push(step.say.clone());
+            if guide::looks_again(el.as_ref(), &step.act) {
+                std::thread::sleep(AFTER_ACT);
+                break;
+            }
+        }
+        if reply.done {
+            sfx::play(app, Sfx::AllDone);
+            return End::Done;
+        }
+    }
+    End::Notice("That took more steps than I can follow. Try a smaller goal.".into())
+}
+
+/// One Do it for me run: the style, how many presses so far, where Teko last put the pointer
+/// (to notice the person taking it back), and the overlay's screen origin.
+struct Drive<'a> {
+    app: &'a AppHandle,
+    id: u64,
+    style: Style,
+    presses: usize,
+    put: Option<(i32, i32)>,
+    origin: PhysicalPosition<i32>,
+    /// Esc was down at the last check: only a new press stops.
+    esc: bool,
+}
+
+impl Drive<'_> {
+    fn rel(&self, (x, y): (i32, i32)) -> Value {
+        json!({"x": x - self.origin.x, "y": y - self.origin.y})
+    }
+
+    /// Puts the click-through overlay over the screen that holds `at`.
+    fn stage(&mut self, at: (i32, i32)) {
+        if let Some((win, origin, _, _)) = cover(self.app, at) {
+            let _ = win.set_ignore_cursor_events(true);
+            let _ = win.show();
+            self.origin = origin;
+        }
+    }
+
+    /// Stops for a newer run, a new Esc press, or the person moving the mouse.
+    fn check(&mut self) -> Option<End> {
+        if !live(self.id) {
+            return Some(End::Superseded);
+        }
+        let esc = input::escape_down();
+        let pressed = esc && !self.esc;
+        self.esc = esc;
+        if pressed {
+            return Some(End::Stopped);
+        }
+        let moved = self
+            .put
+            .zip(input::cursor_pos())
+            .is_some_and(|(put, now)| glide::taken_back(put, now));
+        moved
+            .then(|| End::Notice("You moved the mouse, so I let go. Ask again to carry on.".into()))
+    }
+
+    /// The spinning arc on the pointer while the AI looks at the window ("just wait").
+    fn thinking(&mut self) {
+        let at = input::cursor_pos().unwrap_or((0, 0));
+        self.stage(at);
+        emit(
+            self.app,
+            "guide://think",
+            json!({"at": self.rel(at), "style": self.style.name()}),
+        );
+    }
+
+    fn show(
+        &mut self,
+        n: u32,
+        step: &Step,
+        el: Option<&Element>,
+        frame: Option<(i32, i32, i32, i32)>,
+        at: (i32, i32),
+    ) {
+        self.stage(at);
+        let o = self.origin;
+        emit(
+            self.app,
+            "guide://show",
+            json!({
+                "n": n,
+                "say": step.say,
+                "from": Value::Null,
+                "to": el.map_or(Value::Null, |e| json!({"x": e.x - o.x, "y": e.y - o.y, "w": e.w, "h": e.h})),
+                "by": "teko",
+                "drive": true,
+                "style": self.style.name(),
+                "read": 0,
+                "frame": frame.map_or(Value::Null, |(x, y, w, h)| json!({"x": x - o.x, "y": y - o.y, "w": w, "h": h})),
+            }),
+        );
+    }
+
+    /// Glides the real pointer to `to`; the overlay draws the same curve at the same time.
+    fn glide_to(&mut self, to: (i32, i32)) -> Result<(), End> {
+        if let Some(end) = self.check() {
+            return Err(end);
+        }
+        let from = input::cursor_pos().unwrap_or(to);
+        let g = glide::plan(from, to);
+        emit(
+            self.app,
+            "guide://move",
+            json!({"from": self.rel(g.from), "to": self.rel(g.to), "ctrl": self.rel(g.ctrl), "ms": g.ms, "style": self.style.name()}),
+        );
+        if let Some(sound) = self.style.move_sound().filter(|_| g.ms > 0) {
+            sfx::play(self.app, sound);
+        }
+        let start = Instant::now();
+        loop {
+            let t = start.elapsed().as_millis() as u32;
+            let p = g.at(t);
+            pointer::place(p.0, p.1);
+            self.put = Some(p);
+            if t >= g.ms {
+                return Ok(());
+            }
+            std::thread::sleep(Duration::from_millis(7));
+            if let Some(end) = self.check() {
+                return Err(end);
+            }
+        }
+    }
+
+    /// A left click where the pointer is, with the style's ripple or stop and sound.
+    fn press(&mut self, at: (i32, i32)) -> Result<(), End> {
+        if let Some(end) = self.check() {
+            return Err(end);
+        }
+        self.presses += 1;
+        emit(
+            self.app,
+            "guide://tap",
+            json!({"at": self.rel(at), "n": self.presses, "style": self.style.name()}),
+        );
+        sfx::play(self.app, self.style.click_sound(self.presses - 1));
+        if pointer::click() {
+            Ok(())
+        } else {
+            Err(End::Notice("Windows didn't let me click there.".into()))
+        }
+    }
+
+    /// Types into the box just clicked, a few letters at a time so the person sees it happen
+    /// (about 1.5 s at most). `clear` replaces what the box held; otherwise the text goes at the end.
+    fn type_in(&mut self, h: isize, text: &str, clear: bool) -> Result<(), End> {
+        std::thread::sleep(Duration::from_millis(80)); // let the box take the focus
+        control::press_keys(h, if clear { "ctrl+a" } else { "ctrl+end" }).map_err(End::Notice)?;
+        let chars: Vec<char> = text.chars().collect();
+        let size = (chars.len() / 60).max(2);
+        for (i, part) in chars.chunks(size).enumerate() {
+            if let Some(end) = self.check() {
+                return Err(end);
+            }
+            control::type_text(h, &part.iter().collect::<String>()).map_err(End::Notice)?;
+            if i % 2 == 0 {
+                sfx::play(self.app, Sfx::Key);
+            }
+            std::thread::sleep(Duration::from_millis(22));
+        }
+        Ok(())
+    }
+
+    /// The "press it?" card beside a button that sends, submits, pays or deletes. The overlay
+    /// takes clicks only while it is up; Enter says yes, Esc says no.
+    fn confirm(&mut self, e: &Element) -> Result<bool, End> {
+        let at = (e.x + e.w / 2, e.y + e.h / 2);
+        let Some((win, origin, _, _)) = cover(self.app, at) else {
+            return Ok(false);
+        };
+        self.origin = origin;
+        *CONFIRM.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        let _ = win.set_ignore_cursor_events(false);
+        emit(
+            self.app,
+            "guide://confirm",
+            json!({"name": e.name, "to": {"x": e.x - origin.x, "y": e.y - origin.y, "w": e.w, "h": e.h}}),
+        );
+        sfx::play(self.app, Sfx::YourTurn);
+        let start = Instant::now();
+        let (mut esc, mut enter) = (input::escape_down(), input::enter_down());
+        let answer = loop {
+            if !live(self.id) {
+                break Err(End::Superseded);
+            }
+            if let Some(yes) = CONFIRM.lock().unwrap_or_else(|e| e.into_inner()).take() {
+                break Ok(yes);
+            }
+            let (e_now, n_now) = (input::escape_down(), input::enter_down());
+            if e_now && !esc {
+                break Ok(false);
+            }
+            if n_now && !enter {
+                break Ok(true);
+            }
+            (esc, enter) = (e_now, n_now);
+            if start.elapsed() > WAIT {
+                break Err(End::Notice(
+                    "I stopped waiting. Ask again when you are ready.".into(),
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(30));
+        };
+        let _ = win.set_ignore_cursor_events(true);
+        emit(self.app, "guide://confirmed", json!({}));
+        self.put = None; // the person moved the pointer to answer: Teko glides back from there
+        self.esc = input::escape_down();
+        answer
+    }
+}
+
+/// Where Kumo waits while Teko drives: on the window's top corner (Comet), its bottom-left corner
+/// (Route map), or at home (Halo: the name tag on the pointer is enough).
+fn perch(app: &AppHandle, style: Style, frame: Option<(i32, i32, i32, i32)>) {
+    let at = match (style, frame) {
+        (Style::Halo, _) | (_, None) => None,
+        (Style::Comet, Some((x, y, w, _))) => Some((x + w - PEBBLE - 8, y - PEBBLE + 18)),
+        (Style::Route, Some((x, y, _, h))) => Some((x + 8, y + h - PEBBLE - 8)),
+    };
+    let at = at.map(|(x, y)| {
+        match app
+            .monitor_from_point(f64::from(x), f64::from(y))
+            .ok()
+            .flatten()
+        {
+            Some(m) => {
+                let (o, sz) = (*m.position(), *m.size());
+                (
+                    x.clamp(o.x, o.x + sz.width as i32 - PEBBLE),
+                    y.clamp(o.y, o.y + sz.height as i32 - PEBBLE),
+                )
+            }
+            None => (x, y.max(0)),
+        }
+    });
+    pebble::fly(app, at);
+}
+
 /// What one look at the window found: the window, its title, its rectangle (x, y, w, h), the
 /// controls the AI may name, and the AI's reply.
 type Looked = (
@@ -247,18 +680,38 @@ type Looked = (
     Reply,
 );
 
-/// Reads window `h` and asks the AI for the next steps.
+/// Reads window `h` and asks the AI for the next steps. `doing`: Do it for me (a picture of the
+/// window goes along, and the reply says what to do in each step).
 fn look(
     h: isize,
     cfg: &teko_ai::ProviderConfig,
     goal: &str,
     lang: &str,
     shown: &[String],
+    doing: bool,
 ) -> Result<Looked, String> {
-    let nodes = uia::snapshot(h, NODES).unwrap_or_else(|e| {
-        log(&format!("guide: could not read the window: {e}"));
-        Vec::new()
-    });
+    let ahead = PREFETCH
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take()
+        .filter(|(w, at, nodes, _)| *w == h && at.elapsed() < FRESH && !nodes.is_empty());
+    let (nodes, pic) = match ahead {
+        Some((_, _, nodes, pic)) => (nodes, pic),
+        None => {
+            let nodes = uia::snapshot(h, NODES).unwrap_or_else(|e| {
+                log(&format!("guide: could not read the window: {e}"));
+                Vec::new()
+            });
+            let pic = if doing {
+                nodes
+                    .first()
+                    .and_then(|n| picture(n.rect.x, n.rect.y, n.rect.w, n.rect.h))
+            } else {
+                None
+            };
+            (nodes, pic)
+        }
+    };
     let title = nodes.first().map(|n| n.name.clone()).unwrap_or_default();
     let frame = nodes
         .first()
@@ -279,13 +732,31 @@ fn look(
         .collect();
     let els = guide::select(&raw);
     let prompt = guide::prompt(goal, lang, &title, shown, &els);
-    let reply = ask(cfg, &prompt, &els)?;
+    let reply = ask(cfg, &prompt, &els, pic.filter(|_| doing), doing)?;
     Ok((h, title, frame, els, reply))
 }
 
 /// Asks the AI for the next steps; one more try when the answer cannot be read.
-fn ask(cfg: &teko_ai::ProviderConfig, prompt: &str, els: &[Element]) -> Result<Reply, String> {
-    let req = ai_request(guide::SYSTEM.to_string(), prompt.to_string());
+fn ask(
+    cfg: &teko_ai::ProviderConfig,
+    prompt: &str,
+    els: &[Element],
+    pic: Option<Vec<u8>>,
+    doing: bool,
+) -> Result<Reply, String> {
+    let system = if doing {
+        guide::SYSTEM_DO
+    } else {
+        guide::SYSTEM
+    };
+    let mut req = ai_request(system.to_string(), prompt.to_string());
+    if let (Some(png), Some(m)) = (pic, req.messages.last_mut()) {
+        m.content.push(Part::Image {
+            mime: "image/png".into(),
+            data_b64: crate::chat::base64(&png),
+        });
+    }
+    let started = Instant::now();
     for attempt in 0..2 {
         let token = CancellationToken::new();
         let text = tauri::async_runtime::block_on(stream_resilient(cfg, &req, &token, |_| {}))
@@ -294,8 +765,20 @@ fn ask(cfg: &teko_ai::ProviderConfig, prompt: &str, els: &[Element]) -> Result<R
                 log(&format!("guide: AI failed: {e:?}"));
                 "I couldn't reach the AI. Check your key and connection.".to_string()
             })?;
-        match guide::parse(&text, els) {
-            Ok(r) => return Ok(r),
+        let read = if doing {
+            guide::parse_do(&text, els)
+        } else {
+            guide::parse(&text, els)
+        };
+        match read {
+            Ok(r) => {
+                log(&format!(
+                    "guide: look took {} ms ({} steps)",
+                    started.elapsed().as_millis(),
+                    r.steps.len()
+                ));
+                return Ok(r);
+            }
             Err(e) => log(&format!(
                 "guide: could not read the steps (try {}): {}",
                 attempt + 1,
@@ -324,9 +807,7 @@ enum Wait {
 enum By {
     /// The person; Teko only points (Show me).
     Person,
-    /// Teko, after a moment to read (Do it for me).
-    Teko,
-    /// The person, in Do it for me: a text box, a risky button, or Teko could not press it.
+    /// The person, in Do it for me: something Teko may not do (a bank or sign-in window).
     Yours,
 }
 
@@ -457,7 +938,6 @@ fn point_at(
     app: &AppHandle,
     id: u64,
     s: &Settings,
-    h: isize,
     n: u32,
     step: &Step,
     el: Option<&Element>,
@@ -471,11 +951,7 @@ fn point_at(
     };
     let _ = win.set_ignore_cursor_events(true);
     let _ = win.show();
-    let read = if by == By::Teko {
-        TEKO_BEAT // the person asked Teko to do it: just long enough to see what it presses
-    } else {
-        Duration::from_millis((1400 + 35 * step.say.chars().count() as u64).min(4000))
-    };
+    let read = Duration::from_millis((1400 + 35 * step.say.chars().count() as u64).min(4000));
     let rel = |x: i32, y: i32| json!({"x": x - origin.x, "y": y - origin.y});
     let show = |by: By| {
         emit(
@@ -490,7 +966,6 @@ fn point_at(
                 })),
                 "by": match by {
                     By::Person => Value::Null,
-                    By::Teko => json!("teko"),
                     By::Yours => json!("yours"),
                 },
                 "read": read.as_millis() as u64,
@@ -521,31 +996,10 @@ fn point_at(
     if s.guide_voice {
         read_aloud::narrate(app, &step.say);
     }
-    let Some(e) = el.filter(|_| by == By::Teko) else {
-        let due = el
-            .is_none()
-            .then(|| Duration::from_millis(3500 + 45 * step.say.chars().count() as u64));
-        return wait(id, el, due);
-    };
-    match wait(id, el, Some(read)) {
-        Wait::Due => {}
-        other => return other, // the person clicking it first counts too
-    }
-    emit(app, "guide://tap", json!({}));
-    match uia::press_at(h, e.x + e.w / 2, e.y + e.h / 2, &e.name) {
-        Ok(uia::Pressed::Done { .. }) => {
-            std::thread::sleep(AFTER_PRESS);
-            Wait::Next
-        }
-        other => {
-            log(&format!(
-                "guide: could not press the control ({}), handing it back",
-                if other.is_err() { "error" } else { "not found" }
-            ));
-            show(By::Yours);
-            wait(id, el, None)
-        }
-    }
+    let due = el
+        .is_none()
+        .then(|| Duration::from_millis(3500 + 45 * step.say.chars().count() as u64));
+    wait(id, el, due)
 }
 
 /// Waits for a click on `el` (anywhere when there is none), Esc, a newer run, or `due`.

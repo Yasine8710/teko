@@ -13,3 +13,12 @@ Owner request: in the Teko menu, Ask takes jobs. "Do this for me": Teko takes co
 ## Kumo flies (overlay)
 - No drawn line or comet any more: Kumo (its own window, `pebble::fly` arc + squash) lands beside the control; the control's ring lights up 420 ms later (`lit` grow-in, then pulse); then Kumo looks at the control (`pebble::look`, main thread).
 - Do it for me: `guide://show` carries `frame` (the window's UIA root rectangle); the overlay draws a breathing frame with "Teko is doing it · Esc to stop"; `guide://tap` adds a ripple from the control's middle. Frame goes at the end card.
+
+## Takeover (2026-12-02): Teko drives the real pointer
+Owner request: Ask "do X" (for example "do the lab 1") takes the real pointer and does the task, with lines and sounds, no waiting, professional. Owner picked 3 looks from a 5-option motion preview (https://claude.ai/artifact/1YnWreee9eNGfLeanCkGqM): Comet (default), Route map, Halo; setting `guide_style`, Settings > Voice.
+- Do it for me no longer presses through UIA. `guide::drive` glides the pointer (`teko_core::glide`: eased arc, 240-620 ms, same curve drawn by `ui/lib/drive.js` from one `guide://move`), clicks (`teko_win::pointer`), types (click, Ctrl+End or Ctrl+A when `clear`, chunks with key ticks), scrolls (wheel).
+- One look per screen: `SYSTEM_DO` + `parse_do` give up to 8 steps with `do` click/type/scroll; Teko looks again only after a step that changes the screen (`guide::looks_again`). A picture of that one window (PNG, 1280 px edge) goes with each look so the AI can read the page. The window is read ahead while the planner runs (`guide::prefetch` from `agent::from_text`).
+- Safety (`guide::allowed`): send/submit/pay/delete names get a "press it?" card (overlay takes clicks only then; Enter yes, Esc no); bank and sign-in windows stay the person's; typing only into Edit/ComboBox; elevated windows refused. Moving the mouse (more than 3 px from where Teko put it) or Esc lets go.
+- Removed: 0.9 s pause before each press, 1.2 s settle when the mode is already known, 0.5 s between rounds, the countdown bar.
+- Sounds (make_sfx.py): take_on, whoosh (Comet move), glass (Comet click), pencil (Route move, clicks climb step_1..6), crisp (Halo click), key (typing), your_turn (card), all_done.
+- Not chosen: Gemini/Claude native computer-use tools (provider-specific, pixel-guessed clicks); Teko's own protocol works with every provider and clicks exact UIA rectangles.

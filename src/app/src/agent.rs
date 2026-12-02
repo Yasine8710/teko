@@ -236,6 +236,8 @@ fn next_id() -> u64 {
 /// card, plan and steps as the voice command, planned from the typed words, for the window
 /// `target` the person was using when they opened the menu. Any provider can plan from words.
 pub fn from_text(app: &AppHandle, text: String, target: isize) {
+    // Read the window while the AI plans: a Do it for me that follows starts sooner.
+    crate::guide::prefetch(target);
     let s = settings(app);
     let id = next_id();
     let landed = pebble::summon(Mood::Thinking);

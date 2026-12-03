@@ -104,6 +104,8 @@ fn validate(s: &Settings) -> Result<(), String> {
 fn keep_server_fields(old: &Settings, new: Settings) -> Settings {
     Settings {
         onboarded: old.onboarded,
+        // Paired from the phone by the Telegram poller, never by the Settings page.
+        convo_tg_chat: old.convo_tg_chat,
         ..new
     }
 }

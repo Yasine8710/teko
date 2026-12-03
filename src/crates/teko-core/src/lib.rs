@@ -5,6 +5,7 @@ pub mod backup;
 pub mod cheatsheet;
 pub mod cliphist;
 pub mod command;
+pub mod convo;
 pub mod crash;
 pub mod dictation;
 pub mod diff;

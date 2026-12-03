@@ -53,7 +53,7 @@ def test_settings_renders_each_language(browser, base):
         html = s.page.evaluate("[document.documentElement.lang, document.documentElement.dir]")
         assert html == [lang, "rtl" if lang == "ar" else "ltr"], (lang, html)
         assert s.page.input_value("#lang") == lang
-        for tab in ["general", "ai", "voice", "pebble", "actions", "brook", "memory", "history", "privacy", "about"]:
+        for tab in ["general", "ai", "voice", "pebble", "actions", "convo", "brook", "memory", "history", "privacy", "about"]:
             s.tab(tab)
             s.page.wait_for_timeout(120)
             raw = re.findall(r"\b[a-z]+\.[a-z_]+\b", s.page.inner_text("body"))

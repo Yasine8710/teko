@@ -236,6 +236,25 @@ pub async fn validate_key(cfg: &ProviderConfig) -> Result<(), AiError> {
     validate_with(client()?, cfg, IDLE_TIMEOUT).await
 }
 
+/// POSTs `body` as JSON to `url` (a non-AI service such as the Telegram Bot API) on the shared
+/// client and returns the answer's JSON, whatever the HTTP status (the service says what went
+/// wrong in it). `wait`: how long the answer may take (a long poll waits on purpose).
+pub async fn post_json(
+    url: &str,
+    body: &serde_json::Value,
+    wait: Duration,
+) -> Result<serde_json::Value, AiError> {
+    let never = CancellationToken::new();
+    let rb = client()?
+        .post(url)
+        .header(reqwest::header::CONTENT_TYPE, "application/json")
+        .body(body.to_string())
+        .timeout(wait);
+    let resp = guard(&never, wait, rb.send()).await?;
+    let text = guard(&never, wait, resp.text()).await?;
+    serde_json::from_str(&text).map_err(|_| AiError::Other("the answer was not readable".into()))
+}
+
 /// The model ids this provider offers for chat, from its own list endpoint (never a hard-coded
 /// list, which would go stale). Empty when the provider lists none.
 pub async fn list_models(cfg: &ProviderConfig) -> Result<Vec<String>, AiError> {

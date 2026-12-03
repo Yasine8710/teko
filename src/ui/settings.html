@@ -129,6 +129,9 @@
   .licenses { margin: 8px 0 0; padding-inline-start: 18px; font-size: 12.5px; color: var(--muted); display: grid; gap: 2px; }
   .tag { font-size: 11px; font-weight: 700; color: var(--accent); }
   #actions textarea { width: 320px; max-width: 100%; resize: vertical; }
+  #convo .row > div:first-child { flex: 1; }
+  #convo textarea, #convo input[type="text"], #convo input[type="password"] { width: 100%; margin-top: 8px; }
+  #convo textarea { min-height: 64px; resize: vertical; }
   select { padding-inline-end: 8px; }
 
   .keycap {
@@ -162,6 +165,7 @@
   <button role="tab" data-tab="voice"><svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 013 3v5a3 3 0 01-6 0V6a3 3 0 013-3zM6 11a6 6 0 0012 0M12 17v4"/></svg><span data-i18n="tab.voice"></span></button>
   <button role="tab" data-tab="pebble"><svg viewBox="0 0 24 24"><path d="M7 17c-3-1-4-5-1-8s7-5 11-3 3 7 0 10-6 3-10 1z"/></svg><span data-i18n="tab.pebble"></span></button>
   <button role="tab" data-tab="actions"><svg viewBox="0 0 24 24"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></svg><span data-i18n="tab.actions"></span></button>
+  <button role="tab" data-tab="convo"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4zM8 10h8M8 13h5"/></svg><span data-i18n="tab.convo"></span></button>
   <button role="tab" data-tab="brook"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 19h14"/></svg><span data-i18n="tab.brook"></span></button>
   <button role="tab" data-tab="memory"><svg viewBox="0 0 24 24"><path d="M9 4a3 3 0 00-3 3 3 3 0 00-2 5 3 3 0 002 5 3 3 0 006 1V4a3 3 0 00-3 0zM15 4a3 3 0 013 3 3 3 0 012 5 3 3 0 01-2 5 3 3 0 01-6 1"/></svg><span data-i18n="tab.memory"></span></button>
   <button role="tab" data-tab="history"><svg viewBox="0 0 24 24"><path d="M12 7v5l3 2M4 12a8 8 0 108-8M4 4v4h4"/></svg><span data-i18n="tab.history"></span></button>
@@ -632,6 +636,40 @@
       </div>
     </div>
     </div></div>
+  </section>
+
+  <section id="convo" role="tabpanel" hidden>
+    <div class="grp"><div class="gcard">
+    <div class="row">
+      <div><label class="label" for="convo_enabled" data-i18n="set.convo"></label><div class="help" data-i18n="set.convo.help"></div></div>
+      <div class="ctl"><input type="checkbox" id="convo_enabled"></div>
+    </div>
+    </div></div>
+    <div class="grp convo-more"><h2 data-i18n="set.convo.apps"></h2><div class="gcard" id="convo-apps"></div>
+    <p class="help" style="padding: 6px 6px 0" data-i18n="set.convo.ban"></p></div>
+    <div class="grp convo-more"><h2 data-i18n="set.convo.writes"></h2><div class="gcard">
+    <div class="row">
+      <div><label class="label" for="convo_style" data-i18n="set.convo.style"></label><div class="help" data-i18n="set.convo.style.help"></div>
+        <textarea id="convo_style" rows="2" maxlength="600" data-i18n-placeholder="set.convo.style.ph"></textarea></div>
+    </div>
+    <div class="row">
+      <div><label class="label" for="convo_note" data-i18n="set.convo.note"></label><div class="help" data-i18n="set.convo.note.help"></div>
+        <input type="text" id="convo_note_text" maxlength="120" placeholder="(my assistant Teko is replying for me)"></div>
+      <div class="ctl"><input type="checkbox" id="convo_note"></div>
+    </div>
+    </div></div>
+    <div class="grp convo-more"><h2 data-i18n="set.convo.phone"></h2><div class="gcard">
+    <div class="row">
+      <div><label class="label" for="tg-token" data-i18n="set.convo.tg"></label><div class="help" data-i18n="set.convo.tg.help"></div>
+        <input type="password" id="tg-token" autocomplete="off" spellcheck="false" data-i18n-placeholder="set.convo.tg.ph"></div>
+      <div class="ctl"><button class="btn primary" id="tg-save" data-i18n="set.convo.tg.save"></button><button class="btn" id="tg-forget" data-i18n="set.convo.tg.forget" hidden></button></div>
+    </div>
+    <div class="row" id="tg-pair-row" hidden>
+      <div><div class="label" id="tg-state"></div><div class="help" id="tg-pair"></div></div>
+      <div class="ctl"><button class="btn" id="tg-test" data-i18n="set.convo.tg.test"></button></div>
+    </div>
+    </div></div>
+    <p class="help convo-more" style="padding: 0 6px" data-i18n="set.convo.privacy"></p>
   </section>
 
   <section id="privacy" role="tabpanel" hidden>

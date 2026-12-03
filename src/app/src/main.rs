@@ -10,6 +10,7 @@ mod chat;
 mod cheatsheet;
 mod cliphist;
 mod commands;
+mod convo;
 mod crash;
 mod dictate;
 mod drop;
@@ -28,6 +29,7 @@ mod serve;
 mod settings_win;
 mod sfx;
 mod shortcut;
+mod telegram;
 mod updater;
 mod usage;
 mod voice;
@@ -152,6 +154,10 @@ fn main() {
             about::open_chat_thread,
             commands::actions_info,
             commands::set_key,
+            telegram::tg_status,
+            telegram::tg_set_token,
+            telegram::tg_forget,
+            telegram::tg_test,
             commands::has_key,
             commands::delete_key,
             commands::validate_key,
@@ -405,6 +411,7 @@ fn main() {
             crash::offer_if_pending(app.handle());
             usage::init(app.handle());
             cheatsheet::start(app.handle());
+            telegram::start(app.handle());
             cliphist::start(app.handle());
             brook::watch_clipboard(app.handle());
             pebble::watch(app.handle());

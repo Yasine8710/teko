@@ -23,13 +23,7 @@
       if (!pane) return [];
       return K.qa(S.msg).slice(-40).map((m) => ({ mine: K.onRight(m, pane), words: K.words(m) })).filter((l) => l.words);
     },
-    send(words) {
-      const box = K.q(S.box);
-      if (!K.type(box, words)) return false;
-      const btn = K.q(S.send);
-      if (btn) K.press(btn);
-      else K.enter(box);
-      return true;
-    },
+    send: (words) => K.type(K.q(S.box), words),
+    submit: (press) => K.submit(K.q(S.box), K.q(S.send), press),
   };
 })();

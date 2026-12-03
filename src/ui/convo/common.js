@@ -1,7 +1,7 @@
 // Shared by every chat app adapter (conversation takeover). Rust sends this file and one app
 // file in front of each call (WebView2 ExecuteScript); together they define window.__teko:
 // signedIn(), unread() [{key, name, preview}], current() key|null, open(key) bool,
-// lines() [{mine, words}], send(words) bool. Selectors live in each app file's S table, so a
+// lines() [{mine, words}], send(words) bool (types only), submit(press) (see K.submit). Selectors live in each app file's S table, so a
 // site change is a one-line fix. Nothing here reads anything but the chat list and the open chat.
 window.__tekoKit = {
   q: (sel, root = document) => root.querySelector(sel),
@@ -28,6 +28,17 @@ window.__tekoKit = {
     });
     box.dispatchEvent(new InputEvent("input", { bubbles: true }));
     return true;
+  },
+  /** After send() typed: "sent" once the box is empty again, "wait" while it still holds the
+   *  words, "pressed" after pressing the app's send button (it shows up a moment after the
+   *  text), or Enter without one. Rust spaces presses out so a message never goes twice. */
+  submit(box, btn, press) {
+    if (!box) return "gone";
+    if (!this.words(box)) return "sent";
+    if (!press) return "wait";
+    if (btn) this.press(btn);
+    else this.enter(box);
+    return "pressed";
   },
   enter(box) {
     for (const type of ["keydown", "keypress", "keyup"]) {

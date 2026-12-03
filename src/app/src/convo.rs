@@ -93,12 +93,16 @@ struct Engine {
     next: u64,
     /// Chats the person said they answer themselves, until they stop showing as unread.
     declined: Vec<(&'static str, String)>,
+    /// Chats the person gave to Teko: their next messages are answered without a new knock,
+    /// until the person stops Teko or writes in the chat themselves.
+    allowed: Vec<(&'static str, String)>,
 }
 
 static ENGINE: Mutex<Engine> = Mutex::new(Engine {
     held: Vec::new(),
     next: 0,
     declined: Vec::new(),
+    allowed: Vec::new(),
 });
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
@@ -296,13 +300,14 @@ fn knocks(e: &mut Engine, id: &'static str, unread: &[Unread]) -> (Vec<Held>, Ve
         if known {
             continue;
         }
+        let given = e.allowed.iter().any(|(a, k)| *a == id && *k == u.key);
         e.next += 1;
         let h = Held {
             id: e.next,
             app: id,
             key: u.key.clone(),
             name: u.name.clone(),
-            phase: Phase::Asking,
+            phase: if given { Phase::Active } else { Phase::Asking },
             first: u.preview.clone(),
             ask: None,
             goal: String::new(),
@@ -330,14 +335,19 @@ fn look(
     // Signed in: the window goes back off screen, out of the taskbar.
     crate::convo_web::park(app, id);
     let unread = page.unread()?;
-    let (asks, gone) = knocks(&mut engine(), id, &unread);
+    let (new, gone) = knocks(&mut engine(), id, &unread);
     for g in gone {
         log(&format!("convo: a knock on {id} was answered in the app"));
         finish(app, g);
     }
-    for h in asks {
-        log(&format!("convo: someone new wrote on {id}"));
-        ask_person(app, &h);
+    for h in new {
+        if h.phase == Phase::Asking {
+            log(&format!("convo: someone new wrote on {id}"));
+            ask_person(app, &h);
+        } else {
+            log(&format!("convo: Teko picks a given chat back up on {id}"));
+            show_pill(app);
+        }
     }
     // The chat Teko holds in this app: the one open, else one with new messages.
     let held: Vec<Held> = engine()
@@ -415,6 +425,8 @@ fn look(
         Outcome::Going => {}
         Outcome::Quiet => finish(app, h.id),
         Outcome::HandedBack => {
+            log("convo: the person wrote in the chat, Teko let go");
+            engine().allowed.retain(|(a, k)| *a != id || *k != h.key);
             finish(app, h.id);
             phone(
                 app,
@@ -427,6 +439,8 @@ fn look(
             );
         }
         Outcome::Done(summary) => {
+            // Still given to Teko: a new message picks the chat up again without a knock.
+            log("convo: conversation over, Teko waits for the next message");
             finish(app, h.id);
             phone(
                 app,
@@ -534,38 +548,53 @@ fn card(app: &AppHandle, h: &Held) {
     };
     let app2 = app.clone();
     let v = serde_json::to_value(&payload).unwrap_or(Value::Null);
+    crate::lock::off_callback(move || show_window(&app2, Some(v)));
+}
+
+/// Shows the card window with only the pill, for a chat Teko picked back up on its own.
+fn show_pill(app: &AppHandle) {
+    let app2 = app.clone();
+    crate::lock::off_callback(move || show_window(&app2, None));
+}
+
+/// The card window on screen, with a request (`ask`) or just the pill. Never on a WebView2
+/// callback: it may build the window.
+fn show_window(app: &AppHandle, ask: Option<Value>) {
     static ONE: Mutex<()> = Mutex::new(());
-    crate::lock::off_callback(move || {
-        // Two knocks in one look built two windows; the stray one kept a dead card on screen.
-        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
-        let w = match app2.get_webview_window(LABEL) {
-            Some(w) => w,
-            None => match crate::lock::locked(WebviewWindowBuilder::new(
-                &app2,
-                LABEL,
-                WebviewUrl::App("convo.html".into()),
-            ))
-            .title("Teko conversations")
-            .transparent(true)
-            .decorations(false)
-            .always_on_top(true)
-            .skip_taskbar(true)
-            .shadow(false)
-            .resizable(false)
-            .focusable(false) // never takes the keyboard from a video or a game (see convo_focus)
-            .visible(false)
-            .inner_size(CARD.0, CARD.1)
-            .build()
-            {
-                Ok(w) => w,
-                Err(e) => return log(&format!("convo: card window failed: {e}")),
-            },
-        };
-        place(&app2, &w);
-        let _ = w.show();
-        let _ = app2.emit_to(LABEL, "convo://ask", v);
-        crate::sfx::play(&app2, teko_core::sfx::Sfx::YourTurn);
-    });
+    // Two knocks in one look built two windows; the stray one kept a dead card on screen.
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let w = match app.get_webview_window(LABEL) {
+        Some(w) => w,
+        None => match crate::lock::locked(WebviewWindowBuilder::new(
+            app,
+            LABEL,
+            WebviewUrl::App("convo.html".into()),
+        ))
+        .title("Teko conversations")
+        .transparent(true)
+        .decorations(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .shadow(false)
+        .resizable(false)
+        .focusable(false) // never takes the keyboard from a video or a game (see convo_focus)
+        .visible(false)
+        .inner_size(CARD.0, CARD.1)
+        .build()
+        {
+            Ok(w) => w,
+            Err(e) => return log(&format!("convo: card window failed: {e}")),
+        },
+    };
+    place(app, &w);
+    let _ = w.show();
+    match ask {
+        Some(v) => {
+            let _ = app.emit_to(LABEL, "convo://ask", v);
+            crate::sfx::play(app, teko_core::sfx::Sfx::YourTurn);
+        }
+        None => pill(app),
+    }
 }
 
 /// Puts the card window just above Kumo (or the bottom-right corner without Kumo).
@@ -625,6 +654,10 @@ fn settle(app: &AppHandle, id: u64, yes: bool) {
     if yes {
         e.held[i].phase = Phase::Active;
         e.held[i].moved = Instant::now();
+        let given = (e.held[i].app, e.held[i].key.clone());
+        if !e.allowed.contains(&given) {
+            e.allowed.push(given);
+        }
         log("convo: the person let Teko reply");
     } else {
         let h = e.held.remove(i);
@@ -712,6 +745,8 @@ pub fn convo_stop_all(app: AppHandle) {
         let mut e = engine();
         let n = e.held.iter().filter(|h| h.phase != Phase::Asking).count();
         e.held.retain(|h| h.phase == Phase::Asking);
+        e.allowed.clear(); // Stop means stop: the next message knocks again
+
         n
     };
     log(&format!("convo: stopped {n} chats"));
@@ -846,6 +881,32 @@ mod tests {
         let _ = knocks(&mut e, "instagram", &[]);
         assert_eq!(e.held.len(), 1);
         assert_eq!(e.held[0].app, "whatsapp");
+    }
+
+    #[test]
+    fn a_chat_the_person_handed_over_is_picked_back_up_without_a_knock() {
+        let u = Unread {
+            key: "ysn".into(),
+            name: "Ysn".into(),
+            preview: "aloo?".into(),
+        };
+        let mut e = Engine::default();
+        e.allowed.push(("whatsapp", "ysn".into()));
+        let (new, gone) = knocks(&mut e, "whatsapp", std::slice::from_ref(&u));
+        assert!(gone.is_empty());
+        assert_eq!(new.len(), 1);
+        assert_eq!(
+            new[0].phase,
+            Phase::Active,
+            "no knock for a chat Teko was given"
+        );
+        assert_eq!(e.held[0].phase, Phase::Active);
+        // Once held, it is not picked up twice; other apps' chats by that name still knock.
+        let (new, _) = knocks(&mut e, "whatsapp", std::slice::from_ref(&u));
+        assert!(new.is_empty());
+        assert_eq!(e.held.len(), 1);
+        let (new, _) = knocks(&mut e, "instagram", &[u]);
+        assert_eq!(new[0].phase, Phase::Asking);
     }
 
     #[test]

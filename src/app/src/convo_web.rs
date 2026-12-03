@@ -10,7 +10,7 @@ use crate::{log, State};
 use serde::Serialize;
 use serde_json::Value;
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::{
     AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
     WindowEvent,
@@ -26,6 +26,9 @@ const AWAY: (i32, i32) = (-32000, -32000);
 const SIZE: (f64, f64) = (1200.0, 820.0);
 /// How long one script may take before the page counts as stuck.
 const EVAL_WAIT: Duration = Duration::from_secs(10);
+/// How long a typed message may take to leave the box, and the time between two presses.
+const SEND_WAIT: Duration = Duration::from_secs(4);
+const PRESS_GAP: Duration = Duration::from_millis(400);
 
 /// The flags, plus a debugging port when a developer sets TEKO_CONVO_DEBUG_PORT (to look at an
 /// app's page while fixing its adapter). Never set on a person's PC.
@@ -244,11 +247,28 @@ impl crate::convo::Page for WebPage<'_> {
     fn home(&self) -> Result<(), String> {
         self.call("home()").map(|_| ())
     }
+    /// Types, then presses send until the box is empty: the send button shows up a moment after
+    /// the text, so one press right away was often lost and the words sat in the box. Presses
+    /// are PRESS_GAP apart so a message that is already going out is never sent twice.
     fn send(&self, words: &str) -> Result<(), String> {
         let w = serde_json::to_string(words).unwrap_or_default();
-        match self.call(&format!("send({w})"))?.as_bool() {
-            Some(true) => Ok(()),
-            _ => Err("the message box was not found".into()),
+        if self.call(&format!("send({w})"))?.as_bool() != Some(true) {
+            return Err("the message box was not found".into());
+        }
+        let until = Instant::now() + SEND_WAIT;
+        let mut pressed: Option<Instant> = None;
+        loop {
+            let press = pressed.is_none_or(|t| t.elapsed() >= PRESS_GAP);
+            match self.call(&format!("submit({press})"))?.as_str() {
+                Some("sent") => return Ok(()),
+                Some("pressed") => pressed = Some(Instant::now()),
+                Some("wait") => {}
+                _ => return Err("the message box was not found".into()),
+            }
+            if Instant::now() > until {
+                return Err("the message did not go out".into());
+            }
+            std::thread::sleep(Duration::from_millis(40));
         }
     }
 }

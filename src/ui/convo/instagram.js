@@ -55,13 +55,7 @@
         })
         .filter((l) => l.words);
     },
-    send(words) {
-      const box = K.q(S.box);
-      if (!K.type(box, words)) return false;
-      const btn = K.qa("[role='button']").find((b) => S.sendWord.test((b.innerText ?? "").trim()) || S.sendWord.test(b.getAttribute("aria-label") ?? ""));
-      if (btn) K.press(btn);
-      else K.enter(box);
-      return true;
-    },
+    send: (words) => K.type(K.q(S.box), words),
+    submit: (press) => K.submit(K.q(S.box), K.qa("[role='button']").find((b) => S.sendWord.test((b.innerText ?? "").trim()) || S.sendWord.test(b.getAttribute("aria-label") ?? "")), press),
   };
 })();

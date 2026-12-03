@@ -23,14 +23,17 @@
     current: () => K.words(K.q(S.head)) || null,
     open: (key) => K.press(rows().find((r) => nameOf(r) === key)?.querySelector(S.name)),
     home: () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true })),
-    lines: () => K.qa(S.msg).slice(-40).map((m) => ({ mine: (m.getAttribute("data-id") ?? "").startsWith("true_"), words: K.words(K.q(S.msgWords, m)) })).filter((l) => l.words),
-    send(words) {
-      const box = K.q(S.box);
-      if (!K.type(box, words)) return false;
-      const btn = K.q(S.send);
-      if (btn) K.press(btn.closest("button") ?? btn);
-      else K.enter(box);
-      return true;
+    // Ids lost their true_/false_ mark (live page 2026-12-03): then mine = drawn nearer the
+    // chat's right edge (incoming text sits ~70 px from the left, mine ~150 px from the right).
+    lines() {
+      const pane = K.q("#main")?.getBoundingClientRect();
+      return K.qa(S.msg).slice(-40).map((m) => {
+        const id = m.getAttribute("data-id") ?? "", t = K.q(S.msgWords, m), r = t?.getBoundingClientRect();
+        const mine = /^(true|false)_/.test(id) ? id.startsWith("true_") : !!(r && pane && r.left - pane.left > pane.right - r.right);
+        return { mine, words: K.words(t) };
+      }).filter((l) => l.words);
     },
+    send: (words) => K.type(K.q(S.box), words),
+    submit: (press) => K.submit(K.q(S.box), K.q(S.send)?.closest("button") ?? K.q(S.send), press),
   };
 })();

@@ -215,13 +215,13 @@ pub const SILENCE_DONE_S: u64 = 15 * 60;
 /// Messages of the chat the AI sees.
 pub const CONTEXT_LINES: usize = 30;
 
-/// How long Teko takes to answer `incoming` with `reply`, like a quick person who reads, then
-/// types (ms): 2.5 s at least, 9 s at most, counted from when the message was seen (the AI's
-/// own time counts). Never instant: instant answers are what get accounts flagged as bots.
-pub fn reply_delay_ms(incoming: &str, reply: &str) -> u64 {
-    let read = 800 + 25 * incoming.chars().count() as u64;
-    let typing = 800 + 45 * reply.chars().count() as u64;
-    (read + typing).clamp(2500, 9000)
+/// Teko answers this long after it sees a message (the owner's 1 s, 2026-12-03). The AI's own
+/// time counts: when it takes longer, the reply goes out as soon as it is written.
+pub const REPLY_AFTER_MS: u64 = 1000;
+
+/// How much longer Teko waits before sending, `seen_ms` after it saw the message.
+pub const fn reply_pause_ms(seen_ms: u64) -> u64 {
+    REPLY_AFTER_MS.saturating_sub(seen_ms)
 }
 
 /// The person wrote in the chat themselves: an outgoing message Teko did not send. Teko then
@@ -341,11 +341,10 @@ mod tests {
     }
 
     #[test]
-    fn teko_waits_like_a_person_reading_then_typing() {
-        assert_eq!(reply_delay_ms("hi", "hey"), 2500, "never faster than 2.5 s");
-        let mid = reply_delay_ms("are you coming tonight?", "yes, around 9, see you there");
-        assert!((2500..9000).contains(&mid), "{mid}");
-        assert_eq!(reply_delay_ms(&"x".repeat(500), &"y".repeat(500)), 9000);
+    fn teko_answers_one_second_after_it_sees_the_message() {
+        assert_eq!(reply_pause_ms(0), 1000);
+        assert_eq!(reply_pause_ms(700), 300, "the AI's time counts");
+        assert_eq!(reply_pause_ms(1400), 0, "a slow AI sends at once");
     }
 
     #[test]

@@ -18,8 +18,10 @@ use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 use teko_core::convo::{self, Button, Heard, Line, Turn};
 
 const LABEL: &str = "convo";
-/// How often the loop looks at the apps.
-const TICK: Duration = Duration::from_secs(2);
+/// How often the loop looks at the apps while Teko holds a chat (so it sees a message within a
+/// quarter second and can answer one second after it came), and while it only watches.
+const TICK_HOLDING: Duration = Duration::from_millis(250);
+const TICK_WATCHING: Duration = Duration::from_millis(1500);
 /// The card window: the Knock card and the "Teko is talking" pill above it.
 const CARD: (f64, f64) = (320.0, 300.0);
 
@@ -182,9 +184,7 @@ fn turn(
         )));
     };
     if let Some(reply) = &t.reply {
-        let incoming = waiting.join("\n");
-        // The AI's own time already counts towards the human pace.
-        let pause = convo::reply_delay_ms(&incoming, reply).saturating_sub(ai_ms);
+        let pause = convo::reply_pause_ms(seen_at.elapsed().as_millis() as u64);
         if !wait(pause) {
             return Ok(Outcome::Going); // stopped meanwhile
         }
@@ -217,7 +217,8 @@ pub fn start(app: &AppHandle) {
     }
     let app = app.clone();
     std::thread::spawn(move || loop {
-        std::thread::sleep(TICK);
+        let holding = engine().held.iter().any(|h| h.phase != Phase::Asking);
+        std::thread::sleep(if holding { TICK_HOLDING } else { TICK_WATCHING });
         let s = settings(&app);
         if !s.convo_enabled {
             continue;

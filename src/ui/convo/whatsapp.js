@@ -22,6 +22,7 @@
     }),
     current: () => K.words(K.q(S.head)) || null,
     open: (key) => K.press(rows().find((r) => nameOf(r) === key)?.querySelector(S.name)),
+    home: () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true })),
     lines: () => K.qa(S.msg).slice(-40).map((m) => ({ mine: (m.getAttribute("data-id") ?? "").startsWith("true_"), words: K.words(K.q(S.msgWords, m)) })).filter((l) => l.words),
     send(words) {
       const box = K.q(S.box);

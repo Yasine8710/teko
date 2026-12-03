@@ -17,6 +17,7 @@
     unread: () => K.qa(S.row).filter((r) => K.q(S.unread, r)).map((r) => ({ key: key(r), name: nameOf(r), preview: K.words(r).split("\n").slice(1).join(" ").slice(0, 120) })),
     current: () => (location.pathname.match(/\/t\/([^/]+)/) ?? [])[1] ?? null,
     open: (k) => K.press(K.qa(S.row).find((r) => key(r) === k)),
+    home: () => location.pathname.includes("/t/") && location.assign("/messages/"),
     lines() {
       const pane = K.q(S.pane);
       if (!pane) return [];

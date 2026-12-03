@@ -41,6 +41,9 @@ pub trait Page {
     /// The open chat's last messages, oldest first.
     fn lines(&self) -> Result<Vec<Line>, String>;
     fn send(&self, words: &str) -> Result<(), String>;
+    /// Back to the chat list: a chat left open shows no "unread", so new messages in it would
+    /// be read without anyone noticing.
+    fn home(&self) -> Result<(), String>;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -277,6 +280,12 @@ fn look(
         .cloned()
         .collect();
     let open = page.current()?;
+    if held.is_empty() {
+        if open.is_some() {
+            page.home()?;
+        }
+        return Ok(());
+    }
     let Some(mut h) = held
         .iter()
         .find(|h| Some(&h.key) == open.as_ref() && unread.iter().all(|u| u.key != h.key))
@@ -641,6 +650,9 @@ mod tests {
         }
         fn lines(&self) -> Result<Vec<Line>, String> {
             Ok(self.lines.borrow().clone())
+        }
+        fn home(&self) -> Result<(), String> {
+            Ok(())
         }
         fn send(&self, words: &str) -> Result<(), String> {
             self.sent.borrow_mut().push(words.to_string());

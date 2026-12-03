@@ -27,6 +27,15 @@ const SIZE: (f64, f64) = (1200.0, 820.0);
 /// How long one script may take before the page counts as stuck.
 const EVAL_WAIT: Duration = Duration::from_secs(10);
 
+/// The flags, plus a debugging port when a developer sets TEKO_CONVO_DEBUG_PORT (to look at an
+/// app's page while fixing its adapter). Never set on a person's PC.
+fn browser_args() -> String {
+    match std::env::var("TEKO_CONVO_DEBUG_PORT") {
+        Ok(p) if p.parse::<u16>().is_ok() => format!("{ARGS} --remote-debugging-port={p}"),
+        _ => ARGS.to_string(),
+    }
+}
+
 fn label(id: &str) -> String {
     format!("convo-{id}")
 }
@@ -60,7 +69,7 @@ pub fn window(app: &AppHandle, a: &'static App, show: bool) -> Result<WebviewWin
             let w = WebviewWindowBuilder::new(app, label(a.id), WebviewUrl::External(url))
                 .title(format!("{} · Teko", a.name))
                 .data_directory(profile())
-                .additional_browser_args(ARGS)
+                .additional_browser_args(&browser_args())
                 .inner_size(SIZE.0, SIZE.1)
                 .position(f64::from(AWAY.0), f64::from(AWAY.1))
                 .skip_taskbar(true)
@@ -205,6 +214,9 @@ impl crate::convo::Page for WebPage<'_> {
                 })
             })
             .collect())
+    }
+    fn home(&self) -> Result<(), String> {
+        self.call("home()").map(|_| ())
     }
     fn send(&self, words: &str) -> Result<(), String> {
         let w = serde_json::to_string(words).unwrap_or_default();

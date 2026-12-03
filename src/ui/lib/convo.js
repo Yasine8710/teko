@@ -1,0 +1,76 @@
+// Conversation takeover card ("Knock"). Rust shows this window above Kumo and sends
+// convo://ask: someone wrote first (or Teko needs the person's word) and Teko waits for a yes.
+// The person answers here or on their phone; the first answer wins (convo://settled hides it).
+// convo://pill lists the chats Teko is holding ("Teko is talking with Sara").
+import { init, t } from "../i18n.js";
+
+const { invoke } = window.__TAURI__.core;
+const { listen } = window.__TAURI__.event;
+const $ = (id) => document.getElementById(id);
+const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const APPS = { whatsapp: "WhatsApp", instagram: "Instagram", messenger: "Messenger", telegram: "Telegram" };
+
+let shown = null; // the request on screen: { id, app, name, first, ask }
+
+function show(req) {
+  shown = req;
+  const card = $("card");
+  $("av").dataset.app = req.app;
+  $("initial").textContent = (req.name || "?").trim().charAt(0).toUpperCase();
+  $("who-name").textContent = req.ask ? req.name : t("convo.wrote", { name: req.name });
+  $("who-app").textContent = t("convo.where", { app: APPS[req.app] ?? req.app });
+  const words = $("first-words");
+  words.textContent = req.first ?? "";
+  // Short messages type themselves in; long ones just appear (and wrap).
+  const short = (req.first ?? "").length <= 34;
+  words.classList.toggle("typing", short && !REDUCED);
+  card.style.setProperty("--type-steps", String(Math.max(1, (req.first ?? "").length)));
+  card.style.setProperty("--type-ms", `${Math.min(1.4, 0.04 * (req.first ?? "").length + 0.3)}s`);
+  $("ask").hidden = !req.ask;
+  $("ask").textContent = req.ask ?? "";
+  $("mine").textContent = req.ask ? t("convo.later") : t("convo.mine");
+  $("teko").textContent = req.ask ? t("convo.open_chat") : t("convo.teko");
+  card.hidden = false;
+  card.classList.remove("in", "out");
+  void card.offsetWidth;
+  card.classList.add("in");
+}
+
+async function hide() {
+  const card = $("card");
+  if (card.hidden) return;
+  const leaving = shown;
+  shown = null;
+  card.classList.remove("in");
+  card.classList.add("out");
+  await new Promise((r) => setTimeout(r, REDUCED ? 0 : 220));
+  if (shown && shown !== leaving) return; // a new request came in while this one left
+  card.hidden = true;
+  card.classList.remove("out");
+}
+
+function answer(yes) {
+  if (!shown) return;
+  const id = shown.id;
+  hide();
+  invoke("convo_answer", { id, yes }).catch(() => {});
+}
+
+function pill(list) {
+  const p = $("pill");
+  p.hidden = !list.length;
+  if (!list.length) return;
+  $("pill-words").textContent = list.length === 1 ? t("convo.talking", { name: list[0].name }) : t("convo.talking_many", { n: list.length });
+}
+
+await init();
+$("mine").addEventListener("click", () => answer(false));
+$("teko").addEventListener("click", () => answer(true));
+$("pill").addEventListener("click", () => invoke("convo_stop_all").catch(() => {}));
+await listen("convo://ask", ({ payload }) => show(payload));
+await listen("convo://settled", ({ payload }) => shown?.id === payload?.id && hide());
+await listen("convo://pill", ({ payload }) => pill(payload ?? []));
+const now = await invoke("convo_scene").catch(() => null);
+if (now?.ask) show(now.ask);
+pill(now?.active ?? []);
+document.body.dataset.ready = "1";

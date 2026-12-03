@@ -36,3 +36,11 @@ Owner request 2026-12-03. The person hands a chat to Teko (voice Ctrl+Alt+G or t
 
 ## Not in v1
 Group chats (only one-to-one), voice notes and pictures (Teko says it will look later and asks the person), several conversations at once beyond 3, mobile apps.
+
+## Progress
+- 2026-12-03 #111 done: Settings > Conversations, Telegram bot link and pairing (commit 6ff194a).
+- #112 hidden windows, verified live: WhatsApp Web in Teko's own off-screen window (profile `%APPDATA%\Teko\convo`) stayed `visibilityState: visible` with timers at 9.5-10 ticks/s over 7 minutes (`convo_probe`, test build over CDP). Tauri's `background_throttling` is not supported on Windows, so the window sits at (-32000, -32000), visible and out of the taskbar, with the Chromium flags above. Navigation is locked to each app's own hosts; new windows and permissions are refused.
+- #115 card: `convo.html` (Knock), `convo://ask|settled|pill`, `convo_answer`, `convo_scene`, `convo_stop_all`; 6 UI tests.
+- #114 engine: `app/src/convo.rs` loop every 2 s over a `Page` trait (tested with a fake page: reply with note, no second AI call without news, NeedsYou, phone answer sent as is, hand back, goodbye ends, stop during the wait sends nothing).
+- #113 adapters: `src/ui/convo/{common,whatsapp,telegram,instagram,messenger}.js` written from the apps' known page structure, NOT yet checked against a signed-in account. Next: the owner signs in (WhatsApp first) and Teko's selectors are checked on their page; message text is never logged.
+

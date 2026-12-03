@@ -100,7 +100,7 @@ function fillConvo() {
   for (const e of document.querySelectorAll(".convo-more")) e.hidden = !on;
   const apps = cur.convo_apps ?? [];
   $("convo-apps").innerHTML = CONVO_APPS.map(([id, name]) =>
-    `<div class="row"><div><label class="label" for="convo-app-${id}">${name}</label>${id === "instagram" || id === "messenger" ? `<div class="help">${escHTML(t("set.convo.strict"))}</div>` : ""}</div><div class="ctl"><input type="checkbox" id="convo-app-${id}" data-convo-app="${id}"${apps.includes(id) ? " checked" : ""}></div></div>`
+    `<div class="row"><div><label class="label" for="convo-app-${id}">${name}</label>${id === "instagram" || id === "messenger" ? `<div class="help">${escHTML(t("set.convo.strict"))}</div>` : ""}</div><div class="ctl"><button class="btn" data-convo-sign="${id}"${apps.includes(id) ? "" : " hidden"}>${escHTML(t("set.convo.signin"))}</button><input type="checkbox" id="convo-app-${id}" data-convo-app="${id}"${apps.includes(id) ? " checked" : ""}></div></div>`
   ).join("");
   if (document.activeElement !== $("convo_style")) $("convo_style").value = cur.convo_style ?? "";
   $("convo_note").checked = cur.convo_note ?? true;
@@ -1380,6 +1380,10 @@ async function main() {
     if (e.target.checked) apps.add(id);
     else apps.delete(id);
     save({ convo_apps: CONVO_APPS.map(([a]) => a).filter((a) => apps.has(a)) });
+  });
+  $("convo-apps").addEventListener("click", (e) => {
+    const id = e.target.closest("[data-convo-sign]")?.dataset.convoSign;
+    if (id) invoke("convo_sign_in", { id }).catch((err) => say(String(err), "oops"));
   });
   $("convo_style").addEventListener("change", (e) => save({ convo_style: e.target.value.trim() }));
   $("convo_note").addEventListener("change", (e) => save({ convo_note: e.target.checked }));

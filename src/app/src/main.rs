@@ -11,6 +11,7 @@ mod cheatsheet;
 mod cliphist;
 mod commands;
 mod convo;
+mod convo_web;
 mod crash;
 mod dictate;
 mod drop;
@@ -155,6 +156,11 @@ fn main() {
             commands::actions_info,
             commands::set_key,
             telegram::tg_status,
+            convo_web::convo_sign_in,
+            convo_web::convo_probe,
+            convo::convo_answer,
+            convo::convo_scene,
+            convo::convo_stop_all,
             telegram::tg_set_token,
             telegram::tg_forget,
             telegram::tg_test,
@@ -412,6 +418,9 @@ fn main() {
             usage::init(app.handle());
             cheatsheet::start(app.handle());
             telegram::start(app.handle());
+            let h = app.handle().clone();
+            crate::lock::off_callback(move || convo_web::sync(&h));
+            convo::start(app.handle());
             cliphist::start(app.handle());
             brook::watch_clipboard(app.handle());
             pebble::watch(app.handle());

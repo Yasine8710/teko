@@ -173,6 +173,11 @@ pub fn save_settings(
         return Err("Windows could not save your settings.".into());
     }
     *state.0.lock().unwrap_or_else(|e| e.into_inner()) = new.clone();
+    if (old.convo_enabled, &old.convo_apps) != (new.convo_enabled, &new.convo_apps) {
+        // Opening a chat app builds a window: never inside this callback.
+        let app = app.clone();
+        crate::lock::off_callback(move || crate::convo_web::sync(&app));
+    }
     shortcut::clear_conflict_notice(&app);
     teko_win::mouse::set_button(teko_win::mouse::Button::parse(&new.highlight_mouse));
     crate::sync_tray(&app, &new);

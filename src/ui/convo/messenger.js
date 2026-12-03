@@ -1,0 +1,34 @@
+// Messenger (facebook.com/messages) adapter. Class names are scrambled, so this goes by links,
+// roles and where a message is drawn (mine on the right).
+(() => {
+  const K = window.__tekoKit;
+  const S = {
+    row: "a[href*='/messages/t/'], a[href*='/messages/e2ee/t/']",
+    unread: "[aria-label*='Unread' i], [aria-label*='non lu' i]",
+    pane: "div[role='main']",
+    msg: "div[role='main'] div[role='row']",
+    box: "div[role='main'] div[role='textbox'][contenteditable='true']",
+    send: "div[role='main'] div[role='button']:is([aria-label*='Press enter to send' i], [aria-label='Send'])",
+  };
+  const key = (r) => (r.getAttribute("href") ?? "").split("/").filter(Boolean).pop() ?? "";
+  const nameOf = (r) => K.words(r).split("\n")[0] ?? "";
+  window.__teko = {
+    signedIn: () => !!K.q(S.row) || location.pathname.startsWith("/messages/t/"),
+    unread: () => K.qa(S.row).filter((r) => K.q(S.unread, r)).map((r) => ({ key: key(r), name: nameOf(r), preview: K.words(r).split("\n").slice(1).join(" ").slice(0, 120) })),
+    current: () => (location.pathname.match(/\/t\/([^/]+)/) ?? [])[1] ?? null,
+    open: (k) => K.press(K.qa(S.row).find((r) => key(r) === k)),
+    lines() {
+      const pane = K.q(S.pane);
+      if (!pane) return [];
+      return K.qa(S.msg).slice(-40).map((m) => ({ mine: K.onRight(m, pane), words: K.words(m) })).filter((l) => l.words);
+    },
+    send(words) {
+      const box = K.q(S.box);
+      if (!K.type(box, words)) return false;
+      const btn = K.q(S.send);
+      if (btn) K.press(btn);
+      else K.enter(box);
+      return true;
+    },
+  };
+})();

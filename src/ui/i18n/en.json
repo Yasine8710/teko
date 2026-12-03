@@ -861,5 +861,14 @@
   "set.convo.tg.paired": "Your phone is linked",
   "set.convo.tg.paired.help": "Teko tells you there when someone writes and when a conversation is done.",
   "set.convo.tg.sent": "Test sent. Check your phone.",
-  "set.convo.privacy": "Telegram's servers see the notifications Teko sends you (names and short summaries). Teko never agrees to money, meetings, passwords or addresses for you: it asks you first."
+  "set.convo.privacy": "Telegram's servers see the notifications Teko sends you (names and short summaries). Teko never agrees to money, meetings, passwords or addresses for you: it asks you first.",
+  "set.convo.signin": "Sign in",
+  "convo.wrote": "{name} wrote to you",
+  "convo.where": "{app} · just now",
+  "convo.mine": "I'll answer",
+  "convo.teko": "Let Teko reply",
+  "convo.later": "Later",
+  "convo.open_chat": "Open the chat",
+  "convo.talking": "Teko is talking with {name}",
+  "convo.talking_many": "Teko is talking in {n} chats"
 }

@@ -1,17 +1,787 @@
 //! Conversation takeover, the running part. Plan:
 //! knowledge/plans/2026-12-03-conversation-takeover.md. Pure rules live in `teko_core::convo`.
+//!
+//! A loop looks at each enabled app's hidden window every 2 s (`convo_web`). A chat with new
+//! messages that Teko does not hold yet is NOT opened (that would mark it read): Teko asks the
+//! person first, on the Knock card beside Kumo and on their phone, and the first answer wins.
+//! A chat Teko holds stays open in its window: Teko reads it, asks the AI for one turn, waits
+//! like a person would, and sends. The person writing in it themselves, Stop, 15 minutes of
+//! silence, MAX_REPLIES or the AI saying it is over hand the chat back, with a word on the phone.
 
-use crate::log;
-use tauri::AppHandle;
-use teko_core::convo::Heard;
+use crate::{log, State};
+use serde::Serialize;
+use serde_json::{json, Value};
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use teko_core::convo::{self, Button, Heard, Line, Turn};
 
-/// Something the person did on their phone (a button, a typed answer). The takeover engine
-/// (#114) acts on it; until a conversation waits for one, it is only noted.
-pub fn heard(_app: &AppHandle, h: Heard) {
-    let kind = match h {
-        Heard::Start { .. } => "start",
-        Heard::Button { .. } => "button",
-        Heard::Words { .. } => "words",
+const LABEL: &str = "convo";
+/// How often the loop looks at the apps.
+const TICK: Duration = Duration::from_secs(2);
+/// The card window: the Knock card and the "Teko is talking" pill above it.
+const CARD: (f64, f64) = (320.0, 300.0);
+
+/// A chat with new messages, as the app's chat list shows it (not opened).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unread {
+    pub key: String,
+    pub name: String,
+    pub preview: String,
+}
+
+/// One chat app's page, as the engine needs it. `convo_web` pages in the app; a fake in tests.
+pub trait Page {
+    fn signed_in(&self) -> Result<bool, String>;
+    fn unread(&self) -> Result<Vec<Unread>, String>;
+    /// The chat open now (its key), if any.
+    fn current(&self) -> Result<Option<String>, String>;
+    fn open(&self, key: &str) -> Result<bool, String>;
+    /// The open chat's last messages, oldest first.
+    fn lines(&self) -> Result<Vec<Line>, String>;
+    fn send(&self, words: &str) -> Result<(), String>;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Phase {
+    /// Someone wrote first: waiting for the person's yes.
+    Asking,
+    /// Teko holds the chat.
+    Active,
+    /// Teko asked the person something (money, a meeting...) and waits for their words.
+    NeedsYou,
+}
+
+#[derive(Clone, Debug)]
+struct Held {
+    id: u64,
+    app: &'static str,
+    key: String,
+    name: String,
+    phase: Phase,
+    /// The first message (Asking) or Teko's question (NeedsYou), for the card.
+    first: String,
+    ask: Option<String>,
+    goal: String,
+    /// Everything Teko sent in this chat.
+    sent: Vec<String>,
+    /// The phone message about this chat that a typed answer points back to.
+    tg_msg: i64,
+    /// The person's words from the phone, to send as they are.
+    pending: Option<String>,
+    /// When the chat last changed, for SILENCE_DONE_S.
+    moved: Instant,
+    /// The lines seen last time, so the AI is asked only when something new came.
+    seen: Vec<Line>,
+}
+
+#[derive(Default)]
+struct Engine {
+    held: Vec<Held>,
+    next: u64,
+    /// Chats the person said they answer themselves, until they stop showing as unread.
+    declined: Vec<(&'static str, String)>,
+}
+
+static ENGINE: Mutex<Engine> = Mutex::new(Engine {
+    held: Vec::new(),
+    next: 0,
+    declined: Vec::new(),
+});
+static RUNNING: AtomicBool = AtomicBool::new(false);
+
+fn engine() -> std::sync::MutexGuard<'static, Engine> {
+    ENGINE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn settings(app: &AppHandle) -> teko_core::settings::Settings {
+    app.state::<State>()
+        .0
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+}
+
+fn app_name(id: &str) -> &'static str {
+    convo::app(id).map_or("the app", |a| a.name)
+}
+
+// ---------------------------------------------------------------- one chat's turn (testable)
+
+/// What one look at a held chat ended in.
+#[derive(Debug, PartialEq, Eq)]
+enum Outcome {
+    /// Nothing to do, or a reply was sent.
+    Going,
+    /// The person wrote in the chat themselves.
+    HandedBack,
+    /// The conversation is over; the summary for the phone.
+    Done(String),
+    /// Teko needs the person's word; the question.
+    NeedsYou(String),
+}
+
+/// One turn of a held chat whose window shows it: read, and when something new came, ask the
+/// AI (`think`: system, transcript -> turn), wait (`wait`: ms, false when stopped) and send.
+fn turn(
+    h: &mut Held,
+    page: &dyn Page,
+    s: &teko_core::settings::Settings,
+    think: &mut dyn FnMut(&str, &str) -> Option<Turn>,
+    wait: &dyn Fn(u64) -> bool,
+) -> Result<Outcome, String> {
+    let lines = page.lines()?;
+    if convo::person_wrote(&lines, &h.sent) {
+        return Ok(Outcome::HandedBack);
+    }
+    if let Some(words) = h.pending.take() {
+        page.send(&words)?;
+        h.sent.push(words);
+        h.phase = Phase::Active;
+        h.moved = Instant::now();
+        h.seen = page.lines()?;
+        return Ok(Outcome::Going);
+    }
+    if lines == h.seen || h.phase == Phase::NeedsYou {
+        return Ok(
+            if h.moved.elapsed().as_secs() > convo::SILENCE_DONE_S && h.phase == Phase::Active {
+                Outcome::Done(format!("{} went quiet.", h.name))
+            } else {
+                Outcome::Going
+            },
+        );
+    }
+    h.seen = lines.clone();
+    h.moved = Instant::now();
+    let waiting = convo::unanswered(&lines);
+    if waiting.is_empty() {
+        return Ok(Outcome::Going); // the last word is ours
+    }
+    if h.sent.len() >= convo::MAX_REPLIES {
+        return Ok(Outcome::Done(format!(
+            "I stopped after {} messages with {}.",
+            h.sent.len(),
+            h.name
+        )));
+    }
+    let Some(t) = think(
+        &convo::system(&s.convo_style, &h.goal),
+        &convo::transcript(&h.name, &lines),
+    ) else {
+        return Ok(Outcome::NeedsYou(format!(
+            "I couldn't work out what to say to {}.",
+            h.name
+        )));
     };
-    log(&format!("convo: phone sent a {kind}, nothing waits for it"));
+    if let Some(reply) = &t.reply {
+        let incoming = waiting.join("\n");
+        if !wait(convo::reply_delay_ms(&incoming, reply)) {
+            return Ok(Outcome::Going); // stopped meanwhile
+        }
+        let words = convo::with_note(reply, h.sent.is_empty(), s.convo_note, &s.convo_note_text);
+        page.send(&words)?;
+        h.sent.push(words);
+        h.seen = page.lines().unwrap_or(lines);
+    }
+    if let Some(q) = t.ask_person {
+        return Ok(Outcome::NeedsYou(q));
+    }
+    if t.done {
+        return Ok(Outcome::Done(t.summary.unwrap_or_else(|| {
+            format!("The conversation with {} is over.", h.name)
+        })));
+    }
+    Ok(Outcome::Going)
+}
+
+// ---------------------------------------------------------------- the loop
+
+/// Starts the loop once; it idles while the feature is off.
+pub fn start(app: &AppHandle) {
+    if RUNNING.swap(true, SeqCst) {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(TICK);
+        let s = settings(&app);
+        if !s.convo_enabled {
+            continue;
+        }
+        for id in &s.convo_apps {
+            let Some(a) = convo::app(id) else { continue };
+            let page = crate::convo_web::WebPage {
+                app: &app,
+                id: a.id,
+            };
+            if let Err(e) = look(&app, &s, a.id, &page) {
+                log(&format!("convo: {} look failed: {e}", a.id));
+            }
+        }
+    });
+}
+
+fn look(
+    app: &AppHandle,
+    s: &teko_core::settings::Settings,
+    id: &'static str,
+    page: &dyn Page,
+) -> Result<(), String> {
+    if !page.signed_in()? {
+        return Ok(());
+    }
+    let unread = page.unread()?;
+    // New chats: ask the person. Declined ones wait until they stop being unread.
+    let asks: Vec<Held> = {
+        let mut e = engine();
+        e.declined
+            .retain(|(a, k)| *a != id || unread.iter().any(|u| &u.key == k));
+        let mut out = Vec::new();
+        for u in &unread {
+            let known = e.held.iter().any(|h| h.app == id && h.key == u.key)
+                || e.declined.iter().any(|(a, k)| *a == id && *k == u.key);
+            if known {
+                continue;
+            }
+            e.next += 1;
+            let h = Held {
+                id: e.next,
+                app: id,
+                key: u.key.clone(),
+                name: u.name.clone(),
+                phase: Phase::Asking,
+                first: u.preview.clone(),
+                ask: None,
+                goal: String::new(),
+                sent: Vec::new(),
+                tg_msg: 0,
+                pending: None,
+                moved: Instant::now(),
+                seen: Vec::new(),
+            };
+            e.held.push(h.clone());
+            out.push(h);
+        }
+        out
+    };
+    for h in asks {
+        log(&format!("convo: someone new wrote on {id}"));
+        ask_person(app, &h);
+    }
+    // The chat Teko holds in this app: the one open, else one with new messages.
+    let held: Vec<Held> = engine()
+        .held
+        .iter()
+        .filter(|h| h.app == id && h.phase != Phase::Asking)
+        .cloned()
+        .collect();
+    let open = page.current()?;
+    let Some(mut h) = held
+        .iter()
+        .find(|h| Some(&h.key) == open.as_ref() && unread.iter().all(|u| u.key != h.key))
+        .or_else(|| {
+            held.iter()
+                .find(|h| unread.iter().any(|u| u.key == h.key) || h.pending.is_some())
+        })
+        .or_else(|| held.first())
+        .cloned()
+    else {
+        return Ok(());
+    };
+    if open.as_deref() != Some(h.key.as_str()) && !page.open(&h.key)? {
+        return Err("the chat could not be opened".into());
+    }
+    let cfg = crate::bubble::ai_config(s).map_err(|_| "no AI key".to_string())?;
+    let mut think = |system: &str, chat: &str| -> Option<Turn> {
+        let req = crate::bubble::ai_request(system.to_string(), chat.to_string());
+        let token = teko_ai::CancellationToken::new();
+        let a =
+            tauri::async_runtime::block_on(teko_ai::stream_resilient(&cfg, &req, &token, |_| {}))
+                .ok()?;
+        convo::read_turn(&a.text)
+    };
+    let hid = h.id;
+    let wait = |ms: u64| {
+        let until = Instant::now() + Duration::from_millis(ms);
+        while Instant::now() < until {
+            if !engine().held.iter().any(|x| x.id == hid) {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        true
+    };
+    let out = turn(&mut h, page, s, &mut think, &wait)?;
+    // Write back what changed (the chat may have been stopped meanwhile).
+    {
+        let mut e = engine();
+        match e.held.iter_mut().find(|x| x.id == h.id) {
+            Some(x) => *x = h.clone(),
+            None => return Ok(()),
+        }
+    }
+    match out {
+        Outcome::Going => {}
+        Outcome::HandedBack => {
+            finish(app, h.id);
+            phone(
+                app,
+                format!(
+                    "You wrote to {} on {} yourself, so I let go of that chat.",
+                    h.name,
+                    app_name(id)
+                ),
+                0,
+            );
+        }
+        Outcome::Done(summary) => {
+            finish(app, h.id);
+            phone(
+                app,
+                format!(
+                    "Done with {} on {} ({} messages). {summary}",
+                    h.name,
+                    app_name(id),
+                    h.sent.len()
+                ),
+                0,
+            );
+        }
+        Outcome::NeedsYou(q) => {
+            if let Some(x) = engine().held.iter_mut().find(|x| x.id == h.id) {
+                x.phase = Phase::NeedsYou;
+                x.ask = Some(q.clone());
+            }
+            let words = format!(
+                "{} on {}: {q}\nReply to this message with what I should send.",
+                h.name,
+                app_name(id)
+            );
+            phone(app, words, h.id);
+            let mut shown = h.clone();
+            shown.ask = Some(q);
+            card(app, &shown);
+        }
+    }
+    Ok(())
+}
+
+/// Removes a chat from what Teko holds and updates the pill.
+fn finish(app: &AppHandle, id: u64) {
+    engine().held.retain(|h| h.id != id);
+    let _ = app.emit_to(LABEL, "convo://settled", json!({"id": id}));
+    pill(app);
+}
+
+/// Sends `words` to the phone; `for_chat` remembers the message so a typed answer finds it.
+fn phone(app: &AppHandle, words: String, for_chat: u64) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        match crate::telegram::notify(&app, &words, &[]).await {
+            Ok(m) if for_chat != 0 => {
+                if let Some(h) = engine().held.iter_mut().find(|h| h.id == for_chat) {
+                    h.tg_msg = m;
+                }
+            }
+            Ok(_) => {}
+            Err(_) => log("convo: phone not reached"),
+        }
+    });
+}
+
+/// Someone wrote first: the Knock card and the phone, with the same two answers.
+fn ask_person(app: &AppHandle, h: &Held) {
+    card(app, h);
+    let (app2, id, words) = (
+        app.clone(),
+        h.id,
+        format!(
+            "{}: {} wrote to you.\n\u{201c}{}\u{201d}\nLet Teko reply?",
+            app_name(h.app),
+            h.name,
+            h.first
+        ),
+    );
+    tauri::async_runtime::spawn(async move {
+        let (yes, no) = (format!("yes:{id}"), format!("no:{id}"));
+        let buttons = [
+            Button {
+                label: "Let Teko reply",
+                data: &yes,
+            },
+            Button {
+                label: "I'll answer",
+                data: &no,
+            },
+        ];
+        if let Ok(m) = crate::telegram::notify(&app2, &words, &buttons).await {
+            if let Some(h) = engine().held.iter_mut().find(|h| h.id == id) {
+                h.tg_msg = m;
+            }
+        }
+    });
+}
+
+#[derive(Serialize)]
+struct Ask<'a> {
+    id: u64,
+    app: &'a str,
+    name: &'a str,
+    first: &'a str,
+    ask: Option<&'a str>,
+}
+
+/// Shows the card window above Kumo with `h`'s request. Off the WebView2 callback.
+fn card(app: &AppHandle, h: &Held) {
+    let payload = Ask {
+        id: h.id,
+        app: h.app,
+        name: &h.name,
+        first: &h.first,
+        ask: h.ask.as_deref(),
+    };
+    let app2 = app.clone();
+    let v = serde_json::to_value(&payload).unwrap_or(Value::Null);
+    crate::lock::off_callback(move || {
+        let w = match app2.get_webview_window(LABEL) {
+            Some(w) => w,
+            None => match crate::lock::locked(WebviewWindowBuilder::new(
+                &app2,
+                LABEL,
+                WebviewUrl::App("convo.html".into()),
+            ))
+            .title("Teko conversations")
+            .transparent(true)
+            .decorations(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .shadow(false)
+            .resizable(false)
+            .focusable(false) // never takes the keyboard from a video or a game
+            .visible(false)
+            .inner_size(CARD.0, CARD.1)
+            .build()
+            {
+                Ok(w) => w,
+                Err(e) => return log(&format!("convo: card window failed: {e}")),
+            },
+        };
+        place(&app2, &w);
+        let _ = w.show();
+        let _ = app2.emit_to(LABEL, "convo://ask", v);
+        crate::sfx::play(&app2, teko_core::sfx::Sfx::YourTurn);
+    });
+}
+
+/// Puts the card window just above Kumo (or the bottom-right corner without Kumo).
+fn place(app: &AppHandle, w: &tauri::WebviewWindow) {
+    let scale = w.scale_factor().unwrap_or(1.0);
+    let (cw, ch) = ((CARD.0 * scale) as i32, (CARD.1 * scale) as i32);
+    let k = crate::pebble::rect_off_main(app);
+    let (cx, cy) = k.map_or((i32::MAX / 2, i32::MAX / 2), |r| {
+        ((r.left + r.right) / 2, (r.top + r.bottom) / 2)
+    });
+    let work = teko_pebble::window::work_area_at(cx.min(1 << 20), cy.min(1 << 20));
+    let (x, y) = match k {
+        Some(r) => (r.right - cw, r.top - ch),
+        None => (work.right - cw - 16, work.bottom - ch - 16),
+    };
+    let x = x.clamp(work.left, (work.right - cw).max(work.left));
+    let y = y.clamp(work.top, (work.bottom - ch).max(work.top));
+    let _ = w.set_position(tauri::PhysicalPosition::new(x, y));
+}
+
+#[derive(Serialize)]
+struct Active {
+    name: String,
+}
+
+fn active() -> Vec<Active> {
+    engine()
+        .held
+        .iter()
+        .filter(|h| h.phase != Phase::Asking)
+        .map(|h| Active {
+            name: h.name.clone(),
+        })
+        .collect()
+}
+
+fn pill(app: &AppHandle) {
+    let list = active();
+    let _ = app.emit_to(LABEL, "convo://pill", &list);
+    if list.is_empty() && !engine().held.iter().any(|h| h.phase == Phase::Asking) {
+        if let Some(w) = app.get_webview_window(LABEL) {
+            let _ = w.hide();
+        }
+    }
+}
+
+/// The person's answer to a Knock card or a phone button. The first answer wins.
+fn settle(app: &AppHandle, id: u64, yes: bool) {
+    let mut e = engine();
+    let Some(i) = e
+        .held
+        .iter()
+        .position(|h| h.id == id && h.phase == Phase::Asking)
+    else {
+        return; // already answered elsewhere
+    };
+    if yes {
+        e.held[i].phase = Phase::Active;
+        e.held[i].moved = Instant::now();
+        log("convo: the person let Teko reply");
+    } else {
+        let h = e.held.remove(i);
+        e.declined.push((h.app, h.key));
+        log("convo: the person answers themselves");
+    }
+    drop(e);
+    let _ = app.emit_to(LABEL, "convo://settled", json!({"id": id}));
+    pill(app);
+}
+
+#[tauri::command]
+pub fn convo_answer(app: AppHandle, id: u64, yes: bool) {
+    settle(&app, id, yes);
+}
+
+#[derive(Serialize)]
+pub struct Scene {
+    ask: Option<Value>,
+    active: Vec<Active>,
+}
+
+/// What the card shows when its page loads late.
+#[tauri::command]
+pub fn convo_scene() -> Scene {
+    let ask = engine()
+        .held
+        .iter()
+        .find(|h| h.phase == Phase::Asking || h.ask.is_some() && h.phase == Phase::NeedsYou)
+        .map(|h| json!({"id": h.id, "app": h.app, "name": h.name, "first": h.first, "ask": h.ask}));
+    Scene {
+        ask,
+        active: active(),
+    }
+}
+
+/// The pill's Stop: Teko lets go of every chat at once.
+#[tauri::command]
+pub fn convo_stop_all(app: AppHandle) {
+    let n = {
+        let mut e = engine();
+        let n = e.held.iter().filter(|h| h.phase != Phase::Asking).count();
+        e.held.retain(|h| h.phase == Phase::Asking);
+        n
+    };
+    log(&format!("convo: stopped {n} chats"));
+    pill(&app);
+}
+
+/// Something the person did on their phone: a Knock button, or words that answer one of Teko's
+/// questions (sent into that chat as they are).
+pub fn heard(app: &AppHandle, h: Heard) {
+    match h {
+        Heard::Button { data, .. } => {
+            let (yes, id) = match data.split_once(':') {
+                Some(("yes", n)) => (true, n.parse().unwrap_or(0)),
+                Some(("no", n)) => (false, n.parse().unwrap_or(0)),
+                _ => return,
+            };
+            settle(app, id, yes);
+        }
+        Heard::Words {
+            words, reply_to, ..
+        } => {
+            let mut e = engine();
+            let target = e
+                .held
+                .iter_mut()
+                .filter(|h| h.phase == Phase::NeedsYou)
+                .find(|h| reply_to.is_some_and(|r| r == h.tg_msg))
+                .map(|h| {
+                    h.pending = Some(words.trim().to_string());
+                    h.ask = None;
+                    h.id
+                });
+            drop(e);
+            if let Some(id) = target {
+                let _ = app.emit_to(LABEL, "convo://settled", json!({"id": id}));
+            }
+        }
+        Heard::Start { .. } => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    #[derive(Default)]
+    struct Fake {
+        lines: RefCell<Vec<Line>>,
+        sent: RefCell<Vec<String>>,
+    }
+
+    impl Page for Fake {
+        fn signed_in(&self) -> Result<bool, String> {
+            Ok(true)
+        }
+        fn unread(&self) -> Result<Vec<Unread>, String> {
+            Ok(vec![])
+        }
+        fn current(&self) -> Result<Option<String>, String> {
+            Ok(Some("sara".into()))
+        }
+        fn open(&self, _: &str) -> Result<bool, String> {
+            Ok(true)
+        }
+        fn lines(&self) -> Result<Vec<Line>, String> {
+            Ok(self.lines.borrow().clone())
+        }
+        fn send(&self, words: &str) -> Result<(), String> {
+            self.sent.borrow_mut().push(words.to_string());
+            self.lines.borrow_mut().push(Line {
+                mine: true,
+                words: words.to_string(),
+            });
+            Ok(())
+        }
+    }
+
+    fn held() -> Held {
+        Held {
+            id: 1,
+            app: "whatsapp",
+            key: "sara".into(),
+            name: "Sara".into(),
+            phase: Phase::Active,
+            first: String::new(),
+            ask: None,
+            goal: String::new(),
+            sent: Vec::new(),
+            tg_msg: 0,
+            pending: None,
+            moved: Instant::now(),
+            seen: Vec::new(),
+        }
+    }
+
+    fn said(mine: bool, w: &str) -> Line {
+        Line {
+            mine,
+            words: w.into(),
+        }
+    }
+
+    fn turn_says(reply: &str, done: bool, ask: &str) -> Option<Turn> {
+        Some(Turn {
+            reply: (!reply.is_empty()).then(|| reply.to_string()),
+            done,
+            ask_person: (!ask.is_empty()).then(|| ask.to_string()),
+            summary: done.then(|| "She'll call tomorrow.".to_string()),
+        })
+    }
+
+    #[test]
+    fn a_new_message_gets_one_reply_with_the_note_then_teko_waits() {
+        let page = Fake::default();
+        page.lines
+            .borrow_mut()
+            .push(said(false, "hey! free tonight?"));
+        let s = teko_core::settings::Settings::default();
+        let (mut h, mut asked) = (held(), 0);
+        let mut think = |_: &str, chat: &str| {
+            asked += 1;
+            assert!(chat.contains("Sara: hey! free tonight?"));
+            turn_says("yes! what's the plan?", false, "")
+        };
+        let out = turn(&mut h, &page, &s, &mut think, &|_| true).unwrap();
+        assert_eq!(out, Outcome::Going);
+        assert_eq!(
+            page.sent.borrow().as_slice(),
+            [format!("yes! what's the plan?\n{}", convo::DEFAULT_NOTE)]
+        );
+        // Nothing new: no second AI call, nothing sent.
+        let out = turn(&mut h, &page, &s, &mut think, &|_| true).unwrap();
+        assert_eq!(out, Outcome::Going);
+        assert_eq!(asked, 1);
+        page.lines.borrow_mut().push(said(false, "cinema at 9?"));
+        let mut think2 = |_: &str, _: &str| turn_says("", false, "Sara asks: cinema at 9?");
+        let out = turn(&mut h, &page, &s, &mut think2, &|_| true).unwrap();
+        assert_eq!(out, Outcome::NeedsYou("Sara asks: cinema at 9?".into()));
+        assert_eq!(
+            page.sent.borrow().len(),
+            1,
+            "money, meetings: the person decides"
+        );
+    }
+
+    #[test]
+    fn the_persons_phone_answer_is_sent_as_is() {
+        let page = Fake::default();
+        page.lines.borrow_mut().push(said(false, "cinema at 9?"));
+        let s = teko_core::settings::Settings::default();
+        let mut h = held();
+        h.phase = Phase::NeedsYou;
+        h.pending = Some("yes 9 is perfect".into());
+        let out = turn(&mut h, &page, &s, &mut |_, _| panic!("no AI"), &|_| true).unwrap();
+        assert_eq!(out, Outcome::Going);
+        assert_eq!(page.sent.borrow().as_slice(), ["yes 9 is perfect"]);
+        assert_eq!(h.phase, Phase::Active);
+    }
+
+    #[test]
+    fn the_person_writing_takes_it_back_and_goodbyes_end_it() {
+        let page = Fake::default();
+        page.lines.borrow_mut().push(said(false, "hi"));
+        let s = teko_core::settings::Settings {
+            convo_note: false,
+            ..Default::default()
+        };
+        let mut h = held();
+        turn(
+            &mut h,
+            &page,
+            &s,
+            &mut |_, _| turn_says("hey", false, ""),
+            &|_| true,
+        )
+        .unwrap();
+        page.lines.borrow_mut().push(said(false, "ok bye!"));
+        let out = turn(
+            &mut h,
+            &page,
+            &s,
+            &mut |_, _| turn_says("bye!", true, ""),
+            &|_| true,
+        )
+        .unwrap();
+        assert_eq!(out, Outcome::Done("She'll call tomorrow.".into()));
+        assert_eq!(page.sent.borrow().as_slice(), ["hey", "bye!"]);
+        page.lines.borrow_mut().push(said(true, "I'm here now"));
+        let out = turn(&mut h, &page, &s, &mut |_, _| panic!("no AI"), &|_| true).unwrap();
+        assert_eq!(out, Outcome::HandedBack);
+    }
+
+    #[test]
+    fn stopping_during_the_wait_sends_nothing() {
+        let page = Fake::default();
+        page.lines.borrow_mut().push(said(false, "hi"));
+        let s = teko_core::settings::Settings::default();
+        let mut h = held();
+        let out = turn(
+            &mut h,
+            &page,
+            &s,
+            &mut |_, _| turn_says("hey", false, ""),
+            &|_| false,
+        )
+        .unwrap();
+        assert_eq!(out, Outcome::Going);
+        assert!(page.sent.borrow().is_empty());
+    }
 }

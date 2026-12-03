@@ -198,9 +198,225 @@ pub fn paired_by(heard: &[Heard], code: &str) -> Option<i64> {
     })
 }
 
+// ---------------------------------------------------------------- the conversation itself
+
+/// One message of a chat as the app's page shows it. `mine`: sent from the person's account
+/// (by them or by Teko).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Line {
+    pub mine: bool,
+    pub words: String,
+}
+
+/// Most replies Teko sends in one conversation before it hands it back.
+pub const MAX_REPLIES: usize = 40;
+/// A conversation with no new message for this long is done (seconds).
+pub const SILENCE_DONE_S: u64 = 15 * 60;
+/// Messages of the chat the AI sees.
+pub const CONTEXT_LINES: usize = 30;
+
+/// How long Teko waits before sending `reply` to `incoming`, like a person who reads, then
+/// types (ms): about 4 s at least, 15 s at most. Slower is safer for the person's account.
+pub fn reply_delay_ms(incoming: &str, reply: &str) -> u64 {
+    let read = 1500 + 40 * incoming.chars().count() as u64;
+    let typing = 1200 + 70 * reply.chars().count() as u64;
+    (read + typing).clamp(4000, 15000)
+}
+
+/// The person wrote in the chat themselves: an outgoing message Teko did not send. Teko then
+/// hands the chat back at once. `sent`: everything Teko sent in it, in order.
+pub fn person_wrote(lines: &[Line], sent: &[String]) -> bool {
+    let Some(first) = sent.first() else {
+        return false;
+    };
+    // Only what came after Teko's first message counts: the chat had the person's own history.
+    let Some(start) = lines.iter().position(|l| l.mine && same(&l.words, first)) else {
+        return false;
+    };
+    lines[start..]
+        .iter()
+        .filter(|l| l.mine)
+        .any(|l| !sent.iter().any(|s| same(&l.words, s)))
+}
+
+/// The page may show a sent message slightly differently (spaces, a trailing note).
+fn same(shown: &str, sent: &str) -> bool {
+    let norm = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ");
+    let (a, b) = (norm(shown), norm(sent));
+    a == b || a.starts_with(&b) || b.starts_with(&a)
+}
+
+/// The last messages from the other person that Teko has not answered yet (after the last
+/// outgoing one), oldest first.
+pub fn unanswered(lines: &[Line]) -> Vec<&str> {
+    let from = lines.iter().rposition(|l| l.mine).map_or(0, |i| i + 1);
+    lines[from..].iter().map(|l| l.words.as_str()).collect()
+}
+
+/// Teko's first message in a conversation carries the note, when the person keeps it on.
+pub fn with_note(reply: &str, first: bool, note_on: bool, note: &str) -> String {
+    if !(first && note_on) {
+        return reply.to_string();
+    }
+    let note = if note.trim().is_empty() {
+        DEFAULT_NOTE
+    } else {
+        note.trim()
+    };
+    format!("{reply}\n{note}")
+}
+
+/// The AI's instructions for one turn of a conversation Teko holds for the person.
+pub fn system(style: &str, goal: &str) -> String {
+    let mut s = String::from(
+        "You write chat messages AS the person who owns this account, to someone they know, because they asked you to keep the conversation going for them. \
+Sound like them: short chat messages, their language and tone (match how they wrote before in this chat), no assistant phrasing, never say you are an AI unless asked directly and honestly. \
+Answer with ONLY one JSON object: {\"reply\": \"the message to send, or empty to send nothing\", \"done\": true|false, \"ask_person\": \"a question for the person, or empty\", \"summary\": \"when done: one sentence on what was said and anything they must do\"}. \
+Never agree to, promise or share for them: money, payments, meetings or times, places, addresses, phone numbers, passwords, codes, photos, or anything personal you do not know from this chat. For those, send a short holding reply (\"let me check and get back to you\") and put the question in ask_person. \
+If the other person seems upset, in danger, or the topic is serious (health, legal, a breakup, a death), do not handle it: reply empty and put it in ask_person. \
+Set done when the conversation has naturally ended (goodbyes, a thank-you with nothing open) and write the summary. Never send more than one message per turn.",
+    );
+    if !style.trim().is_empty() {
+        s.push_str(&format!("\nHow the person writes: {}", style.trim()));
+    }
+    if !goal.trim().is_empty() {
+        s.push_str(&format!(
+            "\nWhat the person wants from this conversation: {}",
+            goal.trim()
+        ));
+    }
+    s
+}
+
+/// The chat so far for the AI: who said what, the newest last.
+pub fn transcript(name: &str, lines: &[Line]) -> String {
+    let skip = lines.len().saturating_sub(CONTEXT_LINES);
+    let mut t = format!("Chat with {name}:\n");
+    for l in &lines[skip..] {
+        let who = if l.mine { "Me" } else { name };
+        t.push_str(&format!("{who}: {}\n", l.words.trim()));
+    }
+    t
+}
+
+/// What the AI decided for one turn.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Turn {
+    pub reply: Option<String>,
+    pub done: bool,
+    pub ask_person: Option<String>,
+    pub summary: Option<String>,
+}
+
+/// Reads the AI's turn. Tolerates code fences and chatter around the object; a reply that is
+/// not JSON at all is not sent (Teko asks the person instead of guessing).
+pub fn read_turn(text: &str) -> Option<Turn> {
+    let (start, end) = (text.find('{')?, text.rfind('}')?);
+    let v: Value = serde_json::from_str(text.get(start..=end)?).ok()?;
+    let field = |k: &str| {
+        v[k].as_str()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .map(str::to_string)
+    };
+    Some(Turn {
+        reply: field("reply").map(|r| r.chars().take(1000).collect()),
+        done: v["done"].as_bool().unwrap_or(false),
+        ask_person: field("ask_person"),
+        summary: field("summary"),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn line(mine: bool, w: &str) -> Line {
+        Line {
+            mine,
+            words: w.into(),
+        }
+    }
+
+    #[test]
+    fn teko_waits_like_a_person_reading_then_typing() {
+        assert_eq!(reply_delay_ms("hi", "hey"), 4000, "never faster than 4 s");
+        let mid = reply_delay_ms("are you coming tonight?", "yes, around 9, see you there");
+        assert!((4000..15000).contains(&mid), "{mid}");
+        assert_eq!(reply_delay_ms(&"x".repeat(500), &"y".repeat(500)), 15000);
+    }
+
+    #[test]
+    fn the_person_writing_themselves_takes_the_chat_back() {
+        let sent = vec!["sure, 9 works".to_string()];
+        let mut lines = vec![
+            line(true, "old message from me"),
+            line(false, "tonight?"),
+            line(
+                true,
+                "sure,  9 works\n(my assistant Teko is replying for me)",
+            ),
+            line(false, "great"),
+        ];
+        assert!(
+            !person_wrote(&lines, &sent),
+            "history before Teko does not count"
+        );
+        lines.push(line(true, "actually make it 10"));
+        assert!(person_wrote(&lines, &sent));
+        assert!(!person_wrote(&lines, &[]), "nothing sent yet");
+    }
+
+    #[test]
+    fn unanswered_is_what_came_after_the_last_outgoing() {
+        let lines = [
+            line(false, "a"),
+            line(true, "b"),
+            line(false, "c"),
+            line(false, "d"),
+        ];
+        assert_eq!(unanswered(&lines), ["c", "d"]);
+        assert_eq!(unanswered(&[line(false, "hi")]), ["hi"]);
+        assert!(unanswered(&[line(true, "x")]).is_empty());
+    }
+
+    #[test]
+    fn the_note_goes_on_the_first_message_only() {
+        assert_eq!(
+            with_note("hey", true, true, ""),
+            format!("hey\n{DEFAULT_NOTE}")
+        );
+        assert_eq!(with_note("hey", true, true, " (Teko) "), "hey\n(Teko)");
+        assert_eq!(with_note("hey", false, true, ""), "hey");
+        assert_eq!(with_note("hey", true, false, ""), "hey");
+    }
+
+    #[test]
+    fn turns_are_read_safely() {
+        let t = read_turn("```json\n{\"reply\": \" let me check \", \"done\": false, \"ask_person\": \"Can you come Friday at 8?\", \"summary\": \"\"}\n```").unwrap();
+        assert_eq!(t.reply.as_deref(), Some("let me check"));
+        assert_eq!(t.ask_person.as_deref(), Some("Can you come Friday at 8?"));
+        assert_eq!(t.summary, None);
+        assert!(!t.done);
+        assert_eq!(read_turn("sure!"), None);
+        let done = read_turn(
+            "{\"reply\": \"bye!\", \"done\": true, \"summary\": \"She'll call tomorrow.\"}",
+        )
+        .unwrap();
+        assert!(done.done && done.summary.is_some());
+    }
+
+    #[test]
+    fn the_ai_sees_the_last_messages_and_the_rules() {
+        let lines: Vec<Line> = (0..40)
+            .map(|i| line(i % 2 == 0, &format!("m{i}")))
+            .collect();
+        let t = transcript("Sara", &lines);
+        assert!(!t.contains("m9\n") && t.contains("Me: m10\n") && t.contains("Sara: m39\n"));
+        let s = system("short, Darija", "find out if she has the notes");
+        assert!(s.contains("Darija") && s.contains("notes") && s.contains("ask_person"));
+        assert!(s.contains("money") && s.contains("passwords"));
+    }
 
     #[test]
     fn apps_are_known_by_their_everyday_names() {

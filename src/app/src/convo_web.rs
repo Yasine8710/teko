@@ -197,9 +197,18 @@ impl crate::convo::Page for WebPage<'_> {
     }
     fn open(&self, key: &str) -> Result<bool, String> {
         let k = serde_json::to_string(key).unwrap_or_default();
-        let ok = self.call(&format!("open({k})"))?.as_bool().unwrap_or(false);
-        std::thread::sleep(Duration::from_millis(900)); // the chat draws
-        Ok(ok)
+        if !self.call(&format!("open({k})"))?.as_bool().unwrap_or(false) {
+            return Ok(false);
+        }
+        // Ready as soon as the chat shows its name and messages, not after a fixed pause.
+        let until = std::time::Instant::now() + Duration::from_secs(3);
+        while std::time::Instant::now() < until {
+            if self.current()?.as_deref() == Some(key) && !self.lines()?.is_empty() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(40));
+        }
+        Ok(true)
     }
     fn lines(&self) -> Result<Vec<convo::Line>, String> {
         let v = self.call("lines()")?;

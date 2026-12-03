@@ -19,6 +19,10 @@
       <button class="btn" id="mine"></button>
       <button class="btn primary" id="teko"></button>
     </div>
+    <form class="reply" id="reply-form">
+      <input id="reply" autocomplete="off" maxlength="1000">
+      <button class="send" id="send" type="submit" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m0 0-6 6m6-6 6 6"/></svg></button>
+    </form>
   </section>
   <button class="pill" id="pill" hidden><span class="dot" aria-hidden="true"></span><span id="pill-words"></span></button>
   <script type="module" src="lib/convo.js"></script>

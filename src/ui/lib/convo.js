@@ -1,6 +1,8 @@
 // Conversation takeover card ("Knock"). Rust shows this window above Kumo and sends
 // convo://ask: someone wrote first (or Teko needs the person's word) and Teko waits for a yes.
 // The person answers here or on their phone; the first answer wins (convo://settled hides it).
+// The person can also type the reply: Teko sends it from its hidden window (convo_reply).
+// The window takes the keyboard only once the reply box is clicked (convo_focus).
 // convo://pill lists the chats Teko is holding ("Teko is talking with Sara").
 import { init, t } from "../i18n.js";
 
@@ -30,6 +32,8 @@ function show(req) {
   $("ask").textContent = req.ask ?? "";
   $("mine").textContent = req.ask ? t("convo.later") : t("convo.mine");
   $("teko").textContent = req.ask ? t("convo.open_chat") : t("convo.teko");
+  $("reply").value = "";
+  $("send").disabled = true;
   card.hidden = false;
   card.classList.remove("in", "out");
   void card.offsetWidth;
@@ -47,6 +51,8 @@ async function hide() {
   if (shown && shown !== leaving) return; // a new request came in while this one left
   card.hidden = true;
   card.classList.remove("out");
+  $("reply").blur();
+  invoke("convo_focus", { on: false }).catch(() => {});
 }
 
 function answer(yes) {
@@ -54,6 +60,21 @@ function answer(yes) {
   const id = shown.id;
   hide();
   invoke("convo_answer", { id, yes }).catch(() => {});
+}
+
+async function typeReply() {
+  if (document.activeElement === $("reply")) return;
+  await invoke("convo_focus", { on: true }).catch(() => {});
+  $("reply").focus();
+}
+
+function sendReply(e) {
+  e.preventDefault();
+  const words = $("reply").value.trim();
+  if (!shown || !words) return;
+  const id = shown.id;
+  hide();
+  invoke("convo_reply", { id, words }).catch(() => {});
 }
 
 function pill(list) {
@@ -66,6 +87,12 @@ function pill(list) {
 await init();
 $("mine").addEventListener("click", () => answer(false));
 $("teko").addEventListener("click", () => answer(true));
+$("reply").placeholder = t("convo.reply");
+$("reply").setAttribute("aria-label", t("convo.reply"));
+$("send").setAttribute("aria-label", t("convo.send"));
+$("reply").addEventListener("pointerdown", typeReply);
+$("reply").addEventListener("input", () => ($("send").disabled = !$("reply").value.trim()));
+$("reply-form").addEventListener("submit", sendReply);
 $("pill").addEventListener("click", () => invoke("convo_stop_all").catch(() => {}));
 await listen("convo://ask", ({ payload }) => show(payload));
 await listen("convo://settled", ({ payload }) => shown?.id === payload?.id && hide());

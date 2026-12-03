@@ -18,7 +18,7 @@ ASK = {"id": 3, "app": "whatsapp", "name": "Sara", "first": "hey! are you free t
 class Card:
     def __init__(self, browser, base, lang="en", scene=None, dark=False):
         OPEN.append(self)
-        self.page = browser.new_page(viewport={"width": 320, "height": 300}, device_scale_factor=2, color_scheme="dark" if dark else "light")
+        self.page = browser.new_page(viewport={"width": 320, "height": 390}, device_scale_factor=2, color_scheme="dark" if dark else "light")
         self.errors = []
         self.page.on("pageerror", lambda e: self.errors.append(str(e)))
         res = {"get_settings": {"ui_lang": lang}, "convo_scene": scene}
@@ -64,6 +64,27 @@ def test_i_will_answer_says_no_and_the_phone_answer_hides_it(browser, base):
     c.emit("convo://settled", {"id": 4})
     wait_for(c.page, "document.getElementById('card').hidden")
     assert len(c.calls("convo_answer")) == 1, "an answer from the phone sends nothing more"
+
+
+def test_the_person_types_the_reply_and_teko_sends_it(browser, base):
+    c = Card(browser, base)
+    c.emit("convo://ask", ASK)
+    c.page.wait_for_selector("#card.in")
+    assert c.page.is_disabled("#send"), "nothing to send yet"
+    assert c.page.get_attribute("#reply", "placeholder") == "Or write the reply yourself…"
+    c.page.click("#reply")
+    assert c.calls("convo_focus") == [{"on": True}], "the card takes the keyboard only now"
+    c.page.keyboard.type("yes! after 8")
+    c.page.wait_for_timeout(1700)
+    c.page.screenshot(path=str(OUT / "92-convo-reply.png"))
+    c.page.keyboard.press("Enter")
+    assert c.calls("convo_reply") == [{"id": 3, "words": "yes! after 8"}]
+    assert c.calls("convo_answer") == []
+    wait_for(c.page, "document.getElementById('card').hidden")
+    assert {"on": False} in c.calls("convo_focus"), "and gives it back"
+    c.emit("convo://ask", {**ASK, "id": 6})
+    c.page.wait_for_selector("#card.in")
+    assert c.page.input_value("#reply") == "" and c.page.is_disabled("#send")
 
 
 def test_teko_needs_the_persons_word_mid_conversation(browser, base):

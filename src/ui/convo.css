@@ -1,6 +1,6 @@
 /* Conversation takeover, option 1 "Knock" (owner pick 2026-12-03): the card slides out of
    Kumo with a spring and the first message types itself in. The window is see-through and
-   never takes the keyboard; it sits above Kumo, over a fullscreen video too. */
+   takes the keyboard only once the person clicks the reply box; it sits above Kumo, over a fullscreen video too. */
 html, body { margin: 0; background: transparent; font-family: var(--font); color: var(--text); overflow: hidden; }
 body { height: 100vh; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-end; padding: 10px; box-sizing: border-box; }
 .card { width: 290px; box-sizing: border-box; padding: 14px; border-radius: 18px; background: var(--card); box-shadow: var(--shadow-card); transform-origin: 90% 100%; }
@@ -28,6 +28,14 @@ body { height: 100vh; display: flex; flex-direction: column; justify-content: fl
 .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .btn.primary { background: var(--accent); color: var(--on-accent); border-color: transparent; }
 .btn.primary:hover { filter: brightness(1.06); }
+.reply { display: flex; gap: 6px; margin-top: 10px; }
+.reply input { flex: 1; min-width: 0; font: 14px var(--font); color: var(--text); background: transparent; border: 1px solid var(--line-strong); border-radius: 99px; padding: 8px 12px; }
+.reply input::placeholder { color: var(--muted); }
+.reply input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.send { flex: none; width: 36px; height: 36px; border-radius: 50%; border: 0; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; cursor: pointer; }
+.send:disabled { opacity: 0.4; cursor: default; }
+.send:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.send svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .pill { margin-top: 8px; display: inline-flex; align-items: center; gap: 8px; font: 600 13px var(--font); color: var(--happy); background: var(--card); border: 1px solid var(--ok-soft); border-radius: 99px; padding: 6px 12px; box-shadow: var(--shadow-card); cursor: pointer; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--happy); animation: pulse 1.4s infinite; }
 @keyframes pulse { 50% { opacity: 0.3; } }

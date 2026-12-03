@@ -78,6 +78,9 @@ pub(crate) fn sync_tray(app: &tauri::AppHandle, s: &Settings) {
 
 /// Release builds have no console: errors go to %APPDATA%\Teko\teko.log.
 pub(crate) fn log(msg: &str) {
+    if cfg!(test) {
+        return; // unit tests must not fill the real log with made-up events
+    }
     let path = settings::default_path().with_file_name("teko.log");
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
@@ -159,6 +162,8 @@ fn main() {
             convo_web::convo_sign_in,
             convo_web::convo_probe,
             convo::convo_answer,
+            convo::convo_reply,
+            convo::convo_focus,
             convo::convo_scene,
             convo::convo_stop_all,
             telegram::tg_set_token,

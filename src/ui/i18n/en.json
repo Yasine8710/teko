@@ -869,6 +869,8 @@
   "convo.teko": "Let Teko reply",
   "convo.later": "Later",
   "convo.open_chat": "Open the chat",
+  "convo.reply": "Or write the reply yourself…",
+  "convo.send": "Send",
   "convo.talking": "Teko is talking with {name}",
   "convo.talking_many": "Teko is talking in {n} chats"
 }

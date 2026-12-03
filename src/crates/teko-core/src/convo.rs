@@ -215,13 +215,37 @@ pub const SILENCE_DONE_S: u64 = 15 * 60;
 /// Messages of the chat the AI sees.
 pub const CONTEXT_LINES: usize = 30;
 
-/// Teko answers this long after it sees a message (the owner's 1 s, 2026-12-03). The AI's own
-/// time counts: when it takes longer, the reply goes out as soon as it is written.
-pub const REPLY_AFTER_MS: u64 = 1000;
-
-/// How much longer Teko waits before sending, `seen_ms` after it saw the message.
-pub const fn reply_pause_ms(seen_ms: u64) -> u64 {
-    REPLY_AFTER_MS.saturating_sub(seen_ms)
+/// The reply inside an AI answer that is still arriving, once its closing quote is there, so
+/// Teko sends it at once (the owner: "immediately"), before the AI writes the rest. `None`
+/// while it is still being written, or when the reply is empty.
+pub fn reply_ready(so_far: &str) -> Option<String> {
+    let key = so_far.find("\"reply\"")?;
+    let rest = &so_far[key + "\"reply\"".len()..];
+    let open = rest.find('"')?;
+    if !rest[..open]
+        .trim()
+        .trim_start_matches(':')
+        .trim()
+        .is_empty()
+    {
+        return None; // not `"reply": "`
+    }
+    let body = &rest[open + 1..];
+    let mut esc = false;
+    for (i, c) in body.char_indices() {
+        match (esc, c) {
+            (true, _) => esc = false,
+            (false, '\\') => esc = true,
+            (false, '"') => {
+                let quoted = &rest[open..=open + 1 + i];
+                let words: String = serde_json::from_str(quoted).ok()?;
+                let words = words.trim();
+                return (!words.is_empty()).then(|| words.chars().take(1000).collect());
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 /// The person wrote in the chat themselves: an outgoing message Teko did not send. Teko then
@@ -341,10 +365,19 @@ mod tests {
     }
 
     #[test]
-    fn teko_answers_one_second_after_it_sees_the_message() {
-        assert_eq!(reply_pause_ms(0), 1000);
-        assert_eq!(reply_pause_ms(700), 300, "the AI's time counts");
-        assert_eq!(reply_pause_ms(1400), 0, "a slow AI sends at once");
+    fn the_reply_is_ready_the_moment_its_quote_closes() {
+        let full = r#"{"reply": "hey! \"cinema\" at 9?", "done": false, "summary": ""}"#;
+        let cut = full.find(", \"done\"").unwrap();
+        assert_eq!(reply_ready(&full[..cut - 3]), None, "still being written");
+        assert_eq!(
+            reply_ready(&full[..cut]).as_deref(),
+            Some("hey! \"cinema\" at 9?")
+        );
+        assert_eq!(reply_ready(full).as_deref(), Some("hey! \"cinema\" at 9?"));
+        assert_eq!(reply_ready(r#"{"reply": "  ", "done": true"#), None);
+        assert_eq!(reply_ready(r#"{"reply": null, "#), None);
+        assert_eq!(reply_ready("```json\n{\"reply\":\"ok\""), Some("ok".into()));
+        assert_eq!(reply_ready("{\"done\": true"), None);
     }
 
     #[test]

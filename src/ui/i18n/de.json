@@ -869,6 +869,8 @@
   "convo.teko": "Teko antworten lassen",
   "convo.later": "Später",
   "convo.open_chat": "Chat öffnen",
+  "convo.reply": "Oder schreib die Antwort selbst…",
+  "convo.send": "Senden",
   "convo.talking": "Teko schreibt mit {name}",
   "convo.talking_many": "Teko schreibt in {n} Chats"
 }

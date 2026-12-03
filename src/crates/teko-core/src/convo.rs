@@ -215,12 +215,13 @@ pub const SILENCE_DONE_S: u64 = 15 * 60;
 /// Messages of the chat the AI sees.
 pub const CONTEXT_LINES: usize = 30;
 
-/// How long Teko waits before sending `reply` to `incoming`, like a person who reads, then
-/// types (ms): about 4 s at least, 15 s at most. Slower is safer for the person's account.
+/// How long Teko takes to answer `incoming` with `reply`, like a quick person who reads, then
+/// types (ms): 2.5 s at least, 9 s at most, counted from when the message was seen (the AI's
+/// own time counts). Never instant: instant answers are what get accounts flagged as bots.
 pub fn reply_delay_ms(incoming: &str, reply: &str) -> u64 {
-    let read = 1500 + 40 * incoming.chars().count() as u64;
-    let typing = 1200 + 70 * reply.chars().count() as u64;
-    (read + typing).clamp(4000, 15000)
+    let read = 800 + 25 * incoming.chars().count() as u64;
+    let typing = 800 + 45 * reply.chars().count() as u64;
+    (read + typing).clamp(2500, 9000)
 }
 
 /// The person wrote in the chat themselves: an outgoing message Teko did not send. Teko then
@@ -263,7 +264,8 @@ pub fn with_note(reply: &str, first: bool, note_on: bool, note: &str) -> String 
     } else {
         note.trim()
     };
-    format!("{reply}\n{note}")
+    // A space, not a new line: Instagram and Messenger drop line breaks typed into their box.
+    format!("{reply} {note}")
 }
 
 /// The AI's instructions for one turn of a conversation Teko holds for the person.
@@ -340,10 +342,10 @@ mod tests {
 
     #[test]
     fn teko_waits_like_a_person_reading_then_typing() {
-        assert_eq!(reply_delay_ms("hi", "hey"), 4000, "never faster than 4 s");
+        assert_eq!(reply_delay_ms("hi", "hey"), 2500, "never faster than 2.5 s");
         let mid = reply_delay_ms("are you coming tonight?", "yes, around 9, see you there");
-        assert!((4000..15000).contains(&mid), "{mid}");
-        assert_eq!(reply_delay_ms(&"x".repeat(500), &"y".repeat(500)), 15000);
+        assert!((2500..9000).contains(&mid), "{mid}");
+        assert_eq!(reply_delay_ms(&"x".repeat(500), &"y".repeat(500)), 9000);
     }
 
     #[test]
@@ -384,9 +386,9 @@ mod tests {
     fn the_note_goes_on_the_first_message_only() {
         assert_eq!(
             with_note("hey", true, true, ""),
-            format!("hey\n{DEFAULT_NOTE}")
+            format!("hey {DEFAULT_NOTE}")
         );
-        assert_eq!(with_note("hey", true, true, " (Teko) "), "hey\n(Teko)");
+        assert_eq!(with_note("hey", true, true, " (Teko) "), "hey (Teko)");
         assert_eq!(with_note("hey", false, true, ""), "hey");
         assert_eq!(with_note("hey", true, false, ""), "hey");
     }

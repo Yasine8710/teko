@@ -157,6 +157,7 @@ fn turn(
     }
     h.seen = lines.clone();
     h.moved = Instant::now();
+    let seen_at = Instant::now();
     let waiting = convo::unanswered(&lines);
     if waiting.is_empty() {
         return Ok(Outcome::Going); // the last word is ours
@@ -168,10 +169,13 @@ fn turn(
             h.name
         )));
     }
-    let Some(t) = think(
+    let thought = Instant::now();
+    let t = think(
         &convo::system(&s.convo_style, &h.goal),
         &convo::transcript(&h.name, &lines),
-    ) else {
+    );
+    let ai_ms = thought.elapsed().as_millis() as u64;
+    let Some(t) = t else {
         return Ok(Outcome::NeedsYou(format!(
             "I couldn't work out what to say to {}.",
             h.name
@@ -179,11 +183,17 @@ fn turn(
     };
     if let Some(reply) = &t.reply {
         let incoming = waiting.join("\n");
-        if !wait(convo::reply_delay_ms(&incoming, reply)) {
+        // The AI's own time already counts towards the human pace.
+        let pause = convo::reply_delay_ms(&incoming, reply).saturating_sub(ai_ms);
+        if !wait(pause) {
             return Ok(Outcome::Going); // stopped meanwhile
         }
         let words = convo::with_note(reply, h.sent.is_empty(), s.convo_note, &s.convo_note_text);
         page.send(&words)?;
+        log(&format!(
+            "convo: sent {} ms after seeing it (ai {ai_ms} ms, pause {pause} ms)",
+            seen_at.elapsed().as_millis()
+        ));
         h.sent.push(words);
         h.seen = page.lines().unwrap_or(lines);
     }
@@ -715,7 +725,7 @@ mod tests {
         assert_eq!(out, Outcome::Going);
         assert_eq!(
             page.sent.borrow().as_slice(),
-            [format!("yes! what's the plan?\n{}", convo::DEFAULT_NOTE)]
+            [format!("yes! what's the plan? {}", convo::DEFAULT_NOTE)]
         );
         // Nothing new: no second AI call, nothing sent.
         let out = turn(&mut h, &page, &s, &mut think, &|_| true).unwrap();

@@ -479,3 +479,13 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Ask "explain what a CDN is with a short list": the "Answer" panel shows bold words, headings and bullets, no ** or ### marks; Copy is blue and copies the answer as written.
 - [ ] Try again runs the same request once more; Show full answer sits inside the panel for long answers.
 - [ ] Dark theme and Arabic: labels and panels stay readable and on the correct side.
+
+## Ask: Teko does anything (0.31.0)
+- [ ] Ctrl+Alt+Space with nothing selected, Ask, type "search YouTube for lofi music": the bubble hides, the browser opens the YouTube results page at once, no "press it?" card.
+- [ ] Ask "open Notepad and write a shopping list with 3 items": Notepad opens and the list is typed in it.
+- [ ] Ask "send 'on my way' to <a contact> on WhatsApp" (WhatsApp open or installed): Teko finds the chat, types the message and presses Enter by itself.
+- [ ] Ask "open a new tab and go to wikipedia.org": Ctrl+T, the address typed, Enter.
+- [ ] Ask "what is the capital of Peru?": no clicks; the bubble comes back with the answer; a follow-up works.
+- [ ] Ask "set the volume to 30": Teko hands it to the voice command card, which sets it.
+- [ ] Between steps on the same screen there is no visible pause (pointer jumps, text appears at once); a page or app that opens is used as soon as it shows.
+- [ ] Moving the mouse or Esc stops Teko at once. A bank, PayPal or sign-in page stays yours: Teko points and waits.

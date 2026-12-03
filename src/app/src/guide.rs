@@ -83,17 +83,46 @@ enum End {
     Stopped,
     /// A newer guide or a stop took over.
     Superseded,
+    /// Ask (Free): the answer for the person, shown in the bubble.
+    Answer(String),
+    /// Ask (Free): an order for the voice command system (volume, timer, files...).
+    Command(String),
 }
 
 /// Starts showing the way to `goal` in the window the person is using. Returns at once.
 /// `mode`: how the person already said it should run ("do it for me"); `None` asks or follows
 /// the `guide_mode` setting.
 pub fn begin(app: &AppHandle, target: isize, goal: String, mode: Option<Mode>) {
+    start(app, target, goal, mode, 0);
+}
+
+/// Ask: Teko does `goal` on its own, starting in window `target` (Free). `reply`: the bubble run
+/// that shows the answer when the order was a question.
+pub fn begin_free(app: &AppHandle, target: isize, goal: String, reply: u64) {
+    start(app, target, goal, Some(Mode::Free), reply);
+}
+
+fn start(app: &AppHandle, target: isize, goal: String, mode: Option<Mode>, reply: u64) {
     let id = RUN.fetch_add(1, SeqCst) + 1;
     let app = app.clone();
     std::thread::spawn(move || {
-        let text = match run(&app, id, target, &goal, mode) {
-            End::Superseded => return,
+        let end = run(&app, id, target, &goal, mode);
+        let answer = match &end {
+            End::Answer(t) => Some((goal.clone(), t.clone())),
+            _ => None,
+        };
+        if matches!(end, End::Answer(_) | End::Command(_))
+            && RUN.compare_exchange(id, 0, SeqCst, SeqCst).is_ok()
+        {
+            hide(&app);
+        }
+        // The hidden Ask bubble: it shows the answer, or closes.
+        crate::bubble::agent_end(&app, reply, answer);
+        let text = match end {
+            End::Superseded | End::Answer(_) => return,
+            End::Command(order) => {
+                return crate::agent::from_text(&app, order, foreground::get());
+            }
             End::Stopped => None,
             End::Done => Some((true, "That's it. You're done.".to_string())),
             End::Notice(t) => Some((false, t)),
@@ -197,16 +226,16 @@ pub fn guide_stop(app: AppHandle) {
 
 fn run(app: &AppHandle, id: u64, target: isize, goal: &str, said: Option<Mode>) -> End {
     let s = settings(app);
-    if !s.guide_enabled {
+    let wanted = said.unwrap_or_else(|| Mode::from_setting(&s.guide_mode));
+    if !s.guide_enabled && wanted != Mode::Free {
         return End::Notice("Guide is off. Turn it on in Settings > Voice.".into());
     }
     let Ok(cfg) = ai_config(&s) else {
         return End::Notice("Guide needs an AI key. Add one in Settings > AI.".into());
     };
-    let wanted = said.unwrap_or_else(|| Mode::from_setting(&s.guide_mode));
     // Show me: the first look runs while the voice card settles and the choice screen is up.
     // Do it for me looks on its own, streaming its steps.
-    let first = (wanted != Mode::Teko).then(|| {
+    let first = (!matches!(wanted, Mode::Teko | Mode::Free)).then(|| {
         let (cfg, goal, lang) = (cfg.clone(), goal.to_string(), s.ui_lang.clone());
         std::thread::spawn(move || look(target, &cfg, &goal, &lang, &[]))
     });
@@ -220,9 +249,9 @@ fn run(app: &AppHandle, id: u64, target: isize, goal: &str, said: Option<Mode>) 
         }
         m => m,
     };
-    if mode == Mode::Teko {
+    if matches!(mode, Mode::Teko | Mode::Free) {
         // A first look made before the choice is a Show me look (no picture): Teko looks again.
-        return drive(app, id, &s, &cfg, target, goal);
+        return drive(app, id, &s, &cfg, target, goal, mode == Mode::Free);
     }
     let mut shown: Vec<String> = Vec::new();
     let mut first = first;
@@ -295,8 +324,12 @@ fn drive(
     cfg: &teko_ai::ProviderConfig,
     target: isize,
     goal: &str,
+    free: bool,
 ) -> End {
-    if foreground::input_blocked(target) {
+    if free {
+        // The Ask bubble just hid: the window the person was using takes the keys again.
+        foreground::restore(target, Duration::from_millis(600));
+    } else if foreground::input_blocked(target) {
         return End::Notice(
             "That window runs as administrator, so Windows won't let me use the pointer there."
                 .into(),
@@ -311,6 +344,7 @@ fn drive(
         hands: mouse::hand_moves(),
         origin: PhysicalPosition::new(0, 0),
         esc: input::escape_down(),
+        free,
     };
     sfx::play(app, Sfx::TakeOn);
     let mut done: Vec<String> = Vec::new();
@@ -323,7 +357,12 @@ fn drive(
     // steps for the new screen), and those planned steps not done yet.
     let mut carry: Option<Feed> = None;
     let mut pending: VecDeque<Step> = VecDeque::new();
-    'rounds: for round in 0..guide::MAX_ROUNDS {
+    let rounds = if free {
+        guide::MAX_ROUNDS * 3
+    } else {
+        guide::MAX_ROUNDS
+    };
+    'rounds: for round in 0..rounds {
         if let Some(end) = d.check() {
             return end;
         }
@@ -355,6 +394,7 @@ fn drive(
                             &s.ui_lang,
                             done.clone(),
                             stuck.clone(),
+                            free,
                         )
                     } else {
                         log(&format!(
@@ -365,7 +405,16 @@ fn drive(
                     }
                 } else {
                     d.thinking();
-                    Feed::start(None, h, cfg, goal, &s.ui_lang, done.clone(), stuck.clone())
+                    Feed::start(
+                        None,
+                        h,
+                        cfg,
+                        goal,
+                        &s.ui_lang,
+                        done.clone(),
+                        stuck.clone(),
+                        free,
+                    )
                 }
             }
         };
@@ -433,7 +482,34 @@ fn drive(
                 .or_else(|| frame.map(|(x, y, w, h)| (x + w / 2, y + h / 2)));
             let kind = el.as_ref().map_or("nothing", |e| e.kind.as_str());
             log(&format!("guide: step {} on {kind}", step.act.label()));
+            // Free: what is in front before the step, to see when it has taken effect.
+            let before = free.then(|| {
+                let f = foreground::get();
+                (f, foreground::title(f))
+            });
             match (&step.act, el.as_ref()) {
+                (Act::Answer(t), _) => return End::Answer(t.clone()),
+                (Act::Command(t), _) => return End::Command(t.clone()),
+                (Act::Combo(keys), _) => {
+                    d.show(n, step, el.as_ref(), frame, anchor.unwrap_or((0, 0)));
+                    sfx::play(app, Sfx::Key);
+                    if let Err(e) = control::press_keys(h, keys) {
+                        return End::Notice(e);
+                    }
+                }
+                (Act::Open(what), _) => {
+                    d.show(n, step, None, frame, anchor.unwrap_or((0, 0)));
+                    if let Err(e) = control::open(what) {
+                        return End::Notice(e);
+                    }
+                }
+                (Act::Type { text, .. }, None) if free => {
+                    // No box named: type where the cursor already is.
+                    d.show(n, step, None, frame, anchor.unwrap_or((0, 0)));
+                    if let Err(e) = control::type_text(h, text) {
+                        return End::Notice(e);
+                    }
+                }
                 (Act::Key(keys), _) => {
                     d.show(n, step, el.as_ref(), frame, anchor.unwrap_or((0, 0)));
                     sfx::play(app, Sfx::Key);
@@ -482,6 +558,7 @@ fn drive(
                                 &s.ui_lang,
                                 shown,
                                 None,
+                                free,
                             ));
                         }
                         std::thread::sleep(Duration::from_millis(30));
@@ -497,7 +574,12 @@ fn drive(
                 }
                 (Act::Click | Act::Type { .. }, Some(e)) => {
                     let at = middle(e);
-                    match guide::allowed(e, &step.act, title) {
+                    let may = if free {
+                        guide::allowed_free(title)
+                    } else {
+                        guide::allowed(e, &step.act, title)
+                    };
+                    match may {
                         Allowed::Yours => {
                             match point_at(app, id, s, n, step, Some(e), By::Yours, frame) {
                                 // the person's own click is not taking the mouse from Teko
@@ -540,6 +622,7 @@ fn drive(
                         }
                     }
                 }
+                _ if free => {} // nothing to do, and no time to read it
                 _ => {
                     // Nothing to press: show the step long enough to read it.
                     d.show(n, step, el.as_ref(), frame, anchor.unwrap_or((0, 0)));
@@ -553,7 +636,10 @@ fn drive(
             }
             done.push(step.say.clone());
             if guide::looks_again(el.as_ref(), &step.act) {
-                std::thread::sleep(AFTER_ACT);
+                match before {
+                    Some(b) => settle(b, &step.act),
+                    None => std::thread::sleep(AFTER_ACT),
+                }
                 break None;
             }
         };
@@ -584,6 +670,8 @@ struct Drive<'a> {
     origin: PhysicalPosition<i32>,
     /// Esc was down at the last check: only a new press stops.
     esc: bool,
+    /// Ask (Free): no glides, no reading pauses, no typing show.
+    free: bool,
 }
 
 impl Drive<'_> {
@@ -720,6 +808,10 @@ impl Drive<'_> {
         if let Some(end) = self.check() {
             return Err(end);
         }
+        if self.free {
+            pointer::place(to.0, to.1);
+            return Ok(());
+        }
         let from = input::cursor_pos().unwrap_or(to);
         let g = glide::plan(from, to);
         emit(
@@ -770,8 +862,11 @@ impl Drive<'_> {
     /// Types into the box just clicked, a few letters at a time so the person sees it happen
     /// (about 1.5 s at most). `clear` replaces what the box held; otherwise the text goes at the end.
     fn type_in(&mut self, h: isize, text: &str, clear: bool) -> Result<(), End> {
-        std::thread::sleep(Duration::from_millis(80)); // let the box take the focus
+        std::thread::sleep(Duration::from_millis(if self.free { 40 } else { 80 })); // the box takes the focus
         control::press_keys(h, if clear { "ctrl+a" } else { "ctrl+end" }).map_err(End::Notice)?;
+        if self.free {
+            return control::type_text(h, text).map_err(End::Notice);
+        }
         let chars: Vec<char> = text.chars().collect();
         let size = (chars.len() / 60).max(2);
         for (i, part) in chars.chunks(size).enumerate() {
@@ -883,7 +978,7 @@ fn look(
     let seen = read_window(h, false);
     let prompt = guide::prompt(goal, lang, &seen.title, shown, &seen.els);
     let mut steps = Vec::new();
-    let done = ask(cfg, &prompt, &seen.els, None, false, &mut |st| {
+    let done = ask(cfg, &prompt, &seen.els, None, false, false, &mut |st| {
         steps.push(st)
     })?;
     Ok((
@@ -992,7 +1087,8 @@ struct Feed {
 
 impl Feed {
     /// Starts a look in its own thread: reads window `h` (or reuses `seen`, when the screen has
-    /// not changed), then asks the AI and streams its steps.
+    /// not changed), then asks the AI and streams its steps. `free`: an Ask (Free) look.
+    #[allow(clippy::too_many_arguments)]
     fn start(
         seen: Option<Arc<Seen>>,
         h: isize,
@@ -1001,6 +1097,7 @@ impl Feed {
         lang: &str,
         shown: Vec<String>,
         stuck: Option<String>,
+        free: bool,
     ) -> Self {
         let (tx, rx) = mpsc::channel();
         let (cfg, goal, lang) = (cfg.clone(), goal.to_string(), lang.to_string());
@@ -1021,6 +1118,7 @@ impl Feed {
                 &seen.els,
                 seen.pic.clone(),
                 true,
+                free,
                 &mut |st| {
                     let _ = tx.send(Msg::Step(st));
                 },
@@ -1079,9 +1177,12 @@ fn ask(
     els: &[Element],
     pic: Option<Vec<u8>>,
     doing: bool,
+    free: bool,
     on_step: &mut dyn FnMut(Step),
 ) -> Result<bool, String> {
-    let system = if doing {
+    let system = if free {
+        guide::SYSTEM_FREE
+    } else if doing {
         guide::SYSTEM_DO
     } else {
         guide::SYSTEM
@@ -1097,7 +1198,7 @@ fn ask(
     for attempt in 0..2 {
         let token = CancellationToken::new();
         let (mut so_far, mut stream, mut first) =
-            (String::new(), guide::StepStream::default(), None);
+            (String::new(), guide::StepStream::new(free), None);
         let text = tauri::async_runtime::block_on(stream_resilient(cfg, &req, &token, |delta| {
             if !doing {
                 return;
@@ -1114,7 +1215,9 @@ fn ask(
             "I couldn't reach the AI. Check your key and connection.".to_string()
         })?;
         let sent = stream.taken();
-        let read = if doing {
+        let read = if free {
+            guide::parse_free(&text, els)
+        } else if doing {
             guide::parse_do(&text, els)
         } else {
             guide::parse(&text, els)
@@ -1156,6 +1259,28 @@ enum Wait {
     Stop,
     TimedOut,
     Superseded,
+}
+
+/// Ask (Free): waits until what Teko just did shows, so the next look sees it: a new window or
+/// title in front (up to 4 s after opening something, 400 ms after a click or key), then a
+/// moment for it to draw. A scroll only needs the page to stop moving.
+fn settle(before: (isize, String), act: &Act) {
+    if matches!(act, Act::Scroll(_)) {
+        return std::thread::sleep(Duration::from_millis(120));
+    }
+    let wait = Duration::from_millis(if matches!(act, Act::Open(_)) {
+        4000
+    } else {
+        400
+    });
+    let start = Instant::now();
+    while start.elapsed() < wait {
+        let f = foreground::get();
+        if f != before.0 || foreground::title(f) != before.1 {
+            return std::thread::sleep(Duration::from_millis(350));
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
 }
 
 /// Who presses the control of one step.

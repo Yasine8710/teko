@@ -199,6 +199,9 @@ pub enum Mode {
     Click,
     /// Teko presses, the person watches.
     Teko,
+    /// Ask: Teko does the whole job on its own, in any window, as fast as it can (opens apps and
+    /// sites, types anywhere, presses any key, sends). Never a setting.
+    Free,
 }
 
 impl Mode {
@@ -223,6 +226,17 @@ For \"type\", target is the text box and \"text\" is the exact text; set \"clear
 When what you need is not in view (the next question, the rest of the page, a button at the bottom), scroll: \"do\": \"scroll\" with \"dir\", and as target the area to scroll (a list or panel) or null for the page. Scroll again until you find it; never repeat a step that did not change anything. \
 Point only at numbers from the list; never invent numbers. Still list buttons that send, submit, pay, delete or post: Teko asks the person before pressing them. Never type passwords or payment details. \
 Lessons and tours (\"teach me\", \"show me around\", \"explain\", \"tutorial\", \"how does this site work\"): use \"do\": \"explain\" with as target the part to explain and as \"say\" one or two short sentences on what it is and what it is for. Teko moves the pointer there, writes your words beside it, waits, then goes on by itself, so list EVERY important part on THIS screen in ONE answer, in reading order (4 to 8 explain steps, never just one), then click the control that opens the next section (a tab, a menu) and explain that section on the next screen. Do not click just to explain something; never leave the site or open things the lesson does not need. Set \"done\" when the main sections are explained. Set \"done\" to true, with no steps, only when the goal is reached. Write \"say\" in the person's language.";
+
+/// Ask (Free): Teko is the person's own hands on the PC. It does whatever it is told, in any
+/// window, without asking, and answers questions in the same reply format.
+pub const SYSTEM_FREE: &str = "You are Teko and you use this Windows PC on your own for the person, exactly as they would: you open apps and websites, search the web, move their pointer, click, type anywhere, press any keys, send messages and emails, fill and submit forms. Do what they ask straight away and completely; never ask them to confirm and never stop half way. \
+You are given the order, what you already did, a picture of the window in front, and a numbered list of its controls IN VIEW (kind, name). Answer with ONLY one JSON object: \
+{\"done\": true|false, \"steps\": [{\"say\": \"a few words on what you do\", \"do\": \"open\"|\"click\"|\"type\"|\"key\"|\"scroll\"|\"answer\"|\"command\", \"target\": <control number or null>, \"name\": \"exact control name on the next screen\", \"text\": \"...\", \"clear\": true|false, \"keys\": \"e.g. enter, ctrl+t, ctrl+l, alt+tab, ctrl+enter\", \"dir\": \"down\"|\"up\"}]}. \
+open: \"text\" is a full web address, an app name (\"WhatsApp\", \"Spotify\", \"Word\"), or a settings page (ms-settings:...). To search, open the results page directly, e.g. https://www.google.com/search?q=..., https://www.youtube.com/results?search_query=..., https://www.bing.com/search?q=...; never type into a search engine's box. \
+click: target is a control number. type: target is the text box, or null to type where the cursor already is; \"text\" is the exact text; a newline in it presses Enter. key: any key or combination in \"keys\". scroll: target is the area or null. \
+answer: when the order is a question, or after you looked something up, put the full answer for the person in \"text\" (markdown, their language) and set done. command: for things outside windows (volume, mute, media keys, timers, locking the PC, finding, renaming or deleting files on this PC, making folders, files or a local website), put the order in \"text\" and Teko's command system does it. \
+Be FAST: give every step you can in one answer (up to 8). After a step that opens a page, app or dialog, go on with the steps you are sure come next there, with \"target\" null and \"name\" set to the control you expect; Teko does them without asking you again when that control is there. Prefer keys and direct addresses over many clicks. \
+Point only at numbers from the list; never invent numbers. Read the page from the picture. Never repeat a step that changed nothing: try another way. Never type passwords or card details. Set \"done\" to true once the order is fully carried out. Write \"say\" in the person's language.";
 
 /// How long the step text takes to write itself in (ms), whatever the animation: the overlay
 /// stretches its animation to this, and Teko waits for it before going on.
@@ -265,6 +279,15 @@ pub enum Act {
     Key(&'static str),
     /// A tour stop: glide to the control, write what it is beside it, wait, go on. No press.
     Explain,
+    /// Free only: any key combination ("enter", "ctrl+t"), already normalized.
+    Combo(String),
+    /// Free only: open a web address, an app by name or a settings page.
+    Open(String),
+    /// Free only: the answer for the person (markdown); the run ends with it.
+    Answer(String),
+    /// Free only: an order for the voice command system (volume, timer, files...); the run hands
+    /// over to it.
+    Command(String),
 }
 
 impl Act {
@@ -277,6 +300,10 @@ impl Act {
             Act::Scroll(_) => "scroll",
             Act::Key(_) => "press",
             Act::Explain => "explain",
+            Act::Combo(_) => "keys",
+            Act::Open(_) => "open",
+            Act::Answer(_) => "answer",
+            Act::Command(_) => "command",
         }
     }
 }
@@ -323,14 +350,25 @@ pub fn allowed(el: &Element, act: &Act, title: &str) -> Allowed {
     }
 }
 
+/// Free: Teko does every step itself; only money and sign-in windows stay the person's.
+pub fn allowed_free(title: &str) -> Allowed {
+    if crate::command::protected_title(title) {
+        Allowed::Yours
+    } else {
+        Allowed::Yes
+    }
+}
+
 /// After this step the screen may look different, so Teko reads it again before the next one:
 /// buttons, links, menus and tabs open things, a scroll moves everything. Typing and ticking a
 /// box leave the rest where it was.
 pub fn looks_again(el: Option<&Element>, act: &Act) -> bool {
     match act {
-        Act::Type { .. } | Act::Explain => false,
-        Act::Scroll(_) => true,
+        Act::Type { text, .. } => text.contains('\n'),
+        Act::Explain => false,
+        Act::Scroll(_) | Act::Open(_) | Act::Answer(_) | Act::Command(_) => true,
         Act::Key(k) => !matches!(*k, "tab" | "shift+tab"),
+        Act::Combo(k) => !matches!(k.as_str(), "tab" | "shift+tab"),
         Act::Point => el.is_some(),
         Act::Click => {
             !el.is_some_and(|e| matches!(e.kind.as_str(), "CheckBox" | "RadioButton" | "Edit"))
@@ -417,16 +455,56 @@ pub enum ParseError {
 /// Reads the AI's reply. Tolerates code fences and chatter around the object. A target that is
 /// not in the list becomes "no target" (the step is still shown as text); at most MAX_STEPS steps.
 pub fn parse(reply: &str, els: &[Element]) -> Result<Reply, ParseError> {
-    read(reply, els, MAX_STEPS)
+    read(reply, els, MAX_STEPS, false)
 }
 
 /// Reads a Do it for me reply: the same, with up to MAX_DO_STEPS steps and what to do in each.
 /// A click or type without a known control cannot be done, so it is only shown.
 pub fn parse_do(reply: &str, els: &[Element]) -> Result<Reply, ParseError> {
-    read(reply, els, MAX_DO_STEPS)
+    read(reply, els, MAX_DO_STEPS, false)
 }
 
-fn act_of(s: &Value, has_control: bool) -> Act {
+/// Reads a Free (Ask) reply: Do it for me's steps plus open, any keys, typing where the cursor
+/// is, answer and command.
+pub fn parse_free(reply: &str, els: &[Element]) -> Result<Reply, ParseError> {
+    read(reply, els, MAX_DO_STEPS, true)
+}
+
+/// Longest answer kept (characters).
+const MAX_ANSWER: usize = 8000;
+
+/// The free-only acts; `None` for the ones Do it for me also has.
+fn free_act(s: &Value, has_control: bool) -> Option<Act> {
+    let text = |max: usize| {
+        s["text"]
+            .as_str()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .map(|t| t.chars().take(max).collect::<String>())
+    };
+    Some(match s["do"].as_str().unwrap_or_default() {
+        "open" => Act::Open(text(MAX_TYPE)?),
+        "answer" => Act::Answer(text(MAX_ANSWER)?),
+        "command" => Act::Command(text(MAX_TYPE)?),
+        "key" => Act::Combo(crate::command::normalize_combo(s["keys"].as_str()?)?),
+        // No control: type where the cursor already is.
+        "type" if !has_control => Act::Type {
+            text: s["text"]
+                .as_str()
+                .filter(|t| !t.trim().is_empty())?
+                .chars()
+                .take(MAX_TYPE)
+                .collect(),
+            clear: false,
+        },
+        _ => return None,
+    })
+}
+
+fn act_of(s: &Value, has_control: bool, free: bool) -> Act {
+    if let Some(a) = free.then(|| free_act(s, has_control)).flatten() {
+        return a;
+    }
     match s["do"].as_str().unwrap_or_default() {
         "scroll" => Act::Scroll(if s["dir"].as_str() == Some("up") {
             -SCROLL_NOTCHES
@@ -458,7 +536,7 @@ fn act_of(s: &Value, has_control: bool) -> Act {
     }
 }
 
-fn read(reply: &str, els: &[Element], max: usize) -> Result<Reply, ParseError> {
+fn read(reply: &str, els: &[Element], max: usize, free: bool) -> Result<Reply, ParseError> {
     let start = reply.find('{').ok_or(ParseError::NotJson)?;
     let end = reply.rfind('}').ok_or(ParseError::NotJson)?;
     let v: Value = serde_json::from_str(&reply[start..=end]).map_err(|_| ParseError::NotJson)?;
@@ -468,7 +546,7 @@ fn read(reply: &str, els: &[Element], max: usize) -> Result<Reply, ParseError> {
         .map(Vec::as_slice)
         .unwrap_or_default()
         .iter()
-        .filter_map(|s| step_of(s, els))
+        .filter_map(|s| step_of(s, els, free))
         .take(max)
         .collect();
     if steps.is_empty() && !done {
@@ -478,7 +556,7 @@ fn read(reply: &str, els: &[Element], max: usize) -> Result<Reply, ParseError> {
 }
 
 /// One step object of a reply; `None` when it has nothing to say.
-fn step_of(s: &Value, els: &[Element]) -> Option<Step> {
+fn step_of(s: &Value, els: &[Element], free: bool) -> Option<Step> {
     let say: String = s["say"]
         .as_str()
         .unwrap_or_default()
@@ -488,6 +566,12 @@ fn step_of(s: &Value, els: &[Element]) -> Option<Step> {
         .chars()
         .take(MAX_SAY)
         .collect();
+    // Free: an answer or a key needs no words; Do it for me shows every step's words.
+    let say = if say.is_empty() && free {
+        "…".to_string()
+    } else {
+        say
+    };
     if say.is_empty() {
         return None;
     }
@@ -501,7 +585,7 @@ fn step_of(s: &Value, els: &[Element]) -> Option<Step> {
         .flatten()
         .filter(|n| !n.is_empty())
         .map(|n| n.chars().take(MAX_NAME).collect::<String>());
-    let act = act_of(s, target.is_some() || expect.is_some());
+    let act = act_of(s, target.is_some() || expect.is_some(), free);
     Some(Step {
         say,
         target,
@@ -551,9 +635,19 @@ pub struct StepStream {
     seen: usize,
     /// Steps handed out.
     taken: usize,
+    /// Read Free (Ask) steps.
+    free: bool,
 }
 
 impl StepStream {
+    /// A stream of Do it for me steps, or (`free`) of Free (Ask) steps.
+    pub fn new(free: bool) -> Self {
+        Self {
+            free,
+            ..Self::default()
+        }
+    }
+
     /// The steps completed since the last call. `text` is the whole reply so far.
     pub fn feed(&mut self, text: &str, els: &[Element]) -> Vec<Step> {
         let objs = step_objects(text);
@@ -563,7 +657,7 @@ impl StepStream {
             self.seen += 1;
             if let Some(st) = serde_json::from_str::<Value>(raw)
                 .ok()
-                .and_then(|v| step_of(&v, els))
+                .and_then(|v| step_of(&v, els, self.free))
             {
                 self.taken += 1;
                 out.push(st);
@@ -1060,6 +1154,72 @@ mod tests {
         let mut none = StepStream::default();
         assert!(none.feed(r#"{"done": true, "steps": []}"#, &els).is_empty());
         assert!(none.feed("Sure! Let me", &els).is_empty());
+    }
+
+    #[test]
+    fn free_steps_open_type_anywhere_press_any_key_and_answer() {
+        let els = select(&[raw("Message", "Edit", 0)]);
+        let reply = r#"{"done": true, "steps": [
+            {"say": "Searching", "do": "open", "text": "https://www.google.com/search?q=rust"},
+            {"say": "New tab", "do": "key", "keys": "Ctrl + T"},
+            {"say": "Address", "do": "type", "target": null, "text": "teko.app\n"},
+            {"say": "Send", "do": "key", "keys": "enter"},
+            {"say": "Write", "target": 1, "do": "type", "text": "hi"},
+            {"do": "answer", "text": "**Paris** is the capital."},
+            {"say": "Louder", "do": "command", "text": "volume up 10"},
+            {"say": "Bad key", "do": "key", "keys": "ctrl+nope"}
+        ]}"#;
+        let acts: Vec<_> = parse_free(reply, &els)
+            .unwrap()
+            .steps
+            .into_iter()
+            .map(|s| s.act)
+            .collect();
+        assert_eq!(
+            acts,
+            vec![
+                Act::Open("https://www.google.com/search?q=rust".into()),
+                Act::Combo("ctrl+t".into()),
+                Act::Type {
+                    text: "teko.app\n".into(),
+                    clear: false
+                },
+                Act::Combo("enter".into()),
+                Act::Type {
+                    text: "hi".into(),
+                    clear: false
+                },
+                Act::Answer("**Paris** is the capital.".into()),
+                Act::Command("volume up 10".into()),
+                Act::Point,
+            ]
+        );
+        // Do it for me keeps its limits: no open, no enter, no typing without a box.
+        let acts: Vec<_> = parse_do(reply, &els)
+            .unwrap()
+            .steps
+            .into_iter()
+            .map(|s| s.act)
+            .collect();
+        assert!(acts
+            .iter()
+            .all(|a| !matches!(a, Act::Open(_) | Act::Combo(_) | Act::Answer(_))));
+        let mut st = StepStream::new(true);
+        assert_eq!(
+            st.feed(reply, &els)[0].act,
+            Act::Open("https://www.google.com/search?q=rust".into())
+        );
+        assert!(looks_again(None, &Act::Combo("enter".into())));
+        assert!(!looks_again(None, &Act::Combo("tab".into())));
+        assert!(looks_again(
+            None,
+            &Act::Type {
+                text: "a\n".into(),
+                clear: false
+            }
+        ));
+        assert_eq!(allowed_free("Inbox - Outlook"), Allowed::Yes);
+        assert_eq!(allowed_free("PayPal: Checkout"), Allowed::Yours);
     }
 
     #[test]

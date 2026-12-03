@@ -38,6 +38,14 @@ pub fn bounds(h: isize) -> Option<(i32, i32, i32, i32)> {
     (w > 0 && hh > 0).then_some((r.left, r.top, w, hh))
 }
 
+/// Window `h`'s title ("" when none): Ask watches it to know a page or app has opened.
+pub fn title(h: isize) -> String {
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowTextW;
+    let mut buf = [0u16; 256];
+    let n = unsafe { GetWindowTextW(hwnd(h), &mut buf) } as usize;
+    String::from_utf16_lossy(&buf[..n.min(buf.len())])
+}
+
 /// The current foreground window (0 when none).
 pub fn get() -> isize {
     unsafe { GetForegroundWindow() }.0 as isize

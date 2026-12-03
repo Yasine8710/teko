@@ -227,6 +227,12 @@ pub fn show(app: &AppHandle, open: Open, hwnd: isize, pebble: Rect) {
     }
     let _ = w.show();
     let _ = w.set_focus();
+    // Ask with nothing selected may become a job for Teko: read the window behind and open the
+    // AI connection while the person types.
+    if open.mode == "ask" && open.source == "selection" && hwnd != 0 {
+        crate::guide::prefetch(hwnd, false);
+        crate::guide::warm(app);
+    }
 }
 
 /// Moves and sizes the window. `w`/`h` are in units of `unit` physical pixels.

@@ -59,6 +59,9 @@ static ALWAYS: AtomicBool = AtomicBool::new(false);
 /// The answer on the "press it?" card, set by `guide_confirm`.
 static CONFIRM: Mutex<Option<bool>> = Mutex::new(None);
 /// A window read ahead by `prefetch`: (window, when, controls, picture).
+/// A read without a picture (Ask, read while the person types) stays good this long: the window
+/// behind the bubble does not change while they type.
+const FRESH_ASK: Duration = Duration::from_secs(60);
 type Read = (isize, Instant, Vec<uia::UiNode>, Option<Vec<u8>>);
 static PREFETCH: Mutex<Option<Read>> = Mutex::new(None);
 
@@ -191,9 +194,9 @@ pub fn guide_confirm(yes: bool) {
     *CONFIRM.lock().unwrap_or_else(|e| e.into_inner()) = Some(yes);
 }
 
-/// Reads window `h` (controls and a picture) ahead, while the AI is still planning a typed job,
-/// so a Do it for me that follows starts sooner. Returns at once.
-pub fn prefetch(h: isize) {
+/// Reads window `h` (controls and, `pic`, a picture) ahead, while the AI is still planning a
+/// typed job or the person types in Ask, so the job that follows starts sooner. Returns at once.
+pub fn prefetch(h: isize, pic: bool) {
     if h == 0 {
         return;
     }
@@ -201,9 +204,20 @@ pub fn prefetch(h: isize) {
         let nodes = uia::snapshot_visible(h, NODES).unwrap_or_default();
         let pic = nodes
             .first()
+            .filter(|_| pic)
             .and_then(|n| picture(n.rect.x, n.rect.y, n.rect.w, n.rect.h));
         *PREFETCH.lock().unwrap_or_else(|e| e.into_inner()) = Some((h, Instant::now(), nodes, pic));
     });
+}
+
+/// Opens the connection to the AI ahead (TLS and all), while the person types in Ask, so the
+/// first look does not pay for it. Returns at once.
+pub fn warm(app: &AppHandle) {
+    if let Ok(cfg) = ai_config(&settings(app)) {
+        tauri::async_runtime::spawn(async move {
+            let _ = teko_ai::list_models(&cfg).await;
+        });
+    }
 }
 
 /// A PNG of one window's rectangle, at most PICTURE_EDGE pixels on its longest edge.
@@ -357,6 +371,8 @@ fn drive(
     // steps for the new screen), and those planned steps not done yet.
     let mut carry: Option<Feed> = None;
     let mut pending: VecDeque<Step> = VecDeque::new();
+    // Free: the AI asked to see the window ("look"): the next read takes a picture.
+    let mut look = false;
     let rounds = if free {
         guide::MAX_ROUNDS * 3
     } else {
@@ -366,6 +382,9 @@ fn drive(
         if let Some(end) = d.check() {
             return end;
         }
+        // Do it for me always sends a picture; Free only when the AI asked for one (it costs
+        // the AI 2 to 3 s of the look).
+        let pic = !free || std::mem::take(&mut look);
         let mut feed = match ahead.take() {
             Some(f) => f,
             None => {
@@ -376,7 +395,7 @@ fn drive(
                 if carry.is_some() || !pending.is_empty() {
                     // The AI already planned this screen: read it, and when the planned controls
                     // are there, go on at once without asking again.
-                    let seen = Arc::new(read_window(h, true));
+                    let seen = Arc::new(read_window(h, pic));
                     if let Some(mut c) = carry.take() {
                         match d.planned_rest(&mut c) {
                             Ok(more) => pending.extend(more),
@@ -406,7 +425,7 @@ fn drive(
                 } else {
                     d.thinking();
                     Feed::start(
-                        None,
+                        (free && pic).then(|| Arc::new(read_window(h, true))),
                         h,
                         cfg,
                         goal,
@@ -489,6 +508,7 @@ fn drive(
             });
             match (&step.act, el.as_ref()) {
                 (Act::Answer(t), _) => return End::Answer(t.clone()),
+                (Act::Look, _) => look = true,
                 (Act::Command(t), _) => return End::Command(t.clone()),
                 (Act::Combo(keys), _) => {
                     d.show(n, step, el.as_ref(), frame, anchor.unwrap_or((0, 0)));
@@ -1005,9 +1025,12 @@ fn read_window(h: isize, doing: bool) -> Seen {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .take()
-        .filter(|(w, at, nodes, _)| *w == h && at.elapsed() < FRESH && !nodes.is_empty());
+        .filter(|(w, at, nodes, p)| {
+            let fresh = if p.is_some() { FRESH } else { FRESH_ASK };
+            *w == h && at.elapsed() < fresh && !nodes.is_empty() && (p.is_some() || !doing)
+        });
     let (nodes, pic) = match ahead {
-        Some((_, _, nodes, pic)) => (nodes, pic),
+        Some((_, _, nodes, pic)) => (nodes, pic.filter(|_| doing)),
         None => {
             let read = Instant::now();
             // The picture and the controls each take a few hundred ms: both at once.
@@ -1102,7 +1125,16 @@ impl Feed {
         let (tx, rx) = mpsc::channel();
         let (cfg, goal, lang) = (cfg.clone(), goal.to_string(), lang.to_string());
         std::thread::spawn(move || {
-            let seen = seen.unwrap_or_else(|| Arc::new(read_window(h, true)));
+            let seen = seen.unwrap_or_else(|| {
+                let s = read_window(h, !free);
+                // Free: a window with next to no named controls (a game, a canvas, a picture)
+                // can only be seen in a picture.
+                Arc::new(if free && s.els.len() < 3 {
+                    read_window(h, true)
+                } else {
+                    s
+                })
+            });
             let _ = tx.send(Msg::Seen(seen.clone()));
             let prompt = guide::prompt_do(
                 &goal,
@@ -1265,6 +1297,9 @@ enum Wait {
 /// title in front (up to 4 s after opening something, 400 ms after a click or key), then a
 /// moment for it to draw. A scroll only needs the page to stop moving.
 fn settle(before: (isize, String), act: &Act) {
+    if matches!(act, Act::Look) {
+        return;
+    }
     if matches!(act, Act::Scroll(_)) {
         return std::thread::sleep(Duration::from_millis(120));
     }
@@ -1277,7 +1312,7 @@ fn settle(before: (isize, String), act: &Act) {
     while start.elapsed() < wait {
         let f = foreground::get();
         if f != before.0 || foreground::title(f) != before.1 {
-            return std::thread::sleep(Duration::from_millis(350));
+            return std::thread::sleep(Duration::from_millis(200));
         }
         std::thread::sleep(Duration::from_millis(25));
     }

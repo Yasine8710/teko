@@ -489,3 +489,4 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Ask "set the volume to 30": Teko hands it to the voice command card, which sets it.
 - [ ] Between steps on the same screen there is no visible pause (pointer jumps, text appears at once); a page or app that opens is used as soon as it shows.
 - [ ] Moving the mouse or Esc stops Teko at once. A bank, PayPal or sign-in page stays yours: Teko points and waits.
+- [ ] 0.31.1: after you press Enter in Ask, Teko's first move comes in about 1 s ("Looking at your screen" barely shows). Ask "summarize this page" on a web page: Teko takes one extra look with a picture (a few seconds) and answers.

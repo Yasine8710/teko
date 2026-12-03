@@ -230,13 +230,13 @@ Lessons and tours (\"teach me\", \"show me around\", \"explain\", \"tutorial\", 
 /// Ask (Free): Teko is the person's own hands on the PC. It does whatever it is told, in any
 /// window, without asking, and answers questions in the same reply format.
 pub const SYSTEM_FREE: &str = "You are Teko and you use this Windows PC on your own for the person, exactly as they would: you open apps and websites, search the web, move their pointer, click, type anywhere, press any keys, send messages and emails, fill and submit forms. Do what they ask straight away and completely; never ask them to confirm and never stop half way. \
-You are given the order, what you already did, a picture of the window in front, and a numbered list of its controls IN VIEW (kind, name). Answer with ONLY one JSON object: \
-{\"done\": true|false, \"steps\": [{\"say\": \"a few words on what you do\", \"do\": \"open\"|\"click\"|\"type\"|\"key\"|\"scroll\"|\"answer\"|\"command\", \"target\": <control number or null>, \"name\": \"exact control name on the next screen\", \"text\": \"...\", \"clear\": true|false, \"keys\": \"e.g. enter, ctrl+t, ctrl+l, alt+tab, ctrl+enter\", \"dir\": \"down\"|\"up\"}]}. \
+You are given the order, what you already did, the title of the window in front and a numbered list of its controls IN VIEW (kind, name). You get NO picture unless you ask for one: when you must SEE the window (read the text of a page or document, look at an image or video, a game, an app whose controls are not listed), give the single step {\"do\": \"look\"} and the next turn has a picture. Answer with ONLY one JSON object: \
+{\"done\": true|false, \"steps\": [{\"say\": \"a few words on what you do\", \"do\": \"open\"|\"click\"|\"type\"|\"key\"|\"scroll\"|\"look\"|\"answer\"|\"command\", \"target\": <control number or null>, \"name\": \"exact control name on the next screen\", \"text\": \"...\", \"clear\": true|false, \"keys\": \"e.g. enter, ctrl+t, ctrl+l, alt+tab, ctrl+enter\", \"dir\": \"down\"|\"up\"}]}. \
 open: \"text\" is a full web address, an app name (\"WhatsApp\", \"Spotify\", \"Word\"), or a settings page (ms-settings:...). To search, open the results page directly, e.g. https://www.google.com/search?q=..., https://www.youtube.com/results?search_query=..., https://www.bing.com/search?q=...; never type into a search engine's box. \
 click: target is a control number. type: target is the text box, or null to type where the cursor already is; \"text\" is the exact text; a newline in it presses Enter. key: any key or combination in \"keys\". scroll: target is the area or null. \
 answer: when the order is a question, or after you looked something up, put the full answer for the person in \"text\" (markdown, their language) and set done. command: for things outside windows (volume, mute, media keys, timers, locking the PC, finding, renaming or deleting files on this PC, making folders, files or a local website), put the order in \"text\" and Teko's command system does it. \
 Be FAST: give every step you can in one answer (up to 8). After a step that opens a page, app or dialog, go on with the steps you are sure come next there, with \"target\" null and \"name\" set to the control you expect; Teko does them without asking you again when that control is there. Prefer keys and direct addresses over many clicks. \
-Point only at numbers from the list; never invent numbers. Read the page from the picture. Never repeat a step that changed nothing: try another way. Never type passwords or card details. Set \"done\" to true once the order is fully carried out. Write \"say\" in the person's language.";
+Point only at numbers from the list; never invent numbers. Never repeat a step that changed nothing: try another way. Never type passwords or card details. Set \"done\" to true once the order is fully carried out. Write \"say\" in the person's language.";
 
 /// How long the step text takes to write itself in (ms), whatever the animation: the overlay
 /// stretches its animation to this, and Teko waits for it before going on.
@@ -283,6 +283,8 @@ pub enum Act {
     Combo(String),
     /// Free only: open a web address, an app by name or a settings page.
     Open(String),
+    /// Free only: the AI wants a picture of the window: the next look sends one.
+    Look,
     /// Free only: the answer for the person (markdown); the run ends with it.
     Answer(String),
     /// Free only: an order for the voice command system (volume, timer, files...); the run hands
@@ -302,6 +304,7 @@ impl Act {
             Act::Explain => "explain",
             Act::Combo(_) => "keys",
             Act::Open(_) => "open",
+            Act::Look => "look",
             Act::Answer(_) => "answer",
             Act::Command(_) => "command",
         }
@@ -366,7 +369,7 @@ pub fn looks_again(el: Option<&Element>, act: &Act) -> bool {
     match act {
         Act::Type { text, .. } => text.contains('\n'),
         Act::Explain => false,
-        Act::Scroll(_) | Act::Open(_) | Act::Answer(_) | Act::Command(_) => true,
+        Act::Scroll(_) | Act::Open(_) | Act::Look | Act::Answer(_) | Act::Command(_) => true,
         Act::Key(k) => !matches!(*k, "tab" | "shift+tab"),
         Act::Combo(k) => !matches!(k.as_str(), "tab" | "shift+tab"),
         Act::Point => el.is_some(),
@@ -484,6 +487,7 @@ fn free_act(s: &Value, has_control: bool) -> Option<Act> {
     };
     Some(match s["do"].as_str().unwrap_or_default() {
         "open" => Act::Open(text(MAX_TYPE)?),
+        "look" => Act::Look,
         "answer" => Act::Answer(text(MAX_ANSWER)?),
         "command" => Act::Command(text(MAX_TYPE)?),
         "key" => Act::Combo(crate::command::normalize_combo(s["keys"].as_str()?)?),
@@ -1209,6 +1213,14 @@ mod tests {
             st.feed(reply, &els)[0].act,
             Act::Open("https://www.google.com/search?q=rust".into())
         );
+        assert_eq!(
+            parse_free(r#"{"done": false, "steps": [{"do": "look"}]}"#, &els)
+                .unwrap()
+                .steps[0]
+                .act,
+            Act::Look
+        );
+        assert!(looks_again(None, &Act::Look));
         assert!(looks_again(None, &Act::Combo("enter".into())));
         assert!(!looks_again(None, &Act::Combo("tab".into())));
         assert!(looks_again(

@@ -106,8 +106,25 @@ pub fn window(app: &AppHandle, a: &'static App, show: bool) -> Result<WebviewWin
 }
 
 fn away(w: &WebviewWindow) {
+    let _ = w.unminimize(); // a minimized page is slowed down
+    let _ = w.unmaximize(); // a maximized window ignores the move
     let _ = w.set_skip_taskbar(true);
     let _ = w.set_position(PhysicalPosition::new(AWAY.0, AWAY.1));
+}
+
+/// Once signed in, a window left on screen goes back to work off screen. Before, the sign-in
+/// window stayed in the taskbar under Teko's icon, so clicking Teko opened Instagram.
+pub fn park(app: &AppHandle, id: &str) {
+    let Some(w) = app.get_webview_window(&label(id)) else {
+        return;
+    };
+    let parked = w.outer_position().is_ok_and(|p| (p.x, p.y) == AWAY)
+        && !w.is_minimized().unwrap_or(false)
+        && !w.is_maximized().unwrap_or(false);
+    if !parked {
+        away(&w);
+        log(&format!("convo: {id} signed in, window sent off screen"));
+    }
 }
 
 /// Runs `js` (an expression) in the app's page and returns its value as JSON. A thrown error

@@ -277,6 +277,47 @@ pub fn start(app: &AppHandle) {
     });
 }
 
+/// New knocks for `id`'s unread chats, and the knocks whose chat is no longer unread (the person
+/// read or answered it in the app): those cards go away. Declined chats wait until read too.
+fn knocks(e: &mut Engine, id: &'static str, unread: &[Unread]) -> (Vec<Held>, Vec<u64>) {
+    let still = |k: &str| unread.iter().any(|u| u.key == k);
+    e.declined.retain(|(a, k)| *a != id || still(k));
+    let gone: Vec<u64> = e
+        .held
+        .iter()
+        .filter(|h| h.app == id && h.phase == Phase::Asking && !still(&h.key))
+        .map(|h| h.id)
+        .collect();
+    e.held.retain(|h| !gone.contains(&h.id));
+    let mut out = Vec::new();
+    for u in unread {
+        let known = e.held.iter().any(|h| h.app == id && h.key == u.key)
+            || e.declined.iter().any(|(a, k)| *a == id && *k == u.key);
+        if known {
+            continue;
+        }
+        e.next += 1;
+        let h = Held {
+            id: e.next,
+            app: id,
+            key: u.key.clone(),
+            name: u.name.clone(),
+            phase: Phase::Asking,
+            first: u.preview.clone(),
+            ask: None,
+            goal: String::new(),
+            sent: Vec::new(),
+            tg_msg: 0,
+            pending: None,
+            moved: Instant::now(),
+            seen: Vec::new(),
+        };
+        e.held.push(h.clone());
+        out.push(h);
+    }
+    (out, gone)
+}
+
 fn look(
     app: &AppHandle,
     s: &teko_core::settings::Settings,
@@ -286,40 +327,14 @@ fn look(
     if !page.signed_in()? {
         return Ok(());
     }
+    // Signed in: the window goes back off screen, out of the taskbar.
+    crate::convo_web::park(app, id);
     let unread = page.unread()?;
-    // New chats: ask the person. Declined ones wait until they stop being unread.
-    let asks: Vec<Held> = {
-        let mut e = engine();
-        e.declined
-            .retain(|(a, k)| *a != id || unread.iter().any(|u| &u.key == k));
-        let mut out = Vec::new();
-        for u in &unread {
-            let known = e.held.iter().any(|h| h.app == id && h.key == u.key)
-                || e.declined.iter().any(|(a, k)| *a == id && *k == u.key);
-            if known {
-                continue;
-            }
-            e.next += 1;
-            let h = Held {
-                id: e.next,
-                app: id,
-                key: u.key.clone(),
-                name: u.name.clone(),
-                phase: Phase::Asking,
-                first: u.preview.clone(),
-                ask: None,
-                goal: String::new(),
-                sent: Vec::new(),
-                tg_msg: 0,
-                pending: None,
-                moved: Instant::now(),
-                seen: Vec::new(),
-            };
-            e.held.push(h.clone());
-            out.push(h);
-        }
-        out
-    };
+    let (asks, gone) = knocks(&mut engine(), id, &unread);
+    for g in gone {
+        log(&format!("convo: a knock on {id} was answered in the app"));
+        finish(app, g);
+    }
     for h in asks {
         log(&format!("convo: someone new wrote on {id}"));
         ask_person(app, &h);
@@ -370,6 +385,7 @@ fn look(
                     }
                 }
             }))
+            .map_err(|e| log(&format!("convo: ai error: {e:?}")))
             .ok()?;
         convo::read_turn(&a.text)
     };
@@ -518,7 +534,10 @@ fn card(app: &AppHandle, h: &Held) {
     };
     let app2 = app.clone();
     let v = serde_json::to_value(&payload).unwrap_or(Value::Null);
+    static ONE: Mutex<()> = Mutex::new(());
     crate::lock::off_callback(move || {
+        // Two knocks in one look built two windows; the stray one kept a dead card on screen.
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         let w = match app2.get_webview_window(LABEL) {
             Some(w) => w,
             None => match crate::lock::locked(WebviewWindowBuilder::new(
@@ -800,6 +819,33 @@ mod tests {
             ask_person: (!ask.is_empty()).then(|| ask.to_string()),
             summary: done.then(|| "She'll call tomorrow.".to_string()),
         })
+    }
+
+    #[test]
+    fn a_knock_goes_away_once_the_chat_is_read_in_the_app() {
+        let u = |k: &str| Unread {
+            key: k.into(),
+            name: k.into(),
+            preview: "hi".into(),
+        };
+        let mut e = Engine {
+            next: 10,
+            ..Engine::default()
+        };
+        e.held.push(held()); // whatsapp "sara", held by Teko: never a knock
+        let (new, gone) = knocks(&mut e, "instagram", &[u("nour"), u("sara")]);
+        assert_eq!((new.len(), gone.len()), (2, 0));
+        let (new, gone) = knocks(&mut e, "instagram", &[u("nour"), u("sara")]);
+        assert!(new.is_empty() && gone.is_empty(), "one knock per chat");
+        // The person answered Nour in Instagram: her card goes, Sara's stays.
+        let (new, gone) = knocks(&mut e, "instagram", &[u("sara")]);
+        assert!(new.is_empty());
+        assert_eq!(gone, [11]);
+        assert!(e.held.iter().all(|h| h.key != "nour"));
+        // Other apps and held chats are untouched.
+        let _ = knocks(&mut e, "instagram", &[]);
+        assert_eq!(e.held.len(), 1);
+        assert_eq!(e.held[0].app, "whatsapp");
     }
 
     #[test]

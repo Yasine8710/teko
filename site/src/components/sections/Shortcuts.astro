@@ -1,0 +1,59 @@
+---
+// Shortcut list from AGENTS.md (the app's defaults). Keyboard: hover a combo or press the real keys.
+const combos = [
+  { keys: ["Control", "Alt", " "], label: "Ctrl + Alt + Space", what: "The Teko menu at your selected text" },
+  { keys: ["Control", "Alt", "g"], label: "Ctrl + Alt + G", what: "Voice command" },
+  { keys: ["Control", "Alt", "j"], label: "Ctrl + Alt + J", what: "Brook downloads" },
+  { keys: ["Control", "Alt", "f"], label: "Ctrl + Alt + F", what: "Finder" },
+  { keys: ["Alt", "q"], label: "Alt + Q", what: "Chat" },
+  { keys: ["Control", "Alt", "m"], label: "Ctrl + Alt + M", what: "Dictation" },
+  { keys: ["Control", "Alt", "r"], label: "Ctrl + Alt + R", what: "Read aloud" },
+  { keys: ["Control", "Alt", "p"], label: "Ctrl + Alt + P", what: "Highlight and ask" },
+  { keys: ["Control", "Alt", "t"], label: "Ctrl + Alt + T", what: "Translate" },
+];
+type K = [string, string, number?];
+const rows: K[][] = [
+  [["`", "`"], ["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"], ["5", "5"], ["6", "6"], ["7", "7"], ["8", "8"], ["9", "9"], ["0", "0"], ["-", "-"], ["=", "="], ["Backspace", "⌫", 2]],
+  [["Tab", "Tab", 1.5], ..."qwertyuiop".split("").map((c): K => [c, c.toUpperCase()]), ["[", "["], ["]", "]"], ["\\", "\\", 1.5]],
+  [["CapsLock", "Caps", 1.8], ..."asdfghjkl".split("").map((c): K => [c, c.toUpperCase()]), [";", ";"], ["'", "'"], ["Enter", "Enter", 2.2]],
+  [["Shift", "Shift", 2.4], ..."zxcvbnm".split("").map((c): K => [c, c.toUpperCase()]), [",", ","], [".", "."], ["/", "/"], ["Shift", "Shift", 2.6]],
+  [["Control", "Ctrl", 1.6], ["Meta", "Win", 1.3], ["Alt", "Alt", 1.3], [" ", "Space", 6.6], ["Alt", "Alt", 1.3], ["Control", "Ctrl", 1.6]],
+];
+---
+<section class="sec shortcuts" id="shortcuts" aria-labelledby="sc-h">
+  <div class="wrap">
+    <header class="sec-head">
+      <span class="tag" data-reveal><span class="dot"></span>Cheat sheet</span>
+      <h2 id="sc-h" data-reveal>A few keys. Your whole PC.</h2>
+      <p class="sub" data-reveal><span class="desk-only">Hover a shortcut, or press it on your keyboard.</span><span class="phone-only">Tap a shortcut to see what it does.</span></p>
+    </header>
+    <div class="board" data-board>
+      <div class="kb desk-only" aria-hidden="true">
+        {rows.map((r) => <div class="kr">{r.map(([k, t, w = 1]) => <span class="kbd" data-k={k.toLowerCase()} style={`flex:${w}`}>{t}</span>)}</div>)}
+      </div>
+      <div class="side">
+        <p class="now" aria-live="polite" data-sc-now>Press a shortcut</p>
+        <ul class="combos">
+          {combos.map((c) => (
+            <li><button type="button" class="combo" data-combo={c.keys.map((k) => k.toLowerCase()).join("+")}><span class="lbl">{c.label}</span><span class="what">{c.what}</span></button></li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+<style>
+  .board { display: grid; grid-template-columns: minmax(0, 8fr) minmax(0, 4fr); gap: 24px; align-items: start; }
+  .kb { display: grid; gap: 8px; padding: 22px; border-radius: 28px; background: linear-gradient(#f6f8ff, #eceffa); border: 1px solid var(--line-strong); box-shadow: var(--shadow); }
+  .kr { display: flex; gap: 8px; }
+  .kr .kbd { min-width: 0; height: 52px; padding: 0 6px; font-size: .85rem; }
+  .side { display: grid; gap: 12px; }
+  .now { min-height: 64px; display: grid; place-items: center; padding: 10px 16px; border-radius: 18px; background: var(--text); color: #fff; font-weight: 700; text-align: center; transition: background-color .3s; }
+  .now.hit { background: var(--accent); }
+  .combos { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+  .combo { width: 100%; min-height: 44px; display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 8px 12px; border-radius: 12px; border: 1px solid transparent; background: none; cursor: pointer; text-align: start; transition: background-color .2s, border-color .2s; }
+  .combo:hover, .combo.on { background: var(--surface); border-color: var(--line-strong); box-shadow: var(--shadow-s); }
+  .lbl { font-weight: 750; font-size: .88rem; white-space: nowrap; }
+  .what { color: var(--muted); font-size: .86rem; text-align: end; }
+  @media (max-width: 1023px) { .board { grid-template-columns: 1fr; } }
+</style>

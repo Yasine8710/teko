@@ -1,0 +1,45 @@
+---
+import Icon from "./Icon.astro";
+import { DOWNLOAD_URL } from "../config";
+const links = [["Features", "/#features"], ["Privacy", "/#privacy"], ["FAQ", "/#faq"]];
+---
+<header class="nav" data-nav>
+  <div class="nav-in">
+    <a class="brand" href="/" aria-label="Teko home"><img src="/brand/wordmark.svg" alt="teko" width="92" height="33" /></a>
+    <nav aria-label="Main" class="links desk-nav"><ul>{links.map(([t, h]) => <li><a href={h}>{t}</a></li>)}</ul></nav>
+    <a class="pill primary small desk-nav" href={DOWNLOAD_URL} data-magnetic><Icon name="download" />Download for Windows</a>
+    <button class="menu-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="sheet" data-menu><Icon name="menu" /></button>
+  </div>
+</header>
+<div class="sheet" id="sheet" hidden data-sheet>
+  <button class="menu-btn close" type="button" aria-label="Close menu" data-menu-close><Icon name="close" /></button>
+  <nav aria-label="Mobile"><ul>
+    {links.map(([t, h]) => <li><a href={h} data-sheet-link>{t}</a></li>)}
+    <li><a href="/#shortcuts" data-sheet-link>Shortcuts</a></li>
+  </ul></nav>
+  <p class="muted">Teko is for Windows 11. Open this page on your PC to download it.</p>
+</div>
+
+<style>
+  .nav { position: fixed; z-index: 50; inset: 0 0 auto; padding: max(10px, env(safe-area-inset-top)) var(--gut) 0; pointer-events: none; }
+  .nav-in { pointer-events: auto; display: flex; align-items: center; gap: 20px; max-width: 1240px; margin: 0 auto; padding: 8px 8px 8px 14px; border-radius: 999px; border: 1px solid transparent; transition: max-width .5s var(--move), background-color .3s, border-color .3s, box-shadow .3s, padding .4s var(--move); }
+  /* solid, no backdrop blur: a blur re-renders every scroll frame */
+  .nav.small .nav-in { max-width: 760px; background: rgb(255 255 255 / .94); border-color: var(--line-strong); box-shadow: var(--shadow); }
+  .brand img { height: 28px; width: auto; }
+  .links { margin-left: auto; }
+  .links ul { display: flex; gap: 2px; list-style: none; margin: 0; padding: 0; }
+  .links a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border-radius: 999px; text-decoration: none; color: var(--muted); font-weight: 600; transition: color .2s, background-color .2s; }
+  .links a:hover { color: var(--text); background: var(--tint); }
+  .menu-btn { display: none; place-items: center; width: 44px; height: 44px; margin-left: auto; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface); cursor: pointer; }
+  .menu-btn :global(svg) { width: 20px; height: 20px; }
+  .sheet { position: fixed; inset: 0; z-index: 60; background: var(--page); padding: max(20px, env(safe-area-inset-top)) var(--gut) max(24px, env(safe-area-inset-bottom)); display: grid; align-content: start; gap: 24px; }
+  .sheet[hidden] { display: none; }
+  .sheet .close { display: grid; justify-self: end; }
+  .sheet ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+  .sheet a { display: block; padding: 10px 0; font-size: 2.2rem; font-weight: 800; letter-spacing: -.02em; text-decoration: none; }
+  @media (max-width: 767px) {
+    .desk-nav { display: none; }
+    .menu-btn { display: grid; }
+    .nav.small .nav-in { max-width: 100%; }
+  }
+</style>

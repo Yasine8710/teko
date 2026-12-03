@@ -1,0 +1,22 @@
+---
+import Kumo from "../Kumo.astro";
+import Download from "../Download.astro";
+---
+<section class="sec cta" aria-labelledby="cta-h">
+  <div class="wrap">
+    <div class="panel" data-reveal>
+      <div class="wave-kumo"><Kumo mood="happy" size={170} label="Kumo, happy and waving" /></div>
+      <h2 id="cta-h">Kumo is ready when you are.</h2>
+      <p class="sub">Free. Windows 11. About 6 MB.</p>
+      <div class="dl"><Download size="big" meta={false} /></div>
+      <Download pills={false} />
+    </div>
+  </div>
+</section>
+<style>
+  .panel { position: relative; display: grid; justify-items: center; gap: 16px; text-align: center; padding: clamp(48px, 8vw, 96px) 20px; border-radius: 36px; background: linear-gradient(180deg, #f5f7fe, #fff); border: 1px solid var(--line-strong); box-shadow: var(--shadow); overflow: hidden; }
+  .wave-kumo { animation: wave 2.4s var(--move) infinite; transform-origin: 50% 85%; will-change: rotate; }
+  @keyframes wave { 0%, 60%, 100% { rotate: 0deg; } 10% { rotate: -9deg; } 20% { rotate: 7deg; } 30% { rotate: -5deg; } 40% { rotate: 3deg; } }
+  .dl { display: flex; justify-content: center; margin-top: 8px; }
+  @media (prefers-reduced-motion: reduce) { .wave-kumo { animation: none; } }
+</style>

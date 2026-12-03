@@ -1,0 +1,68 @@
+---
+import Kumo from "../Kumo.astro";
+const providers = [
+  { id: "gemini", name: "Google Gemini", note: "The free plan is enough to start.", badge: "Free plan" },
+  { id: "anthropic", name: "Anthropic", note: "Claude models with your own key." },
+  { id: "openai", name: "OpenAI", note: "GPT models with your own key." },
+  { id: "ollama", name: "Ollama", note: "Runs on your PC. Nothing leaves it.", badge: "Local" },
+];
+---
+<section class="sec key" id="ai" aria-labelledby="key-h">
+  <div class="wrap">
+    <header class="sec-head">
+      <span class="tag" data-reveal><span class="dot"></span>Your AI, your key</span>
+      <h2 id="key-h" data-reveal>Bring the AI you already trust.</h2>
+      <p class="sub" data-reveal>Paste a key once. No Teko account, no Teko servers. Your PC talks straight to the provider you pick.</p>
+    </header>
+
+    <div class="grid">
+      <ul class="providers" data-providers>
+        {providers.map((p, i) => (
+          <li>
+            <button type="button" class:list={["prov card", { on: i === 0 }]} data-provider={p.name} aria-pressed={i === 0 ? "true" : "false"} data-reveal>
+              <span class="pname">{p.name}{p.badge && <em>{p.badge}</em>}</span>
+              <span class="muted">{p.note}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+
+      <figure class="diagram card" data-reveal aria-label="Diagram: your PC sends requests straight to your chosen provider. There are no Teko servers in between.">
+        <div class="node pc"><Kumo mood="idle" size={64} /><b>Your PC</b><span class="muted">Teko + your key</span></div>
+        <svg class="wire" viewBox="0 0 200 40" preserveAspectRatio="none" aria-hidden="true"><path d="M2 20 H198" /><path class="flow" d="M2 20 H198" /></svg>
+        <div class="node prov-node"><span class="logo-dot"></span><b data-provider-name>Google Gemini</b><span class="muted">your chosen provider</span></div>
+        <div class="none" aria-hidden="true"><span class="x"></span><b>Teko servers</b><span>There are none.</span></div>
+        <figcaption class="sr">Your requests go from your PC to the provider you choose, and nowhere else.</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+<style>
+  .grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 24px; align-items: stretch; }
+  .providers { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+  .prov { width: 100%; text-align: start; padding: 18px 20px; display: grid; gap: 4px; cursor: pointer; transition: transform .35s var(--spring), border-color .2s, box-shadow .3s; }
+  .prov:hover { transform: translateX(6px); }
+  .prov.on { border-color: var(--accent); box-shadow: 0 0 0 4px rgb(74 100 236 / .12), var(--shadow-s); }
+  .pname { display: flex; align-items: center; gap: 10px; font-weight: 750; font-size: 1.1rem; }
+  .pname em { font-style: normal; font-size: .72rem; font-weight: 750; padding: 2px 9px; border-radius: 99px; background: #e6f6f1; color: #1f6f5c; }
+  .diagram { margin: 0; padding: 40px 32px; display: grid; grid-template-columns: auto 1fr auto; grid-template-rows: auto auto; align-items: center; gap: 28px 12px; }
+  .node { display: grid; justify-items: center; gap: 4px; text-align: center; padding: 18px 22px; border-radius: 20px; background: var(--tint); border: 1px solid var(--line); min-width: 150px; }
+  .node .muted { font-size: .8rem; }
+  .logo-dot { width: 64px; height: 64px; border-radius: 20px; background: conic-gradient(from 200deg, var(--p2), var(--p3), var(--p4), var(--p1), var(--p2)); }
+  .wire { width: 100%; height: 40px; overflow: visible; }
+  .wire path { fill: none; stroke: var(--line-strong); stroke-width: 3; vector-effect: non-scaling-stroke; }
+  .wire .flow { stroke: var(--accent); stroke-dasharray: 6 14; stroke-linecap: round; animation: flow 1.2s linear infinite; }
+  @keyframes flow { to { stroke-dashoffset: -40; } }
+  .none { grid-column: 1 / -1; justify-self: center; position: relative; display: grid; justify-items: center; padding: 14px 28px; border: 2px dashed var(--line-strong); border-radius: 18px; color: var(--muted); }
+  .none b { text-decoration: line-through; text-decoration-color: var(--oops); text-decoration-thickness: 2px; color: var(--text); }
+  .none span { font-size: .85rem; }
+  .x { position: absolute; top: -12px; right: -12px; width: 26px; height: 26px; border-radius: 99px; background: var(--oops); }
+  .x::before, .x::after { content: ""; position: absolute; left: 7px; top: 12px; width: 12px; height: 2px; background: #fff; rotate: 45deg; }
+  .x::after { rotate: -45deg; }
+  @media (max-width: 1023px) { .grid { grid-template-columns: 1fr; } }
+  @media (max-width: 600px) {
+    .diagram { grid-template-columns: 1fr; padding: 24px 16px; justify-items: center; }
+    .wire { width: 40px; height: 60px; rotate: 90deg; }
+  }
+  @media (prefers-reduced-motion: reduce) { .wire .flow { animation: none; } }
+</style>

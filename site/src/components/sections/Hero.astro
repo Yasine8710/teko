@@ -1,0 +1,80 @@
+---
+import Kumo from "../Kumo.astro";
+import Win from "../Win.astro";
+import Download from "../Download.astro";
+import Icon from "../Icon.astro";
+const dial = [["S", "Summarize", -2], ["R", "Rewrite", -1], ["F", "Fix", 0], ["T", "Translate", 1], ["E", "Explain", 2]] as const;
+// dialPoint from menu.js: x = sin(k*38deg)*r, y = -cos(k*38deg)*r, scale 1 - |k|*0.14
+const pt = (k: number, r = 118) => ({ x: Math.round(Math.sin((k * 38 * Math.PI) / 180) * r), y: Math.round(-Math.cos((k * 38 * Math.PI) / 180) * r), s: 1 - Math.abs(k) * 0.14 });
+---
+<section class="hero" data-hero>
+  <div class="copy">
+    <span class="eyebrow" data-intro><b>Free</b> Early access for Windows 11</span>
+    <h1 data-intro>The AI companion for Windows.</h1>
+    <p class="sub" data-intro>Run your PC by voice, download faster, find any file and fix your writing in any app, from a few shortcuts.</p>
+    <div class="ctas" data-intro>
+      <Download meta={false} />
+      <a class="pill ghost" href="#features"><Icon name="play" />Watch it work</a>
+    </div>
+    <div data-intro class="meta-row"><Download pills={false} /></div>
+  </div>
+
+  <div class="world" data-world aria-label="Teko fixing an email: select text, press Ctrl Alt Space, choose Fix, press Tab." role="img">
+    <Win title="New message" class="mail" drag data-h-mail>
+      <p class="muted to">To <b>Sam Rivera</b></p>
+      <p class="body">Hi Sam,<br /><span class="line" data-h-line><span class="sel-sweep" data-h-sel>Our meeting is moved to thursday becuase the client cant come on monday.</span></span></p>
+    </Win>
+
+    <div class="hk" data-h-kumo>
+      <Kumo id="hero-kumo" mood="idle" moods={["thinking", "happy", "listening"]} size={150} class="hero-kumo" />
+    </div>
+    <div class="dial" data-h-dial aria-hidden="true">
+      {dial.map(([g, label, k]) => { const p = pt(k); return (
+        <div class:list={["mi", { on: k === 0 }]} data-k={k} data-x={p.x} data-y={p.y} data-s={p.s} style={`--x:${p.x}px;--y:${p.y}px;--s:${p.s}`}><span class="g">{g}</span><span class="label">{label}</span></div>
+      ); })}
+    </div>
+
+    <div class="diff hdiff" data-h-diff data-drag-free>
+      <div class="diff-head"><span class="orb"></span><strong>Teko</strong> · Fixed</div>
+      <p data-h-words>Our meeting is moved to <del>thursday</del> <ins>Thursday</ins> <del>becuase</del> <ins>because</ins> the client <del>cant</del> <ins>can't</ins> come on <del>monday.</del> <ins>Monday.</ins></p>
+      <div class="diff-actions"><span class="go" data-h-tab>Replace <em>Tab</em></span><span>Copy</span></div>
+    </div>
+
+    <div class="ground" aria-hidden="true">
+      <span class="kbd" data-key="Control">Ctrl</span><span class="plus">+</span><span class="kbd" data-key="Alt">Alt</span><span class="plus">+</span><span class="kbd wide" data-key=" ">Space</span>
+    </div>
+    <p class="try desk-only">Try it: press <b>Ctrl</b> + <b>Alt</b> + <b>Space</b>, or drag the windows around.</p>
+  </div>
+</section>
+
+<style>
+  .hero { padding-top: clamp(96px, 12vw, 128px); padding-bottom: 32px; overflow: clip; }
+  .copy { position: relative; z-index: 3; text-align: center; padding: 0 16px; display: grid; justify-items: center; gap: 16px; }
+  .copy .sub { max-width: 52ch; text-wrap: balance; }
+  .ctas { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
+  .meta-row { display: grid; justify-items: center; }
+  .world { position: relative; z-index: 2; height: 500px; max-width: 1200px; margin: 8px auto 0; }
+  .mail { position: absolute; left: 3%; top: 70px; width: 340px; rotate: -3deg; }
+  .mail :global(.win-body) { padding: 14px 20px 22px; }
+  .mail .to { font-size: .82rem; padding-bottom: 8px; border-bottom: 1px solid var(--line); margin-bottom: 10px; }
+  .mail .to b { color: var(--text); font-weight: 600; }
+  .mail .body { line-height: 1.75; }
+  .sel-sweep { background-image: linear-gradient(var(--sel), var(--sel)); background-repeat: no-repeat; background-size: 100% 100%; border-radius: 4px; box-decoration-break: clone; -webkit-box-decoration-break: clone; padding: 1px 0; }
+  .hk { position: absolute; left: calc(50% - 75px); top: 170px; width: 150px; height: 150px; will-change: transform; }
+  .hk :global(.hero-kumo) { width: 100%; height: 100%; } /* the art carries its own ground shadow */
+  .dial { left: 50%; top: 245px; scale: 1.3; }
+  .hdiff { position: absolute; right: 3%; top: 110px; width: min(360px, 32%); rotate: 2.5deg; }
+  .ground { position: absolute; left: 50%; bottom: 36px; translate: -50% 0; display: flex; align-items: center; gap: 14px; transform: perspective(700px) rotateX(24deg); }
+  .ground .kbd { height: 70px; min-width: 90px; font-size: 1.1rem; border-radius: 18px; }
+  .ground .kbd.wide { min-width: 220px; }
+  .ground .plus { font-weight: 800; color: var(--muted); font-size: 1.4rem; }
+  .try { position: absolute; left: 0; right: 0; bottom: 0; text-align: center; font-size: .85rem; color: var(--muted); }
+  @media (max-width: 1023px) {
+    .world { height: auto; display: grid; justify-items: center; gap: 16px; padding: 0 16px; margin-top: 28px; }
+    .mail, .hdiff { position: relative; left: auto; right: auto; top: auto; rotate: none; width: min(440px, 100%); }
+    .hk { position: relative; left: auto; top: auto; width: 120px; height: 120px; margin-top: 150px; }
+    .dial { position: relative; left: auto; top: -78px; height: 0; scale: 1.1; }
+    .ground { position: relative; left: auto; bottom: auto; translate: none; transform: none; margin-top: 8px; }
+    .ground .kbd { height: 56px; min-width: 64px; font-size: .95rem; } .ground .kbd.wide { min-width: 120px; }
+  }
+</style>

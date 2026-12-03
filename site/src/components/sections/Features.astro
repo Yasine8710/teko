@@ -1,0 +1,229 @@
+---
+import Win from "../Win.astro";
+import Icon from "../Icon.astro";
+const lanes = Array.from({ length: 8 }, (_, i) => i);
+const menuItems = ["Fix", "Rewrite", "Translate", "Explain", "Summarize", "Simplify", "More"];
+---
+<section id="features" class="sec chapters" aria-labelledby="feat-h">
+  <div class="wrap">
+    <header class="sec-head">
+      <span class="tag" data-reveal><span class="dot"></span>Four shortcuts</span>
+      <h2 id="feat-h" data-reveal>Kumo flies to where you work.</h2>
+      <p class="sub" data-reveal>Each feature opens on its own shortcut, right next to what you are doing. Mail, browsers, Word, Slack, VS Code: it works in any app.</p>
+    </header>
+
+    <!-- 1. Voice command -->
+    <article class="ch" data-ch="voice" aria-labelledby="ch1">
+      <div class="ch-text">
+        <span class="num">01</span>
+        <h3 id="ch1">Voice command</h3>
+        <p class="keys" aria-label="Shortcut Ctrl Alt G"><span class="kbd s">Ctrl</span><span class="plus">+</span><span class="kbd s">Alt</span><span class="plus">+</span><span class="kbd s">G</span></p>
+        <p class="lede">Say what you want done. Teko writes the plan, shows each step and ticks it off as it runs.</p>
+        <ul class="pts">
+          <li>Open apps and folders, set the volume, press keys.</li>
+          <li>Find, move and create files and folders.</li>
+          <li>Risky steps wait for one OK: Enter, or Esc to stop. Most can be undone.</li>
+          <li><b>Guide mode:</b> say "show me how to..." and Kumo points at the real control on screen, step by step.</li>
+        </ul>
+      </div>
+      <div class="ch-stage">
+        <Win title="Teko · Voice command" class="stage" bodyClass="stage-body">
+          <div class="v-top">
+            <img src="/mascots/kumo-listening.svg" alt="" width="64" height="64" class="v-kumo" />
+            <div class="wave" data-v-wave aria-hidden="true">{Array.from({ length: 22 }, () => <i></i>)}</div>
+            <span class="live" data-v-live>Listening</span>
+          </div>
+          <p class="bubble me v-said"><span data-v-said data-text="Make a folder called Taxes 2026 on the desktop, move my March invoices into it and open it."></span></p>
+          <ol class="steps" data-v-steps>
+            <li><span class="tick"><Icon name="check" /></span><span>Create folder <b>Taxes 2026</b> on the Desktop</span></li>
+            <li><span class="tick"><Icon name="check" /></span><span>Find files: <b>invoice</b>, <b>March</b></span></li>
+            <li class="risky"><span class="tick"><Icon name="check" /></span><span>Move 4 files to <b>Taxes 2026</b></span></li>
+            <li><span class="tick"><Icon name="check" /></span><span>Open <b>Taxes 2026</b> in File Explorer</span></li>
+          </ol>
+          <div class="approve" data-v-approve>
+            <p><b>Move 4 files?</b> They leave Downloads. You can undo this.</p>
+            <p class="keys"><span class="kbd s" data-v-enter>Enter</span> OK <span class="kbd s">Esc</span> Stop</p>
+          </div>
+          <p class="done" data-v-done><Icon name="check" /> Done in 4 steps · <u>Undo</u></p>
+        </Win>
+      </div>
+    </article>
+
+    <!-- 2. Brook -->
+    <article class="ch" data-ch="brook" aria-labelledby="ch2">
+      <div class="ch-text">
+        <span class="num">02</span>
+        <h3 id="ch2">Brook downloads</h3>
+        <p class="keys" aria-label="Shortcut Ctrl Alt J"><span class="kbd s">Ctrl</span><span class="plus">+</span><span class="kbd s">Alt</span><span class="plus">+</span><span class="kbd s">J</span></p>
+        <p class="lede">Faster downloads in 1 to 16 parallel parts. Copy a file link and Brook offers to download it.</p>
+        <ul class="pts">
+          <li>Pause and resume, even after a restart.</li>
+          <li>A SHA-256 check when the file is done.</li>
+          <li>Kumo's badge shows the live speed.</li>
+        </ul>
+      </div>
+      <div class="ch-stage">
+        <Win title="Brook" dot="green" class="stage" bodyClass="stage-body">
+          <div class="b-toast" data-b-toast><Icon name="copy" /><span>You copied a file link. Download it with Brook?</span><span class="mini">Download</span></div>
+          <div class="b-file">
+            <div><b>course-videos.zip</b><p class="muted">2.4 GB · 8 parts</p></div>
+            <div class="b-kumo"><img src="/mascots/kumo-happy.svg" alt="" width="54" height="54" /><span class="badge" data-b-speed>0 MB/s</span></div>
+          </div>
+          <div class="lanes" data-b-lanes>
+            {lanes.map((i) => <div class="lane"><i data-lane={i}></i></div>)}
+          </div>
+          <div class="b-row"><span class="pct" data-b-pct>0%</span><span class="chips"><span class="mini ghost">Pause</span><span class="mini ghost">Open folder</span></span></div>
+          <p class="sha" data-b-sha><span class="spin" aria-hidden="true"></span><span data-b-sha-text>Checking SHA-256</span></p>
+        </Win>
+      </div>
+    </article>
+
+    <!-- 3. Finder -->
+    <article class="ch" data-ch="finder" aria-labelledby="ch3">
+      <div class="ch-text">
+        <span class="num">03</span>
+        <h3 id="ch3">Finder</h3>
+        <p class="keys" aria-label="Shortcut Ctrl Alt F"><span class="kbd s">Ctrl</span><span class="plus">+</span><span class="kbd s">Alt</span><span class="plus">+</span><span class="kbd s">F</span></p>
+        <p class="lede">Describe a file the way you remember it. Teko finds it, even when the name is in another language.</p>
+        <ul class="pts">
+          <li>Plain words search on your PC in milliseconds.</li>
+          <li>Every result says why it matched.</li>
+        </ul>
+      </div>
+      <div class="ch-stage">
+        <Win title="Finder" dot="gold" class="stage" bodyClass="stage-body">
+          <div class="f-search"><img src="/mascots/kumo-thinking.svg" alt="" width="40" height="40" /><span data-f-q data-text="invoice from the phone company in March"></span></div>
+          <ul class="results" data-f-results>
+            <li><b>Orange-facture-mars-2026.pdf</b><span class="path">Documents › Bills</span><span class="why"><em>phone company → Orange</em><em>March → mars</em><em>invoice → facture</em></span></li>
+            <li><b>Orange-facture-fevrier-2026.pdf</b><span class="path">Documents › Bills</span><span class="why"><em>phone company → Orange</em><em>invoice → facture</em></span></li>
+            <li><b>scan-mars-2026.jpg</b><span class="path">Downloads</span><span class="why"><em>March → mars</em></span></li>
+          </ul>
+          <p class="f-foot muted" data-f-foot>Searched on this PC, nothing uploaded.</p>
+        </Win>
+      </div>
+    </article>
+
+    <!-- 4. Teko menu -->
+    <article class="ch" data-ch="menu" aria-labelledby="ch4">
+      <div class="ch-text">
+        <span class="num">04</span>
+        <h3 id="ch4">The Teko menu</h3>
+        <p class="keys" aria-label="Shortcut Ctrl Alt Space"><span class="kbd s">Ctrl</span><span class="plus">+</span><span class="kbd s">Alt</span><span class="plus">+</span><span class="kbd s">Space</span></p>
+        <p class="lede">Select text anywhere. A menu opens right at the text: Fix, Rewrite, Translate, Explain, Summarize, Simplify and more.</p>
+        <ul class="pts">
+          <li>Every edit shows first as a word diff. Tab replaces.</li>
+          <li>Pick the shape you like: Dial, Arc or Ring.</li>
+        </ul>
+        <div class="seg" role="radiogroup" aria-label="Menu style" data-m-seg>
+          <button type="button" role="radio" aria-checked="true" data-style="dial">Dial</button>
+          <button type="button" role="radio" aria-checked="false" data-style="arc">Arc</button>
+          <button type="button" role="radio" aria-checked="false" data-style="ring">Ring</button>
+        </div>
+      </div>
+      <div class="ch-stage">
+        <Win title="Word · Notes" class="stage" bodyClass="stage-body m-body">
+          <p class="m-doc">Quarterly notes. <span class="sel">Our team have finished the report and we will sending it tomorrow.</span> Thanks to everyone who helped.</p>
+          <div class="m-menu" data-m-menu aria-hidden="true">
+            <img src="/mascots/kumo-idle.svg" alt="" width="64" height="64" class="m-kumo" />
+            {menuItems.map((t, i) => <div class:list={["mi", { on: i === 0 }]}><span class="g">{t[0]}</span><span class="label">{t}</span></div>)}
+          </div>
+          <p class="m-diff"><del>have</del> <ins>has</ins> finished the report and we will <ins>be</ins> sending it tomorrow. <span class="kbd s">Tab</span></p>
+        </Win>
+      </div>
+    </article>
+  </div>
+</section>
+
+<style>
+  .ch { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(24px, 5vw, 72px); min-height: 150vh; align-items: start; }
+  .ch + .ch { margin-top: 4vh; }
+  .ch-text { position: sticky; top: 22vh; display: grid; gap: 14px; justify-items: start; padding-top: 8px; }
+  .ch-stage { position: sticky; top: 14vh; }
+  .num { font-weight: 800; color: var(--accent); font-size: .9rem; letter-spacing: .08em; }
+  .lede { font-size: 1.15rem; }
+  .pts { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; color: var(--muted); }
+  .pts li { padding-left: 22px; position: relative; }
+  .pts li::before { content: ""; position: absolute; left: 4px; top: .62em; width: 7px; height: 7px; border-radius: 9px; background: var(--p2); box-shadow: 0 0 0 3px #eef1ff; }
+  .pts b { color: var(--text); }
+  :global(.stage) { height: 470px; }
+  :global(.stage-body) { position: relative; height: calc(100% - 38px); padding: 22px 24px; overflow: hidden; }
+  .mini { display: inline-flex; align-items: center; height: 30px; padding: 0 12px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: .78rem; font-weight: 650; white-space: nowrap; }
+  .mini.ghost { background: var(--surface); color: var(--text); border: 1px solid var(--line-strong); }
+
+  /* voice */
+  .v-top { display: flex; align-items: center; gap: 14px; }
+  .v-kumo { width: 56px; }
+  .live { margin-left: auto; font-size: .78rem; font-weight: 700; color: var(--oops); display: inline-flex; align-items: center; gap: 6px; }
+  .live::before { content: ""; width: 8px; height: 8px; border-radius: 9px; background: currentColor; }
+  .live.ok { color: var(--happy); }
+  .v-said { margin: 16px 0 14px; max-width: 92%; min-height: 3.6em; font-size: .95rem; line-height: 1.45; }
+  .steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  /* pending steps are muted text (keeps 4.5:1), running steps turn to full text colour */
+  .steps li { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 12px; background: var(--tint); font-size: .9rem; color: var(--muted); }
+  .steps b { color: inherit; }
+  .tick { width: 22px; height: 22px; border-radius: 99px; border: 2px solid var(--line-strong); display: grid; place-items: center; flex: none; color: #fff; transition: background .25s, border-color .25s; }
+  .tick :global(svg) { width: 14px; height: 14px; opacity: 0; }
+  .steps li.ok .tick { background: var(--happy); border-color: var(--happy); }
+  .steps li.ok .tick :global(svg) { opacity: 1; }
+  .approve { position: absolute; right: 18px; bottom: 54px; width: min(300px, 80%); padding: 14px 16px; border-radius: 18px; background: var(--surface); border: 1px solid var(--line-strong); box-shadow: var(--shadow); font-size: .88rem; display: grid; gap: 8px; opacity: 0; }
+  .approve .keys { color: var(--muted); font-size: .8rem; gap: 8px; }
+  .done { position: absolute; left: 24px; bottom: 18px; display: flex; align-items: center; gap: 6px; color: var(--happy); font-weight: 700; font-size: .9rem; opacity: 0; }
+  .done :global(svg) { width: 18px; }
+  .done u { color: var(--accent); text-underline-offset: 3px; }
+
+  /* brook */
+  .b-toast { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; background: var(--tint); font-size: .85rem; margin-bottom: 18px; }
+  .b-toast :global(svg) { width: 18px; color: var(--accent); flex: none; }
+  .b-toast .mini { margin-left: auto; }
+  .b-file { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+  .b-file p { font-size: .82rem; }
+  .b-kumo { position: relative; }
+  .b-kumo img { width: 54px; }
+  .badge { position: absolute; right: -10px; top: -10px; padding: 2px 8px; border-radius: 999px; background: var(--happy); color: var(--text); font-size: .72rem; font-weight: 750; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .lanes { display: grid; gap: 5px; }
+  .lane { height: 12px; border-radius: 99px; background: #e8ebf7; overflow: hidden; }
+  .lane i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--accent), #7b8ff3); transform-origin: left; transform: scaleX(0); }
+  .b-row { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; }
+  .pct { font-weight: 800; font-size: 1.6rem; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+  .chips { display: flex; gap: 6px; }
+  .sha { display: flex; align-items: center; gap: 8px; margin-top: 16px; font-size: .88rem; font-weight: 650; color: var(--muted); opacity: 0; }
+  .sha.ok { color: var(--happy); }
+  .spin { width: 16px; height: 16px; border-radius: 99px; border: 2px solid var(--line-strong); border-top-color: var(--accent); animation: spin 1s linear infinite; }
+  .sha.ok .spin { animation: none; border-color: var(--happy); background: var(--happy); }
+  @keyframes spin { to { rotate: 360deg; } }
+
+  /* finder */
+  .f-search { display: flex; align-items: center; gap: 12px; padding: 10px 16px 10px 10px; border-radius: 999px; border: 2px solid var(--accent); box-shadow: 0 0 0 5px rgb(74 100 236 / .12); font-size: 1.02rem; font-weight: 600; min-height: 60px; }
+  .f-search img { width: 40px; }
+  .results { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 8px; }
+  .results li { display: grid; gap: 4px; padding: 12px 14px; border-radius: 16px; border: 1px solid var(--line-strong); background: var(--surface); box-shadow: var(--shadow-s); opacity: 0; }
+  .results li:first-child { border-color: var(--accent); }
+  .results b { font-size: .95rem; }
+  .path { font-size: .78rem; color: var(--muted); }
+  .why { display: flex; flex-wrap: wrap; gap: 6px; }
+  .why em { font-style: normal; font-size: .74rem; font-weight: 650; padding: 2px 9px; border-radius: 999px; background: #e6f6f1; color: #1f6f5c; }
+  .f-foot { margin-top: 12px; font-size: .82rem; opacity: 0; }
+
+  /* menu */
+  .m-doc { font-size: 1.02rem; line-height: 1.8; max-width: 52ch; }
+  .m-menu { position: absolute; left: 50%; top: 56%; width: 0; height: 0; }
+  .m-kumo { position: absolute; width: 64px; left: -32px; top: -32px; }
+  .m-menu .mi { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 6px; font-size: .78rem; font-weight: 650; }
+  .m-menu .g { width: 38px; height: 38px; border-radius: 999px; display: grid; place-items: center; background: var(--surface); border: 1px solid var(--line-strong); box-shadow: 0 6px 16px -6px rgb(40 60 140 / .35); font-weight: 700; color: var(--muted); }
+  .m-menu .on .g { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+  .m-menu .label { padding: 2px 8px; border-radius: 999px; background: var(--glass); }
+  .m-menu.round .mi { flex-direction: column; gap: 2px; }
+  .m-diff { position: absolute; left: 24px; right: 24px; bottom: 18px; padding: 10px 14px; border-radius: 14px; background: var(--tint); font-size: .88rem; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+  .m-diff .kbd { margin-left: auto; }
+  .seg { display: inline-flex; padding: 4px; border-radius: 999px; background: var(--tint); border: 1px solid var(--line-strong); margin-top: 6px; }
+  .seg button { min-height: 40px; min-width: 72px; padding: 0 16px; border-radius: 999px; border: 0; background: none; font-weight: 650; color: var(--muted); cursor: pointer; transition: background .25s, color .25s; }
+  .seg button[aria-checked="true"] { background: var(--surface); color: var(--text); box-shadow: var(--shadow-s); }
+
+  @media (max-width: 1023px) {
+    .ch { grid-template-columns: 1fr; min-height: 0; gap: 20px; }
+    .ch + .ch { margin-top: 72px; }
+    .ch-text, .ch-stage { position: static; }
+    :global(.stage) { height: 440px; }
+  }
+  @media (max-width: 480px) { :global(.stage) { height: 480px; } :global(.stage-body) { padding: 16px; } .approve { right: 12px; } }
+</style>

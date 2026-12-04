@@ -101,6 +101,8 @@ struct Engine {
     /// Conversations Teko finished today, one line each, for the daily digest (#123).
     /// shortcut: kept in memory, so a restart before the digest time drops them; persist if missed.
     done_today: Vec<String>,
+    /// When Teko sent each message in the last hour, per app (#143).
+    sent_at: Vec<(&'static str, u64)>,
 }
 
 static ENGINE: Mutex<Engine> = Mutex::new(Engine {
@@ -109,6 +111,7 @@ static ENGINE: Mutex<Engine> = Mutex::new(Engine {
     declined: Vec::new(),
     allowed: Vec::new(),
     done_today: Vec::new(),
+    sent_at: Vec::new(),
 });
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
@@ -444,6 +447,39 @@ pub fn start(app: &AppHandle) {
     });
 }
 
+fn unix_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// Tells the person, at most once an hour per app, that replies wait because of the cap.
+fn pace_note(app: &AppHandle, id: &'static str) {
+    static SAID: Mutex<Vec<(&'static str, u64)>> = Mutex::new(Vec::new());
+    let now = unix_secs();
+    {
+        let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
+        if said
+            .iter()
+            .any(|(a, t)| *a == id && now.saturating_sub(*t) < 3600)
+        {
+            return;
+        }
+        said.retain(|(a, _)| *a != id);
+        said.push((id, now));
+    }
+    log(&format!("convo: {id} hourly cap reached"));
+    phone(
+        app,
+        format!(
+            "Teko sent {} messages on {} this hour, its limit so the account does not look automated. New replies there wait a little; answer yourself if it is urgent.",
+            convo::hourly_cap(id),
+            app_name(id)
+        ),
+        0,
+    );
+}
+
 /// Tracks whether each app's page can still be read (#142); tells the person once when one
 /// stops working for a minute, and again when it works.
 fn health(app: &AppHandle, id: &'static str, ok: bool) {
@@ -653,7 +689,32 @@ fn look(
     }
     let mine = h.pending.clone();
     let alive = || engine().held.iter().any(|x| x.id == hid);
+    // Too many messages in this app this hour: the chat waits (#143).
+    let now = unix_secs();
+    let full = {
+        let e = engine();
+        let times: Vec<u64> = e
+            .sent_at
+            .iter()
+            .filter(|(a, _)| *a == id)
+            .map(|(_, t)| *t)
+            .collect();
+        !convo::room(&times, now, convo::hourly_cap(id))
+    };
+    // The person's own words from the phone or the card always go.
+    if full && mine.is_none() {
+        pace_note(app, id);
+        return Ok(());
+    }
+    let before = h.sent.len();
     let out = turn(&mut h, page, s, &mut think, &alive);
+    {
+        let mut e = engine();
+        for _ in before..h.sent.len() {
+            e.sent_at.push((id, now));
+        }
+        e.sent_at.retain(|(_, t)| now.saturating_sub(*t) < 3600);
+    }
     // Write back what changed (the chat may have been stopped meanwhile).
     {
         let mut e = engine();

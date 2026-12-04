@@ -8,3 +8,7 @@ Owner asked for more ideas on conversation takeover, then: "don't do 12 (SMS, Si
 ## #142 Broken adapter detection (0.44.0)
 - Every look records a read per app (`convo::Health`): ok, or failed (an adapter error, or a signed-in page with no chat list). Failing for 60 s in a row (a page loading or a short network cut does not count) pauses that app: a notification and a phone message say the app changed and Teko stopped answering there. The next good read resumes it and says so.
 - Limit: an adapter whose `signedIn()` breaks and says "signed out" looks signed out, not broken.
+
+## #143 Pace: messages per app and hour (0.45.0)
+- At most 20 messages an hour on Instagram and Messenger (strict about automation), 40 on WhatsApp and Telegram, counted over the last hour per app (`Engine.sent_at`).
+- At the cap, held chats in that app wait (no AI call, nothing sent) until the hour frees room; the phone is told once an hour. Words the person typed on the card or the phone still go.

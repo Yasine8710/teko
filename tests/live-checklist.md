@@ -502,3 +502,8 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Ask with nothing selected, "take over my chat with <a contact> on Instagram": handed to the voice command card, same as above.
 - [ ] Telegram Web K and Messenger, signed in: the open chat's name and lines are read right, mine on my side, and a sent reply leaves the box (these selectors were only checked on test pages).
 - [ ] No app window shows in the taskbar or on screen while Teko watches; message text never appears in the log.
+
+## Catch-up: what did I miss (0.34.0, #119)
+- [ ] With Conversations on and two apps signed in, get a message on each, then say "what did I miss": the voice card shows one line per person (who, which app, what they want), and the same text reaches the phone.
+- [ ] After the catch-up, those chats still show as unread in WhatsApp/Instagram (Teko did not open them).
+- [ ] No unread chats: "Nothing new in your chats." Conversations off: Teko says to turn them on. Ask "any new messages?" with nothing selected does the same through the voice command.

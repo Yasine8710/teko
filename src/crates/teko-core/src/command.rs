@@ -114,6 +114,8 @@ pub enum Step {
         contact: String,
         goal: String,
     },
+    /// Say what the person missed in their chats (the unread ones, never opened).
+    CatchUp,
     Refuse(String),
 }
 
@@ -349,6 +351,7 @@ impl Step {
                 }
             }
             "lock" => Step::Lock,
+            "catch_up" => Step::CatchUp,
             "highlight" => Step::Highlight,
             "guide" => Step::Guide {
                 goal: text_arg(a, "goal", 200)?,
@@ -523,6 +526,7 @@ impl Step {
                 }
             ),
             Step::Lock => "Lock the PC".into(),
+            Step::CatchUp => "Tell you what you missed in your chats".into(),
             Step::Highlight => "Mark something on screen".into(),
             Step::TakeOver { app, contact, goal } => {
                 let on = crate::convo::app(app).map_or("the app", |a| a.name);
@@ -919,6 +923,7 @@ pub fn declarations() -> Value {
         {"name": "files", "description": "Work with a file found by name on this PC: open it, show it in its folder, rename it, or move it to the Recycle Bin. Never invent paths.", "parameters": {"type": "object", "properties": {"query": s("part of the file name"), "action": {"type": "string", "enum": ["open", "reveal", "rename", "recycle"]}, "new_name": s("only for rename")}, "required": ["query", "action"]}},
         {"name": "timer", "description": "Start a timer.", "parameters": {"type": "object", "properties": {"seconds": {"type": "integer"}, "label": s("what it is for")}, "required": ["seconds"]}},
         {"name": "lock", "description": "Lock the PC.", "parameters": {"type": "object", "properties": {}}},
+        {"name": "catch_up", "description": "Tell the person what they missed in their WhatsApp, Instagram, Messenger and Telegram chats (\"what did I miss\", \"any new messages?\", \"who wrote to me\").", "parameters": {"type": "object", "properties": {}}},
         {"name": "highlight", "description": "Let the person mark something on their screen with the pointer and then say or pick what to do with it (\"highlight this\", \"let me show you something\", \"mark this on my screen\").", "parameters": {"type": "object", "properties": {}}},
         {"name": "folder", "description": "Make a new folder (or use the one with that name) on the Desktop, in Documents or in Downloads. Every write_file, open_folder and serve after it works in this folder.", "parameters": {"type": "object", "properties": {"name": s("the folder name"), "place": {"type": "string", "enum": ["desktop", "documents", "downloads"]}}, "required": ["name"]}},
         {"name": "write_file", "description": "Write one new file in the folder: its full, complete, working content (never a placeholder or a summary). One call per file.", "parameters": {"type": "object", "properties": {"name": s("file name, may include a subfolder, e.g. index.html or css/style.css"), "content": s("the whole file")}, "required": ["name", "content"]}},
@@ -1465,6 +1470,7 @@ mod tests {
                 "files",
                 "timer",
                 "lock",
+                "catch_up",
                 "highlight",
                 "folder",
                 "write_file",

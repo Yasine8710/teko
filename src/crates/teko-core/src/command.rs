@@ -45,6 +45,8 @@ pub enum FileAction {
     Reveal,
     Rename,
     Recycle,
+    /// Send the file to the person's phone through the Telegram link.
+    Send,
 }
 
 /// Where a new folder goes.
@@ -328,6 +330,7 @@ impl Step {
                     "reveal" => FileAction::Reveal,
                     "rename" => FileAction::Rename,
                     "recycle" => FileAction::Recycle,
+                    "send" => FileAction::Send,
                     _ => return invalid("file action"),
                 };
                 let new_name = if action == FileAction::Rename {
@@ -500,8 +503,9 @@ impl Step {
     /// Does this step need the person's OK, and why.
     pub fn risk(&self) -> Risk {
         match self {
+            // The file leaves the PC (Telegram), or goes to the Recycle Bin.
             Step::Files {
-                action: FileAction::Recycle,
+                action: FileAction::Recycle | FileAction::Send,
                 ..
             } => Risk::Ask,
             Step::Window(WindowAction::Close) => Risk::Ask,
@@ -561,6 +565,7 @@ impl Step {
                     format!("Rename “{query}” to {}", new_name.as_deref().unwrap_or(""))
                 }
                 FileAction::Recycle => format!("Move “{query}” to the Recycle Bin"),
+                FileAction::Send => format!("Send “{query}” to your phone"),
             },
             Step::Timer { seconds, label } => format!(
                 "Timer {}{}",
@@ -897,7 +902,7 @@ pub fn prepare(
             ));
         }
         let chosen: Vec<String> = match action {
-            FileAction::Open | FileAction::Reveal => vec![hits[0].clone()],
+            FileAction::Open | FileAction::Reveal | FileAction::Send => vec![hits[0].clone()],
             FileAction::Rename => {
                 let exact: Vec<&String> = hits
                     .iter()
@@ -932,13 +937,23 @@ pub fn prepare(
             } else {
                 format!("{} files", names.len())
             };
-            ask.push(Ask {
-                step: i,
-                title: format!("Move {how_many} to the Recycle Bin?"),
-                detail: format!(
-                    "{}. They go to the Recycle Bin; you can bring them back from there.",
-                    names.join(", ")
-                ),
+            ask.push(if *action == FileAction::Send {
+                Ask {
+                    step: i,
+                    title: format!("Send {} to your phone?", names.join(", ")),
+                    detail:
+                        "It goes through Telegram to the phone linked in Settings > Conversations."
+                            .into(),
+                }
+            } else {
+                Ask {
+                    step: i,
+                    title: format!("Move {how_many} to the Recycle Bin?"),
+                    detail: format!(
+                        "{}. They go to the Recycle Bin; you can bring them back from there.",
+                        names.join(", ")
+                    ),
+                }
             });
         }
         files[i] = chosen;
@@ -980,7 +995,7 @@ pub fn declarations() -> Value {
         {"name": "type_text", "description": "Type text into the focused field.", "parameters": {"type": "object", "properties": {"text": s("the text")}, "required": ["text"]}},
         {"name": "press", "description": "Press a button, menu item, tab or link in the focused window by its visible name.", "parameters": {"type": "object", "properties": {"name": s("the visible name")}, "required": ["name"]}},
         {"name": "keys", "description": "Press a key combination such as ctrl+s. Never windows-key combinations or alt+f4.", "parameters": {"type": "object", "properties": {"combo": s("e.g. ctrl+s")}, "required": ["combo"]}},
-        {"name": "files", "description": "Work with a file found by name on this PC: open it, show it in its folder, rename it, or move it to the Recycle Bin. Never invent paths.", "parameters": {"type": "object", "properties": {"query": s("part of the file name"), "action": {"type": "string", "enum": ["open", "reveal", "rename", "recycle"]}, "new_name": s("only for rename")}, "required": ["query", "action"]}},
+        {"name": "files", "description": "Work with a file found by name on this PC: open it, show it in its folder, rename it, move it to the Recycle Bin, or send it to the person's phone (\"send me my CV\"). Never invent paths.", "parameters": {"type": "object", "properties": {"query": s("part of the file name"), "action": {"type": "string", "enum": ["open", "reveal", "rename", "recycle", "send"]}, "new_name": s("only for rename")}, "required": ["query", "action"]}},
         {"name": "timer", "description": "Start a timer.", "parameters": {"type": "object", "properties": {"seconds": {"type": "integer"}, "label": s("what it is for")}, "required": ["seconds"]}},
         {"name": "lock", "description": "Lock the PC.", "parameters": {"type": "object", "properties": {}}},
         {"name": "meeting", "description": "Take notes of a meeting or call: start records the person's microphone and what the PC plays, stop ends it and writes a summary with action items into Chat (\"take notes of this meeting\", \"record this call and summarize it\", \"stop the notes\").", "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["start", "stop"]}}, "required": ["action"]}},
@@ -1060,6 +1075,25 @@ mod tests {
         assert_eq!(p.steps[1].risk(), Risk::Ask);
         assert_eq!(p.steps[2].risk(), Risk::Safe);
         assert!(Plan::from_calls(&[heard(), call("meeting", json!({"action": "pause"}))]).is_err());
+    }
+
+    #[test]
+    fn sending_a_file_to_the_phone_asks_first_and_names_it() {
+        let p = Plan::from_calls(&[
+            heard(),
+            call("files", json!({"query": "cv", "action": "send"})),
+        ])
+        .unwrap();
+        assert_eq!(p.steps[1].risk(), Risk::Ask);
+        assert_eq!(p.steps[1].describe(), "Send “cv” to your phone");
+        let hits = vec![
+            r"C:\Users\me\Documents\CV 2026.pdf".to_string(),
+            r"C:\x\cv-old.pdf".to_string(),
+        ];
+        let r = prepare(p, &ctx(), &|_| hits.clone()).unwrap();
+        assert_eq!(r.files[1], hits[..1]);
+        assert_eq!(r.ask.len(), 1);
+        assert_eq!(r.ask[0].title, "Send CV 2026.pdf to your phone?");
     }
 
     #[test]

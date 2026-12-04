@@ -914,6 +914,9 @@ pub fn convo_stop_all(app: AppHandle) {
 /// questions (sent into that chat as they are).
 pub fn heard(app: &AppHandle, h: Heard) {
     match h {
+        Heard::Button { data, .. } if data.starts_with("agent:") => {
+            crate::agent::agent_decide(data == "agent:yes");
+        }
         Heard::Button { data, .. } => {
             let (yes, id) = match data.split_once(':') {
                 Some(("yes", n)) => (true, n.parse().unwrap_or(0)),
@@ -931,8 +934,16 @@ pub fn heard(app: &AppHandle, h: Heard) {
                 .iter()
                 .find(|h| h.tg_msg != 0 && reply_to == Some(h.tg_msg))
                 .map(|h| h.id);
-            if let Some(id) = target {
-                reply_with(app, id, &words);
+            match target {
+                Some(id) => {
+                    reply_with(app, id, &words);
+                }
+                // A new message (not a reply to an old notification) is an order for Teko (#122).
+                None if reply_to.is_none() && !words.trim().is_empty() => {
+                    let app = app.clone();
+                    std::thread::spawn(move || crate::agent::from_phone(&app, words));
+                }
+                None => {}
             }
         }
         Heard::Start { .. } => {}

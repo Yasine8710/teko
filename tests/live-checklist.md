@@ -519,3 +519,9 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Play a video with speech for 2-3 minutes and say a few sentences yourself; press Stop on the pill: it says "Stopping...", disappears, and a notification says the notes are in Chat.
 - [ ] Alt+Q: a new chat named after the meeting holds the transcript ("Others" for the video, "You" for your words) and notes with Summary, Decisions and Action items; a follow-up question about the meeting works.
 - [ ] With the Telegram link on, the phone gets the title and the first summary line. Saying "stop the notes" instead of pressing Stop does the same. A meeting where nobody speaks gives "Teko heard nobody speak" and no chat.
+
+## Phone remote (0.37.0, #122)
+- [ ] With the phone linked, write "set the volume to 20" to the bot: the PC volume changes and the phone gets the result.
+- [ ] Write "send me my CV" (or a file name you have): the phone gets "Send CV.pdf to your phone?" with Yes and No; Yes sends the file as a document; No sends nothing and says so.
+- [ ] Write "lock the PC": it locks. A file over 45 MB is refused with a clear message.
+- [ ] Reply to an old "conversation done" notification: nothing runs. A reply to a chat notification still goes to that chat.

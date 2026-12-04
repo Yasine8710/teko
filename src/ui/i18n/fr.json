@@ -575,6 +575,7 @@
   "memory.count_one": "1 souvenir",
   "memory.count": "{n} souvenirs",
   "memory.empty": "Rien de retenu pour l’instant.",
+  "focus.on": "Concentration",
   "brook.later": "Ce soir",
   "brook.queued": "Démarre à {t}",
   "brook.now": "Démarrer",

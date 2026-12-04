@@ -49,6 +49,21 @@ def test_short_meetings_have_no_hours_and_every_language_fits(browser, base):
     assert q.page.evaluate("document.documentElement.dir") == "rtl"
 
 
+def test_focus_time_shows_the_time_left_and_ends(browser, base):
+    OPEN.append(p := type("P", (), {})())
+    p.page = browser.new_page(viewport={"width": 260, "height": 48}, device_scale_factor=2)
+    p.errors = []
+    p.page.on("pageerror", lambda e: p.errors.append(str(e)))
+    p.page.add_init_script(STUB % json.dumps({"get_settings": {"ui_lang": "en"}, "focus_elapsed": 1499, "focus_stop": None}))
+    p.page.goto(f"{base}/focus.html")
+    p.page.wait_for_selector("body[data-ready]")
+    p.page.wait_for_function("document.getElementById('clock').textContent === '24:59'")
+    assert p.page.inner_text("#words") == "Focus time"
+    p.page.screenshot(path=str(OUT / "96-focus-pill.png"))
+    p.page.click("#stop")
+    assert [c for c, _ in p.page.evaluate("__calls")].count("focus_stop") == 1
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     srv = serve()

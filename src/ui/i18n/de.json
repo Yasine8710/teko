@@ -575,6 +575,7 @@
   "memory.count_one": "1 Erinnerung",
   "memory.count": "{n} Erinnerungen",
   "memory.empty": "Noch nichts gemerkt.",
+  "focus.on": "Fokuszeit",
   "brook.later": "Heute Nacht",
   "brook.queued": "Startet um {t}",
   "brook.now": "Jetzt starten",

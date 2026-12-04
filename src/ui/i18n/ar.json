@@ -575,6 +575,7 @@
   "memory.count_one": "ذكرى واحدة",
   "memory.count": "{n} ذكريات",
   "memory.empty": "لم يُتذكَّر شيء بعد.",
+  "focus.on": "وقت التركيز",
   "brook.later": "الليلة",
   "brook.queued": "يبدأ في {t}",
   "brook.now": "ابدأ الآن",

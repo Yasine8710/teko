@@ -712,7 +712,10 @@ fn unix_now() -> i64 {
 /// Says yes to an offered link.
 #[tauri::command]
 pub fn brook_accept(app: AppHandle, id: u32) {
-    if jobs().iter().any(|j| j.id == id && matches!(j.state, St::Offer | St::Queued(_))) {
+    if jobs()
+        .iter()
+        .any(|j| j.id == id && matches!(j.state, St::Offer | St::Queued(_)))
+    {
         launch(&app, id);
     }
 }

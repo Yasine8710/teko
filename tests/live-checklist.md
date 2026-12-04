@@ -568,3 +568,6 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 
 ## Conversations: draft mode (0.47.0, #145)
 - [ ] Turn on "Ask before each reply", let someone write: the phone shows Teko's reply with Send and nothing goes out; tap Send and it goes. Next time change it in the card's box and press Enter: the changed words go.
+
+## Conversations: log (0.48.0, #146)
+- [ ] After Teko handles a chat, Settings > Conversations > "What Teko said for you" shows it with the summary and the messages; Delete removes it, Delete all empties the list, and it survives a restart.

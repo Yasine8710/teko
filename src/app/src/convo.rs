@@ -635,7 +635,7 @@ fn look(
     let (new, gone) = knocks(&mut engine(), id, &unread, &rule);
     for g in gone {
         log(&format!("convo: a knock on {id} was answered in the app"));
-        finish(app, g);
+        finish(app, g, "");
     }
     for h in new {
         if h.phase == Phase::Asking {
@@ -745,11 +745,11 @@ fn look(
     let out = out?;
     match out {
         Outcome::Going => {}
-        Outcome::Quiet => finish(app, h.id),
+        Outcome::Quiet => finish(app, h.id, ""),
         Outcome::HandedBack => {
             log("convo: the person wrote in the chat, Teko let go");
             engine().allowed.retain(|(a, k)| *a != id || *k != h.key);
-            finish(app, h.id);
+            finish(app, h.id, "You wrote in the chat yourself.");
             phone(
                 app,
                 format!(
@@ -763,7 +763,7 @@ fn look(
         Outcome::Done(summary) => {
             // Still given to Teko: a new message picks the chat up again without a knock.
             log("convo: conversation over, Teko waits for the next message");
-            finish(app, h.id);
+            finish(app, h.id, &summary);
             engine()
                 .done_today
                 .push(format!("{} ({}): {summary}", h.name, app_name(id)));
@@ -813,11 +813,86 @@ fn look(
     Ok(())
 }
 
-/// Removes a chat from what Teko holds and updates the pill.
-fn finish(app: &AppHandle, id: u64) {
-    engine().held.retain(|h| h.id != id);
+/// Removes a chat from what Teko holds, logs what Teko said in it, and updates the pill.
+fn finish(app: &AppHandle, id: u64, summary: &str) {
+    let gone: Vec<Held> = {
+        let mut e = engine();
+        let (gone, keep) = std::mem::take(&mut e.held)
+            .into_iter()
+            .partition(|h| h.id == id);
+        e.held = keep;
+        gone
+    };
+    record(&gone, summary);
     let _ = app.emit_to(LABEL, "convo://settled", json!({"id": id}));
     pill(app);
+}
+
+// ---------------------------------------------------------------- the log (#146)
+
+/// One writer at a time for the log file.
+static LOG_FILE: Mutex<()> = Mutex::new(());
+
+fn log_path() -> std::path::PathBuf {
+    teko_core::settings::default_path().with_file_name("conversations.json")
+}
+
+fn log_load() -> Vec<convo::Handled> {
+    std::fs::read_to_string(log_path())
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default()
+}
+
+fn log_save(list: &[convo::Handled]) -> Result<(), String> {
+    let p = log_path();
+    let tmp = p.with_extension("json.tmp");
+    let text = serde_json::to_string_pretty(list).map_err(|e| e.to_string())?;
+    std::fs::write(&tmp, text)
+        .and_then(|_| std::fs::rename(&tmp, &p))
+        .map_err(|e| format!("Teko couldn't save the conversation log: {e}"))
+}
+
+/// Writes the chats Teko let go of into the log, those where it sent something.
+fn record(gone: &[Held], summary: &str) {
+    let said: Vec<&Held> = gone.iter().filter(|h| !h.sent.is_empty()).collect();
+    if said.is_empty() {
+        return;
+    }
+    let _one = LOG_FILE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut list = log_load();
+    for h in said {
+        convo::log_add(
+            &mut list,
+            convo::Handled {
+                id: 0,
+                at: unix_secs(),
+                app: h.app.into(),
+                name: h.name.clone(),
+                summary: summary.into(),
+                sent: h.sent.clone(),
+            },
+        );
+    }
+    if let Err(e) = log_save(&list) {
+        log(&format!("convo: {e}"));
+    }
+}
+
+/// Settings > Conversations: what Teko said, newest first.
+#[tauri::command]
+pub fn convo_log() -> Vec<convo::Handled> {
+    log_load()
+}
+
+/// Deletes one conversation from the log, or all of them (`id` None). Returns what is left.
+#[tauri::command]
+pub fn convo_log_delete(id: Option<u64>) -> Result<Vec<convo::Handled>, String> {
+    let _one = LOG_FILE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut list = log_load();
+    list.retain(|h| id.is_some_and(|id| h.id != id));
+    log_save(&list)?;
+    Ok(list)
 }
 
 /// Sends `words` to the phone; `for_chat` remembers the message so a typed answer finds it.
@@ -1114,13 +1189,17 @@ pub fn convo_stop_all(app: AppHandle) {
 
 /// Stops every chat Teko holds (the pill's Stop, or /stop from the phone). Returns how many.
 fn stop_all(app: &AppHandle) -> usize {
-    let n = {
+    let stopped: Vec<Held> = {
         let mut e = engine();
-        let n = e.held.iter().filter(|h| h.phase != Phase::Asking).count();
-        e.held.retain(|h| h.phase == Phase::Asking);
+        let (stopped, keep) = std::mem::take(&mut e.held)
+            .into_iter()
+            .partition(|h| h.phase != Phase::Asking);
+        e.held = keep;
         e.allowed.clear(); // Stop means stop: the next message knocks again
-        n
+        stopped
     };
+    let n = stopped.len();
+    record(&stopped, "You stopped Teko.");
     log(&format!("convo: stopped {n} chats"));
     pill(app);
     n

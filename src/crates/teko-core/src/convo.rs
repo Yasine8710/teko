@@ -75,6 +75,45 @@ pub fn tidy(apps: &mut Vec<String>, note: &mut String, style: &mut String) {
     *style = style.trim().chars().take(MAX_STYLE).collect();
 }
 
+// ---------------------------------------------------------------- health (#142)
+
+/// An app's page that keeps failing this long (seconds) is taken for changed: takeover pauses.
+pub const BROKEN_AFTER_S: u64 = 60;
+
+/// Whether Teko can still read an app's page. A page loading or a short network cut fails a few
+/// reads; only failing for `BROKEN_AFTER_S` in a row pauses it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Health {
+    failing_since: Option<u64>,
+    pub paused: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HealthChange {
+    Paused,
+    Resumed,
+}
+
+impl Health {
+    /// One read at `now` (seconds): `ok` or not. Returns a change to tell the person about.
+    pub fn record(&mut self, ok: bool, now: u64) -> Option<HealthChange> {
+        if ok {
+            self.failing_since = None;
+            if self.paused {
+                self.paused = false;
+                return Some(HealthChange::Resumed);
+            }
+            return None;
+        }
+        let since = *self.failing_since.get_or_insert(now);
+        if !self.paused && now.saturating_sub(since) >= BROKEN_AFTER_S {
+            self.paused = true;
+            return Some(HealthChange::Paused);
+        }
+        None
+    }
+}
+
 // ---------------------------------------------------------------- rules (#123)
 
 /// What Teko does when someone writes first.
@@ -634,6 +673,20 @@ mod tests {
         ));
         assert!(text.contains("filename=\"CV _final_.pdf\"\r\n"));
         assert!(text.ends_with("\r\n\r\n%PDF\r\n--XyZ--\r\n"));
+    }
+
+    #[test]
+    fn a_page_that_keeps_failing_pauses_once_and_resumes_on_a_good_read() {
+        let mut h = Health::default();
+        assert_eq!(h.record(false, 100), None);
+        assert_eq!(h.record(true, 130), None, "a short failure is forgotten");
+        assert_eq!(h.record(false, 200), None);
+        assert_eq!(h.record(false, 259), None);
+        assert_eq!(h.record(false, 260), Some(HealthChange::Paused));
+        assert!(h.paused);
+        assert_eq!(h.record(false, 400), None, "said once");
+        assert_eq!(h.record(true, 401), Some(HealthChange::Resumed));
+        assert!(!h.paused);
     }
 
     #[test]

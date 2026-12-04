@@ -435,12 +435,50 @@ pub fn start(app: &AppHandle) {
                     app: &app,
                     id: a.id,
                 };
-                if let Err(e) = look(&app, &s, a.id, &page) {
-                    log(&format!("convo: {} look failed: {e}", a.id));
-                }
+                let ok = look(&app, &s, a.id, &page)
+                    .map_err(|e| log(&format!("convo: {} look failed: {e}", a.id)))
+                    .is_ok();
+                health(&app, a.id, ok);
             }
         }
     });
+}
+
+/// Tracks whether each app's page can still be read (#142); tells the person once when one
+/// stops working for a minute, and again when it works.
+fn health(app: &AppHandle, id: &'static str, ok: bool) {
+    static HEALTH: Mutex<Vec<(&'static str, convo::Health)>> = Mutex::new(Vec::new());
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let change = {
+        let mut all = HEALTH.lock().unwrap_or_else(|e| e.into_inner());
+        let i = match all.iter().position(|(a, _)| *a == id) {
+            Some(i) => i,
+            None => {
+                all.push((id, convo::Health::default()));
+                all.len() - 1
+            }
+        };
+        all[i].1.record(ok, now)
+    };
+    let words = match change {
+        Some(convo::HealthChange::Paused) => format!(
+            "{} changed and Teko can't read it any more, so Teko stopped answering there. Teko will tell you when it works again.",
+            app_name(id)
+        ),
+        Some(convo::HealthChange::Resumed) => format!("{} works again for Teko.", app_name(id)),
+        None => return,
+    };
+    log(&format!("convo: {id} health {change:?}"));
+    use tauri_plugin_notification::NotificationExt;
+    let _ = app
+        .notification()
+        .builder()
+        .title("Teko")
+        .body(&words)
+        .show();
+    phone(app, words, 0);
 }
 
 /// The daily digest (#123): once a day after `convo_digest_at`, what Teko said for the person.
@@ -533,6 +571,10 @@ fn look(
     }
     // Signed in: the window goes back off screen, out of the taskbar.
     crate::convo_web::park(app, id);
+    // A signed-in account always lists chats: none means the page changed under the adapter.
+    if page.chats()?.is_empty() {
+        return Err("no chat list on the page".into());
+    }
     let unread = page.unread()?;
     let quiet = convo::in_window(
         teko_win::control::local_seconds_of_day(),

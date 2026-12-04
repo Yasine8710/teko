@@ -1,0 +1,10 @@
+# Conversations follow-ups #141-#151 (2026-12-04)
+
+Owner asked for more ideas on conversation takeover, then: "don't do 12 (SMS, Signal, Discord) and do all the others". Filed as #141-#151, built one by one like #119-#130.
+
+## #141 Live check of Telegram and Messenger
+- Telegram and Messenger are off and signed out in Teko on the owner's PC (2026-12-04), so their adapters were only checked on fixtures. Needs the owner to turn them on in Settings > Conversations and sign in; then the read-only CDP probe (`TEKO_CONVO_DEBUG_PORT`) checks signedIn, chats, unread, current, lines, and the fixtures follow what differs.
+
+## #142 Broken adapter detection (0.44.0)
+- Every look records a read per app (`convo::Health`): ok, or failed (an adapter error, or a signed-in page with no chat list). Failing for 60 s in a row (a page loading or a short network cut does not count) pauses that app: a notification and a phone message say the app changed and Teko stopped answering there. The next good read resumes it and says so.
+- Limit: an adapter whose `signedIn()` breaks and says "signed out" looks signed out, not broken.

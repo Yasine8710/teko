@@ -552,3 +552,7 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Say "focus for 2 minutes": a green pill "Focus time" counts down at the top centre.
 - [ ] Have someone write to you on a Conversations app meanwhile: no card and no phone message. When the time ends: chime, a notification "1 chat waited for you", then the card.
 - [ ] "stop focus" (or Stop on the pill) ends it at once without the chime; held cards show.
+
+## First-run tour (0.43.0, #130)
+- [ ] Settings > About > Tutorial, go through the practice: four tour cards follow, each with your shortcut as keys; Try it on the Finder card opens Finder; Skip the tour jumps to "You're all set".
+- [ ] Arabic and dark theme: the cards read right to left and stay readable.

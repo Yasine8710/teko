@@ -15,6 +15,7 @@ from test_bubble import FIXED, OPEN, OUT, SELECTION, STUB, diff_segs, serve, tak
 DEFAULTS = {
     "dock": "bottom_right", "show_pebble": True, "shortcut": "Ctrl+Alt+Space",
     "provider": "gemini", "model": "", "ui_lang": "en", "onboarded": False,
+    "command_shortcut": "Ctrl+Alt+G", "find_shortcut": "Ctrl+Alt+F", "chat_shortcut": "Alt+Q",
 }
 
 # save_settings echoes what it was given, like the real command.
@@ -77,7 +78,7 @@ def no_raw_keys(o):
 def test_flow_order_and_dots(browser, base):
     o = Onboarding(browser, base)
     assert o.shown() == ["hello"]
-    assert o.page.locator("#dots i").count() == 6
+    assert o.page.locator("#dots i").count() == 7
     no_raw_keys(o)
     o.shot("30-onboarding-hello.png")
     o.next()
@@ -176,7 +177,7 @@ def test_practice_three_tasks_stream_diff_and_never_touch_other_apps(browser, ba
     assert run["action"] == {"kind": "ask", "question": "what does moved mean?"}
     o.emit("practice://done", {"id": run["id"], "text": "It means rescheduled.", "diff": None})
     o.page.click("#task-next")
-    assert o.shown() == ["done"]
+    assert o.shown() == ["tour"]
     # The practice only ever uses these commands: nothing that captures, pastes or sends keys.
     used = {c for c, _ in o.page.evaluate("__calls")}
     assert used <= {"get_settings", "save_settings", "practice_run"}, used
@@ -214,11 +215,41 @@ def test_finish_calls_the_command_with_the_shortcut_shown(browser, base):
         rid = o.calls("practice_run")[-1]["id"]
         o.emit("practice://done", {"id": rid, "text": "ok", "diff": None})
         o.page.click("#task-next")
+    assert o.shown() == ["tour"]
+    o.page.click("#tour-skip")
     assert "Ctrl+Alt+Space" in o.text("#done-body")
     no_raw_keys(o)
     o.shot("36-onboarding-done.png")
     o.page.click("#finish")
     assert len(o.calls("finish_onboarding")) == 1
+
+
+def test_the_tour_shows_each_shortcut_and_tries_finder(browser, base):
+    o = Onboarding(browser, base, practice_run={"reject": "no_key"})
+    o.goto_step("practice")
+    for _ in range(3):
+        if o.visible("#question"):
+            o.page.fill("#question", "q")
+        o.page.click("#task-run")
+        o.page.click("#task-next")
+    assert o.shown() == ["tour"]
+    titles, keys = [], []
+    for i in range(4):
+        titles.append(o.text("#tour-title"))
+        keys.append(o.page.locator("#tour-keys kbd").all_inner_texts())
+        if i == 2:
+            assert o.visible("#tour-try")
+            o.page.click("#tour-try")
+            assert len(o.calls("finder_open")) == 1
+        else:
+            assert not o.visible("#tour-try")
+        no_raw_keys(o)
+        if i == 0:
+            o.shot("37-onboarding-tour.png")
+        o.page.click("#tour-next")
+    assert titles == ["Say what you want done", "Fix or ask about any text", "Find any file by describing it", "Chat from anywhere"]
+    assert keys[1] == ["Ctrl", "Alt", "Space"] and keys[3] == ["Alt", "Q"]
+    assert o.shown() == ["done"]
 
 
 def main():

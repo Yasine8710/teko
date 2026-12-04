@@ -10,6 +10,9 @@
     msg: "#main div[data-id]",
     msgWords: ".selectable-text",
     box: "#main footer div[contenteditable='true']",
+    // unverified (#151): a group's row, and the @ badge of a mention in it.
+    group: "[data-icon^='default-group'], [data-icon='group']",
+    mention: "[data-icon='mention'], [data-icon*='at-mention'], span[aria-label*='mention' i]",
     // unverified (#150): the play button of a voice note.
     voice: "span[data-icon='audio-play'], button[aria-label*='voice message' i]",
     send: "#main footer button[aria-label='Send'], #main footer span[data-icon='send'], #main footer span[data-icon='wds-ic-send-filled']",
@@ -20,7 +23,8 @@
     signedIn: () => !!K.q(S.list),
     unread: () => rows().filter((r) => K.q(S.unread, r)).map((r) => {
       const titled = K.qa(S.name, r);
-      return { key: nameOf(r), name: nameOf(r), preview: titled.length > 1 ? titled[titled.length - 1].getAttribute("title") ?? "" : K.words(r).split("\n").slice(-2, -1)[0] ?? "" };
+      const preview = titled.length > 1 ? titled[titled.length - 1].getAttribute("title") ?? "" : K.words(r).split("\n").slice(-2, -1)[0] ?? "";
+      return K.marks({ key: nameOf(r), name: nameOf(r), preview }, !!K.q(S.group, r), K.q(S.mention, r) || K.mentionWords.test(preview));
     }),
     chats: () => rows().map((r) => ({ key: nameOf(r), name: nameOf(r) })),
     current: () => K.words(K.q(S.head)) || null,

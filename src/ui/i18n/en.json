@@ -599,7 +599,7 @@
   "set.convo.digest": "Daily summary",
   "set.convo.digest.help": "At this time your phone gets what Teko said for you today. Clear it to turn it off.",
   "set.convo.rule_add": "A rule for one person",
-  "set.convo.rule_add.help": "Their name as the app shows it.",
+  "set.convo.rule_add.help": "Their name as the app shows it. In a group, Teko never answers on its own: with “Always answer” it answers only when you are mentioned or replied to.",
   "set.convo.rule_ph": "Name",
   "set.convo.always": "Always answer",
   "set.convo.never": "Never answer",

@@ -518,6 +518,9 @@ pub fn media_words(kind: &str, caption: &str, understood: Option<&str>) -> Strin
     }
 }
 
+/// What the AI is told in a group it answers for one mention (#151).
+pub const GROUP_GOAL: &str = "This is a group chat and the owner was mentioned or replied to. Answer only what was asked of the owner, in one short message, then set done. Do not join the rest of the conversation.";
+
 /// What the AI is asked about a photo someone sent.
 pub const PHOTO_SYSTEM: &str = "Someone sent this photo in a chat. Describe it in one or two short sentences for a person who cannot see it, including any text in it. Only the description.";
 

@@ -210,6 +210,8 @@ impl crate::convo::Page for WebPage<'_> {
                         .chars()
                         .take(200)
                         .collect(),
+                    group: u["group"].as_bool().unwrap_or(false),
+                    mentioned: u["mentioned"].as_bool().unwrap_or(false),
                 })
             })
             .collect())
@@ -226,6 +228,7 @@ impl crate::convo::Page for WebPage<'_> {
                     key: key.to_string(),
                     name: u["name"].as_str().unwrap_or(key).chars().take(80).collect(),
                     preview: String::new(),
+                    ..Default::default()
                 })
             })
             .collect())

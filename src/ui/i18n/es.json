@@ -599,7 +599,7 @@
   "set.convo.digest": "Resumen diario",
   "set.convo.digest.help": "A esta hora tu teléfono recibe lo que Teko dijo por ti hoy. Bórralo para desactivarlo.",
   "set.convo.rule_add": "Una regla para una persona",
-  "set.convo.rule_add.help": "Su nombre tal como lo muestra la app.",
+  "set.convo.rule_add.help": "Su nombre tal como lo muestra la app. En un grupo, Teko nunca responde por su cuenta: con «Responder siempre» solo responde cuando te mencionan o te responden.",
   "set.convo.rule_ph": "Nombre",
   "set.convo.always": "Responder siempre",
   "set.convo.never": "No responder nunca",

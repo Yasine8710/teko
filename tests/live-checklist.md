@@ -584,3 +584,6 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 ## Conversations: voice notes and photos (0.52.0, #150)
 - [ ] In each app, while Teko holds a chat, receive a voice note: the log says it was understood and Teko answers what was said. Receive a photo with and without a caption: Teko answers about it. Turn the switch off: Teko no longer reads them.
 - [ ] The voice note play-button selector of each adapter (`S.voice`) matches the live page.
+
+## Conversations: groups (0.53.0, #151)
+- [ ] In each app, a group message without a mention: no knock, no answer. Set the group to "Always answer", get mentioned or replied to: Teko answers once and lets go. Check `group` and `mentioned` are true in unread() on the live pages (WhatsApp, Messenger, Instagram selectors are guesses).

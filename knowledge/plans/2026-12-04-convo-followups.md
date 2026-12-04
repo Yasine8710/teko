@@ -38,3 +38,9 @@ Owner asked for more ideas on conversation takeover, then: "don't do 12 (SMS, Si
 - Only start and end times are parsed; titles, places and attendees never reach the AI. Free ("transparent") events such as holidays and cancelled ones are skipped. Repeats: daily, weekly with days, monthly, yearly, with count, until and excluded dates.
 - The AI gets the next 7 days of busy times and the rule: answer "are you free" from it, never accept or confirm (holding reply + ask_person).
 - Limits: a TZID time is read as local time (fine when the calendar and the PC share a zone); a moved single occurrence of a repeating event keeps its old time.
+
+## #150 Voice notes and photos (0.52.0)
+- Each adapter marks messages holding a voice note or a photo (an image drawn 80 px wide or more; avatars and emoji are smaller). The page reads them itself: a voice note is played just long enough for the app to load it, then decoded and resampled to 16 kHz mono WAV (works for Gemini, OpenAI-style and the local engine alike); a photo is scaled to 1024 px JPEG. Rust starts the read and polls for it (ExecuteScript can't wait for a promise), up to 25 s.
+- Before the AI answers, the newest 3 unread media messages are understood once each: voice through the same transcription as the voice command, photos described by the AI. The AI sees "[voice note] <words>" or "[photo: <description>] <caption>"; when that fails, "[a voice note Teko could not hear]" so it can say so instead of ignoring it.
+- Settings > Conversations > "Understand voice notes and photos" (on): the AI provider sees them.
+- Limits: the voice selectors are guesses until checked on signed-in pages (#141); playing a voice note may show the sender it was played; images on another domain (Instagram CDN) may refuse to be read and count as not seen.

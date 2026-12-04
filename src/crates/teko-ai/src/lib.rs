@@ -249,6 +249,14 @@ pub async fn post_json(
 
 /// GETs a small text resource (a download page, a `.sha256` file): (content type, text).
 /// Err on a failed request or a status other than 2xx; the text is cut at `max_bytes`.
+/// Bytes from standard base64; None when it is not.
+pub fn from_base64(s: &str) -> Option<Vec<u8>> {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD
+        .decode(s.trim())
+        .ok()
+}
+
 pub async fn get_text(
     url: &str,
     max_bytes: usize,

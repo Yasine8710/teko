@@ -896,6 +896,8 @@
   "set.convo.pstyle.add": "Add",
   "set.convo.draft": "Ask before each reply",
   "set.convo.draft.help": "Teko writes the reply but sends it only when you tap Send on your phone or here. You can change it first.",
+  "set.convo.media": "Understand voice notes and photos",
+  "set.convo.media.help": "Teko writes out voice notes and describes photos (your AI provider sees them) so it can answer them.",
   "set.convo.cal": "Your calendar",
   "set.convo.cal.help": "So Teko can answer “are you free Friday?”. Paste your calendar's private iCal address (Google Calendar: Settings > your calendar > Secret address in iCal format; Outlook: Settings > Calendar > Shared calendars > Publish). Teko reads only busy times, never titles, and never accepts a meeting for you. The address stays in Windows Credential Manager.",
   "set.convo.cal.ph": "https://…/basic.ics",

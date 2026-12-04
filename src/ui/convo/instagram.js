@@ -7,6 +7,7 @@
 (() => {
   const K = window.__tekoKit;
   const S = {
+    voice: "[aria-label='Play'][role='button'], audio", // unverified (#150)
     row: "div[role='button'][tabindex]",
     unreadWord: /^(unread|non lu|no leído|ungelesen|non letto|غير مقروءة)$/i,
     main: "[role='main']",
@@ -52,10 +53,12 @@
         .slice(-40)
         .map((e) => {
           const r = e.getBoundingClientRect();
-          return { mine: r.left - col.left > col.right - r.right, words: K.words(e) };
+          return K.line(e, r.left - col.left > col.right - r.right, K.words(e), S.voice);
         })
-        .filter((l) => l.words);
+        .filter((l) => l.words || l.media);
     },
+    mediaStart: (ref) => K.mediaStart(ref, S.voice),
+    mediaTake: (ref) => K.mediaTake(ref),
     send: (words) => K.type(K.q(S.box), words),
     submit: (press) => K.submit(K.q(S.box), K.qa("[role='button']").find((b) => S.sendWord.test((b.innerText ?? "").trim()) || S.sendWord.test(b.getAttribute("aria-label") ?? "")), press),
   };

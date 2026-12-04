@@ -106,6 +106,65 @@ def test_instagram(browser):
     typed_and_pressed(p, "[role='textbox']")
 
 
+MEDIA = """
+(async () => {
+  // A 0.5 s 44.1 kHz stereo tone as WAV (the page decodes it like a voice note's OGG).
+  const rate = 44100, n = rate / 2, dv = new DataView(new ArrayBuffer(44 + n * 4));
+  const tag = (o, s) => [...s].forEach((c, i) => dv.setUint8(o + i, c.charCodeAt(0)));
+  tag(0, "RIFF"); dv.setUint32(4, 36 + n * 4, true); tag(8, "WAVE"); tag(12, "fmt "); dv.setUint32(16, 16, true);
+  dv.setUint16(20, 1, true); dv.setUint16(22, 2, true); dv.setUint32(24, rate, true); dv.setUint32(28, rate * 4, true);
+  dv.setUint16(32, 4, true); dv.setUint16(34, 16, true); tag(36, "data"); dv.setUint32(40, n * 4, true);
+  for (let i = 0; i < n; i++) { const v = Math.sin(i / 10) * 8000; dv.setInt16(44 + i * 4, v, true); dv.setInt16(46 + i * 4, v, true); }
+  const audio = URL.createObjectURL(new Blob([dv.buffer], { type: "audio/wav" }));
+  const c = document.createElement("canvas"); c.width = 1600; c.height = 900;
+  const g = c.getContext("2d"); g.fillStyle = "#c33"; g.fillRect(0, 0, 1600, 900);
+  const photo = await new Promise((r) => c.toBlob((b) => r(URL.createObjectURL(b)), "image/png"));
+  const main = document.querySelector("#main");
+  const add = (id, html) => { const d = document.createElement("div"); d.setAttribute("data-id", id); d.innerHTML = html; main.append(d); };
+  add("false_v", `<audio src="${audio}"></audio>`);
+  add("false_p", `<img src="${photo}" style="width:240px;height:135px"><span class="selectable-text">look at this</span>`);
+  add("true_p", `<img src="${photo}" style="width:240px;height:135px">`);
+  add("false_e", `<img src="${photo}" style="width:20px;height:20px"><span class="selectable-text">tiny emoji only</span>`);
+})()
+"""
+
+
+def take(p, ref):
+    assert t(p, f"mediaStart({ref!r})") is True
+    for _ in range(100):
+        v = t(p, f"mediaTake({ref!r})")
+        if v:
+            return v
+        p.wait_for_timeout(100)
+    raise AssertionError("media never came")
+
+
+def test_voice_notes_and_photos_are_read_in_the_page(browser):
+    import base64
+    import struct
+
+    p = adapter(browser, "whatsapp", "/")
+    p.evaluate(MEDIA)
+    lines = t(p, "lines()")[4:]
+    assert [(l["mine"], l["words"], l.get("media")) for l in lines] == [
+        (False, "", "voice"),
+        (False, "look at this", "photo"),
+        (True, "", "photo"),
+        (False, "tiny emoji only", None),
+    ], lines
+    voice = take(p, lines[0]["ref"])
+    wav = base64.b64decode(voice["b64"])
+    assert voice["mime"] == "audio/wav" and wav[:4] == b"RIFF"
+    channels, rate = struct.unpack("<HI", wav[22:28])
+    assert (channels, rate) == (1, 16000), "16 kHz mono for every transcriber"
+    assert abs(len(wav) - 44 - 16000) < 400, "half a second"
+    photo = take(p, lines[1]["ref"])
+    jpg = base64.b64decode(photo["b64"])
+    assert photo["mime"] == "image/jpeg" and jpg[:2] == b"\xff\xd8"
+    assert t(p, "mediaStart('nope')") is False, "a line that is gone"
+    assert not p.errors, p.errors
+
+
 def test_a_signed_out_page_says_so(browser):
     p = adapter(browser, "instagram", "/accounts/login/")
     assert t(p, "signedIn()") is False

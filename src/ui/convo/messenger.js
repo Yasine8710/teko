@@ -3,6 +3,7 @@
 (() => {
   const K = window.__tekoKit;
   const S = {
+    voice: "[aria-label='Play'][role='button'], audio", // unverified (#150)
     row: "a[href*='/messages/t/'], a[href*='/messages/e2ee/t/']",
     unread: "[aria-label*='Unread' i], [aria-label*='non lu' i]",
     pane: "div[role='main']",
@@ -22,8 +23,10 @@
     lines() {
       const pane = K.q(S.pane);
       if (!pane) return [];
-      return K.qa(S.msg).slice(-40).map((m) => ({ mine: K.onRight(m, pane), words: K.words(m) })).filter((l) => l.words);
+      return K.qa(S.msg).slice(-40).map((m) => K.line(m, K.onRight(m, pane), K.words(m), S.voice)).filter((l) => l.words || l.media);
     },
+    mediaStart: (ref) => K.mediaStart(ref, S.voice),
+    mediaTake: (ref) => K.mediaTake(ref),
     send: (words) => K.type(K.q(S.box), words),
     submit: (press) => K.submit(K.q(S.box), K.q(S.send), press),
   };

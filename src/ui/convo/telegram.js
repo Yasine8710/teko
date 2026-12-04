@@ -9,6 +9,7 @@
     preview: ".row-subtitle, .dialog-subtitle",
     head: ".chat-info .peer-title",
     msg: ".bubbles .bubble[data-mid]",
+    voice: ".audio-toggle, audio-element", // unverified (#150)
     msgWords: ".message .translatable-message, .message",
     box: ".input-message-input[contenteditable='true']",
     send: ".btn-send",
@@ -24,8 +25,10 @@
     lines: () => K.qa(S.msg).slice(-40).map((m) => {
       const w = K.q(S.msgWords, m)?.cloneNode(true);
       w?.querySelectorAll(".time, .reactions").forEach((t) => t.remove());
-      return { mine: m.classList.contains("is-out"), words: K.words(w) };
-    }).filter((l) => l.words),
+      return K.line(m, m.classList.contains("is-out"), K.words(w), S.voice);
+    }).filter((l) => l.words || l.media),
+    mediaStart: (ref) => K.mediaStart(ref, S.voice),
+    mediaTake: (ref) => K.mediaTake(ref),
     send: (words) => K.type(K.q(S.box), words),
     submit: (press) => K.submit(K.q(S.box), K.q(S.send), press),
   };

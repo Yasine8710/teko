@@ -1158,6 +1158,7 @@ def test_conversations_drafts_for_everyone_or_one_person(browser, base):
     assert not s.page.is_checked("#convo_draft")
     s.page.click("#convo_draft")
     assert last_save(s, 1)["convo_draft"] is True
+    assert s.page.is_checked("#convo_media"), "voice notes and photos are understood by default"
     # One rule per person: a draft rule replaces Sara's "always".
     s.page.select_option("#rule-app", "whatsapp")
     s.page.fill("#rule-name", "Sara")

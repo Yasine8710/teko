@@ -26,6 +26,8 @@ const AWAY: (i32, i32) = (-32000, -32000);
 const SIZE: (f64, f64) = (1200.0, 820.0);
 /// How long one script may take before the page counts as stuck.
 const EVAL_WAIT: Duration = Duration::from_secs(10);
+/// How long a voice note or photo may take to load and convert in the page.
+const MEDIA_WAIT: Duration = Duration::from_secs(25);
 /// How long a typed message may take to leave the box, and the time between two presses.
 const SEND_WAIT: Duration = Duration::from_secs(4);
 const PRESS_GAP: Duration = Duration::from_millis(400);
@@ -256,9 +258,38 @@ impl crate::convo::Page for WebPage<'_> {
                 Some(convo::Line {
                     mine: l["mine"].as_bool().unwrap_or(false),
                     words: l["words"].as_str()?.to_string(),
+                    media: l["media"].as_str().map(str::to_string),
+                    id: l["ref"].as_str().unwrap_or_default().to_string(),
                 })
             })
+            // The person's own photos and voice notes: not words Teko could have sent.
+            .filter(|l| !(l.mine && l.words.is_empty()))
             .collect())
+    }
+    /// Reads a voice note or photo in the page (it may have to load): up to MEDIA_WAIT.
+    fn media(&self, id: &str) -> Result<Option<crate::convo::Media>, String> {
+        let r = serde_json::to_string(id).unwrap_or_default();
+        if self.call(&format!("mediaStart({r})"))?.as_bool() != Some(true) {
+            return Ok(None);
+        }
+        let until = Instant::now() + MEDIA_WAIT;
+        while Instant::now() < until {
+            let v = self.call(&format!("mediaTake({r})"))?;
+            if let Some(e) = v["err"].as_str() {
+                return Err(format!("media: {e}"));
+            }
+            if let (Some(kind), Some(mime), Some(b64)) =
+                (v["kind"].as_str(), v["mime"].as_str(), v["b64"].as_str())
+            {
+                return Ok(Some(crate::convo::Media {
+                    kind: kind.into(),
+                    mime: mime.into(),
+                    b64: b64.into(),
+                }));
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        Err("media: the page took too long".into())
     }
     fn home(&self) -> Result<(), String> {
         self.call("home()").map(|_| ())

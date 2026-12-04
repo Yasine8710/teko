@@ -19,6 +19,7 @@ pub mod history;
 pub mod languages;
 pub mod life;
 pub mod local_voice;
+pub mod meeting;
 pub mod memory;
 pub mod office;
 pub mod region;

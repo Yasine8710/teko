@@ -93,6 +93,8 @@ pub enum Step {
         minutes: Option<u32>,
         app: Option<String>,
     },
+    /// Meeting notes: start (true) records the call until stop (false).
+    Meeting(bool),
     /// Show the person the way to `goal` on their screen (the Guide feature). `teko`: the person
     /// asked Teko to do it for them, so Teko presses the safe controls itself (Do it for me);
     /// otherwise Guide asks or follows the `guide_mode` setting.
@@ -359,6 +361,11 @@ impl Step {
                 }
             }
             "lock" => Step::Lock,
+            "meeting" => match a["action"].as_str() {
+                Some("start") => Step::Meeting(true),
+                Some("stop") => Step::Meeting(false),
+                _ => return invalid("meeting action"),
+            },
             "catch_up" => Step::CatchUp,
             "remind" => {
                 let at = a["at"]
@@ -504,6 +511,8 @@ impl Step {
             Step::Keys(k) if k.ends_with("enter") || k.contains("delete") => Risk::Ask,
             // Teko writes to another person as the person.
             Step::TakeOver { .. } => Risk::Ask,
+            // Recording a call, other people included.
+            Step::Meeting(true) => Risk::Ask,
             _ => Risk::Safe,
         }
     }
@@ -563,6 +572,8 @@ impl Step {
                 }
             ),
             Step::Lock => "Lock the PC".into(),
+            Step::Meeting(true) => "Take notes of this meeting".into(),
+            Step::Meeting(false) => "Stop the meeting notes".into(),
             Step::CatchUp => "Tell you what you missed in your chats".into(),
             Step::Remind {
                 text,
@@ -937,6 +948,7 @@ pub fn prepare(
 
 fn risk_detail(step: &Step) -> String {
     match step {
+        Step::Meeting(true) => "Teko records your microphone and what the PC plays until you press Stop, then writes notes into Chat. Tell the others you are taking notes.".into(),
         Step::TakeOver { contact, .. } => format!(
             "Teko writes to {contact} as you until the conversation ends, you write in it yourself, or you press Stop."
         ),
@@ -971,6 +983,7 @@ pub fn declarations() -> Value {
         {"name": "files", "description": "Work with a file found by name on this PC: open it, show it in its folder, rename it, or move it to the Recycle Bin. Never invent paths.", "parameters": {"type": "object", "properties": {"query": s("part of the file name"), "action": {"type": "string", "enum": ["open", "reveal", "rename", "recycle"]}, "new_name": s("only for rename")}, "required": ["query", "action"]}},
         {"name": "timer", "description": "Start a timer.", "parameters": {"type": "object", "properties": {"seconds": {"type": "integer"}, "label": s("what it is for")}, "required": ["seconds"]}},
         {"name": "lock", "description": "Lock the PC.", "parameters": {"type": "object", "properties": {}}},
+        {"name": "meeting", "description": "Take notes of a meeting or call: start records the person's microphone and what the PC plays, stop ends it and writes a summary with action items into Chat (\"take notes of this meeting\", \"record this call and summarize it\", \"stop the notes\").", "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["start", "stop"]}}, "required": ["action"]}},
         {"name": "catch_up", "description": "Tell the person what they missed in their WhatsApp, Instagram, Messenger and Telegram chats (\"what did I miss\", \"any new messages?\", \"who wrote to me\").", "parameters": {"type": "object", "properties": {}}},
         {"name": "remind", "description": "Remind the person of something later: at a time of day, after some minutes, or when a program is opened (\"remind me to call Karim at 6\" is at 18:00 unless they said morning, \"in 20 minutes\", \"when I open VS Code, show my todo\"). For a plain countdown with no message use timer.", "parameters": {"type": "object", "properties": {"text": s("what to remind them of, short, in their words"), "at": s("local time of day, 24 h HH:MM"), "in_minutes": {"type": "integer"}, "app": s("the program, as the person named it")}, "required": ["text"]}},
         {"name": "highlight", "description": "Let the person mark something on their screen with the pointer and then say or pick what to do with it (\"highlight this\", \"let me show you something\", \"mark this on my screen\").", "parameters": {"type": "object", "properties": {}}},
@@ -1033,6 +1046,20 @@ mod tests {
                 "{bad}"
             );
         }
+    }
+
+    #[test]
+    fn meeting_notes_start_only_after_a_yes() {
+        let p = Plan::from_calls(&[
+            heard(),
+            call("meeting", json!({"action": "start"})),
+            call("meeting", json!({"action": "stop"})),
+        ])
+        .unwrap();
+        assert_eq!(p.steps[1], Step::Meeting(true));
+        assert_eq!(p.steps[1].risk(), Risk::Ask);
+        assert_eq!(p.steps[2].risk(), Risk::Safe);
+        assert!(Plan::from_calls(&[heard(), call("meeting", json!({"action": "pause"}))]).is_err());
     }
 
     #[test]
@@ -1548,6 +1575,7 @@ mod tests {
                 "files",
                 "timer",
                 "lock",
+                "meeting",
                 "catch_up",
                 "remind",
                 "highlight",

@@ -513,3 +513,9 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Say "remind me to call Karim at <a time 3 minutes from now>": it fires at that minute, once.
 - [ ] Say "when I open Notepad, remind me to write the list": nothing until Notepad comes to the front, then it fires once.
 - [ ] Settings > Voice > Reminders lists the waiting ones (time in your language, "When Notepad is open"); Delete removes one and it never fires. Quit and restart Teko: waiting reminders are still there and still fire.
+
+## Meeting notes (0.36.0, #121)
+- [ ] Say "take notes of this meeting": the card asks for a yes (and says to tell the others); after yes a red pill "Teko is taking notes" with a running clock sits at the top centre, over every window, and never takes the keyboard.
+- [ ] Play a video with speech for 2-3 minutes and say a few sentences yourself; press Stop on the pill: it says "Stopping...", disappears, and a notification says the notes are in Chat.
+- [ ] Alt+Q: a new chat named after the meeting holds the transcript ("Others" for the video, "You" for your words) and notes with Summary, Decisions and Action items; a follow-up question about the meeting works.
+- [ ] With the Telegram link on, the phone gets the title and the first summary line. Saying "stop the notes" instead of pressing Stop does the same. A meeting where nobody speaks gives "Teko heard nobody speak" and no chat.

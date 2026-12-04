@@ -1067,6 +1067,8 @@ fn run_step(
             Ok(step.describe())
         }
         Step::Lock => control::lock().map(|_| "Locked the PC".into()),
+        Step::Meeting(true) => crate::meeting::start(app),
+        Step::Meeting(false) => crate::meeting::stop(),
         Step::Remind {
             text,
             at,

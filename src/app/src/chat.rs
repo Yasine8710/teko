@@ -93,6 +93,23 @@ impl ChatState {
             Ok(t.id)
         })
     }
+
+    /// A chat named `title` with one exchange (meeting notes: the transcript, then the notes).
+    pub(crate) fn create_titled(
+        &self,
+        s: &Settings,
+        title: &str,
+        user: &str,
+        answer: &str,
+    ) -> Result<i64, String> {
+        let model = stored_model(&s.provider, &s.model);
+        self.with_store(|st| {
+            let t = st.new_thread(title, &model)?;
+            st.add_message(t.id, "user", user, &Value::Null)?;
+            st.add_message(t.id, "assistant", answer, &Value::Null)?;
+            Ok(t.id)
+        })
+    }
 }
 
 // ---------- pure helpers ----------

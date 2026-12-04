@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Teko is taking notes</title>
+<link rel="stylesheet" href="theme.css">
+<style>
+  html, body { margin: 0; background: transparent; font-family: var(--font); color: var(--text); overflow: hidden; }
+  body { height: 100vh; display: flex; align-items: center; justify-content: center; }
+  .pill { display: inline-flex; align-items: center; gap: 10px; background: var(--card); border: 1px solid var(--oops-soft); border-radius: 99px; padding: 6px 6px 6px 14px; box-shadow: var(--shadow-card); font: 600 13px var(--font); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--oops); animation: pulse 1.4s infinite; }
+  @keyframes pulse { 50% { opacity: 0.3; } }
+  @media (prefers-reduced-motion: reduce) { .dot { animation: none; } }
+  #clock { font-variant-numeric: tabular-nums; color: var(--muted, inherit); }
+  button { font: 600 12px var(--font); color: var(--oops); background: var(--oops-soft); border: 0; border-radius: 99px; padding: 6px 12px; cursor: pointer; }
+  button:focus-visible { outline: 2px solid var(--oops); outline-offset: 2px; }
+</style>
+<script type="module" src="lib/theme.js"></script>
+</head>
+<body>
+  <div class="pill" role="status">
+    <span class="dot" aria-hidden="true"></span>
+    <span id="words" data-i18n="meeting.on"></span>
+    <span id="clock">0:00</span>
+    <button id="stop" data-i18n="meeting.stop"></button>
+  </div>
+  <script type="module" src="lib/meeting.js"></script>
+</body>
+</html>

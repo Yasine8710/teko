@@ -21,6 +21,7 @@ mod local_voice;
 mod lock;
 #[cfg(test)]
 mod log_audit;
+mod meeting;
 mod memory;
 mod onboarding;
 mod pebble;
@@ -261,6 +262,8 @@ fn main() {
             memory::memory_update,
             memory::memory_enable,
             memory::memory_delete,
+            meeting::meeting_elapsed,
+            meeting::meeting_stop,
             remind::remind_list,
             remind::remind_delete,
             memory::memory_wipe,

@@ -241,12 +241,27 @@ impl Recorder {
         if input_muted(device.as_deref()) == Some(true) {
             return Err(AudioError::Muted);
         }
+        Self::spawn(Source::Mic(device), on_level)
+    }
+
+    /// What the PC plays (the other people in a call), through WASAPI loopback on the default
+    /// speakers. While nothing plays, Windows sends no packets, so a quiet stretch is shorter
+    /// than the wall clock, not silent samples.
+    pub fn start_speakers(on_level: impl FnMut(f32) + Send + 'static) -> Result<Self, AudioError> {
+        let mut on_level = on_level;
+        Self::spawn(Source::Speakers, move |l, _| on_level(l))
+    }
+
+    fn spawn(
+        source: Source,
+        on_level: impl FnMut(f32, &[i16]) + Send + 'static,
+    ) -> Result<Self, AudioError> {
         let stop = Arc::new(AtomicBool::new(false));
         let (tx, rx) = mpsc::channel();
         let flag = stop.clone();
         let thread = thread::spawn(move || unsafe {
             let ok = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
-            let r = capture(device, &flag, Meter::new(on_level), &tx);
+            let r = capture(source, &flag, Meter::new(on_level), &tx);
             if ok {
                 CoUninitialize();
             }
@@ -286,16 +301,28 @@ impl Drop for Recorder {
     }
 }
 
-unsafe fn open(
-    device: Option<String>,
-) -> windows::core::Result<(IAudioClient, IAudioCaptureClient)> {
+/// Where a recording comes from.
+enum Source {
+    /// A microphone id from `list_input_devices`, or None for the default one.
+    Mic(Option<String>),
+    /// Loopback of the default speakers.
+    Speakers,
+}
+
+unsafe fn open(source: Source) -> windows::core::Result<(IAudioClient, IAudioCaptureClient)> {
     let en = enumerator()?;
-    let dev = match device {
+    let (dev, loopback) = match source {
         // A malformed id gives E_INVALIDARG; to the user it is the same missing mic.
-        Some(id) => en
-            .GetDevice(&HSTRING::from(id))
-            .map_err(|_| windows::core::Error::from(E_NOTFOUND))?,
-        None => en.GetDefaultAudioEndpoint(eCapture, eConsole)?,
+        Source::Mic(Some(id)) => (
+            en.GetDevice(&HSTRING::from(id))
+                .map_err(|_| windows::core::Error::from(E_NOTFOUND))?,
+            0,
+        ),
+        Source::Mic(None) => (en.GetDefaultAudioEndpoint(eCapture, eConsole)?, 0),
+        Source::Speakers => (
+            en.GetDefaultAudioEndpoint(eRender, eConsole)?,
+            AUDCLNT_STREAMFLAGS_LOOPBACK,
+        ),
     };
     let client: IAudioClient = dev.Activate(CLSCTX_ALL, None)?;
     let fmt = WAVEFORMATEX {
@@ -309,7 +336,7 @@ unsafe fn open(
     };
     client.Initialize(
         AUDCLNT_SHAREMODE_SHARED,
-        AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
+        AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY | loopback,
         2_000_000, // 200 ms buffer, polled every 10 ms
         0,
         &fmt,
@@ -341,12 +368,12 @@ unsafe fn drain(
 }
 
 unsafe fn capture(
-    device: Option<String>,
+    source: Source,
     stop: &AtomicBool,
     mut meter: Meter<impl FnMut(f32, &[i16])>,
     ready: &mpsc::Sender<Result<(), AudioError>>,
 ) -> Result<Vec<i16>, AudioError> {
-    let (client, cap) = match open(device) {
+    let (client, cap) = match open(source) {
         Ok(c) => c,
         Err(e) => {
             let e = AudioError::from(e);
@@ -497,6 +524,21 @@ mod tests {
     }
 
     /// Run by hand: `cargo test -p teko-win audio -- --ignored --nocapture`. Audio stays in memory.
+    #[test]
+    #[ignore = "records 1 s of what the real speakers play"]
+    fn records_the_speakers() {
+        let rec = Recorder::start_speakers(|_| {}).unwrap();
+        thread::sleep(Duration::from_millis(1000));
+        let w = rec.stop().unwrap();
+        // A WAV header, and at most one second of 16 kHz mono (none while nothing plays).
+        assert!(
+            w.len() >= 44 && w.len() <= 44 + 2 * SAMPLE_RATE as usize + 3200,
+            "{}",
+            w.len()
+        );
+        println!("speakers: {} bytes, peak {}", w.len(), wav_peak(&w));
+    }
+
     #[test]
     #[ignore = "records 1 s from the real default microphone"]
     fn records_one_second() {

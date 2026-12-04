@@ -98,6 +98,7 @@ Teko lives in your system tray and appears only when you call it. Kumo, a small 
 | **Screen tools** | Copy the text of any area (OCR), or highlight something on screen and ask about it (<kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>P</kbd>). |
 | **Read aloud** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>R</kbd> reads the selection with a read-along card. <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>T</kbd> translates it first. |
 | **Conversations** | Hand a WhatsApp, Instagram, Messenger or Telegram chat to Teko ("let Teko talk with Sara on WhatsApp"). It asks before taking a new chat, answers as you, and hands back the moment you write or press Stop. Ask "what did I miss?" for a short summary of your unread chats. Off by default (Settings > Conversations). |
+| **Meeting notes** | Say "take notes of this meeting": after your OK, Teko records your microphone and the call's sound (a red pill shows it), then writes a summary, decisions and action items into Chat. |
 | **Memory** | Teach Kumo short lines, like your tone or how you sign emails. Only the ones that fit go into a request. |
 | **Mascots** | Kumo (default), Pebble, Sprout, Nova and Mochi, each with moods, blinks and gestures. |
 | **Themes and languages** | Light, Dark or follow Windows. English, French, Arabic (right to left), Spanish and German. |
@@ -150,6 +151,7 @@ Every shortcut can be changed in **Settings > General**.
 - **Screen access only on request.** The screen is read only when you start a screen action, and the image goes only to your provider.
 - **Your OK for risky actions.** Voice commands never delete or change files without asking.
 - **Chats only on your yes.** Teko writes in a WhatsApp, Instagram, Messenger or Telegram chat only after you hand it over or say yes on its card or by phone. Message text is never logged.
+- **Meeting notes only when you start them.** A red pill stays on screen while Teko records; the audio is written down by your AI provider (or whisper on this PC) and never saved as sound.
 - **No analytics.** Crash reports are opt-in and never sent without a click.
 
 ## Development

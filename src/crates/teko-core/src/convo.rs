@@ -252,6 +252,18 @@ pub fn tidy_rule_settings(
     }
 }
 
+/// Whether Teko's replies in this chat wait for the person's Send (#145): every chat when
+/// `all`, else the people in `draft_for` ("app|folded name", like the rules).
+pub fn drafts(all: bool, draft_for: &[String], app: &str, name: &str) -> bool {
+    all || draft_for.contains(&rule_key(app, name))
+}
+
+/// Cleans the draft list like the rules; "never" wins over it.
+pub fn tidy_drafts(draft_for: &mut Vec<String>, never: &[String]) {
+    tidy_rules(draft_for);
+    draft_for.retain(|k| !never.contains(k));
+}
+
 // ---------------------------------------------------------------- Telegram bot (the phone)
 
 /// A bot token as BotFather gives it: digits, a colon, then 30+ of [A-Za-z0-9_-].
@@ -784,6 +796,19 @@ mod tests {
             digest(&["Sara (WhatsApp): she'll call tomorrow.".into()]).unwrap(),
             "Today Teko handled 1 conversation:\nSara (WhatsApp): she'll call tomorrow."
         );
+    }
+
+    #[test]
+    fn drafts_are_for_everyone_or_the_people_listed() {
+        let list = vec![rule_key("whatsapp", "Sara Ben Ali")];
+        assert!(drafts(false, &list, "whatsapp", "sara ben ali"));
+        assert!(!drafts(false, &list, "instagram", "Sara Ben Ali"));
+        assert!(drafts(true, &[], "telegram", "Anyone"));
+        let mut d = vec!["whatsapp|Sara".into(), "whatsapp|sara".into(), "x|y".into()];
+        tidy_drafts(&mut d, &["telegram|lina".into()]);
+        assert_eq!(d, ["whatsapp|sara"]);
+        tidy_drafts(&mut d, &["whatsapp|sara".into()]);
+        assert!(d.is_empty(), "never wins");
     }
 
     #[test]

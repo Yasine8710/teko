@@ -565,3 +565,6 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 
 ## Conversations: /stop from the phone (0.46.0, #144)
 - [ ] While Teko holds one or more chats, send "/stop" to the Teko bot on Telegram: the pill goes away and the phone says "Stopped. Teko let go of N chats."; with none held it says Teko wasn't talking in any chat.
+
+## Conversations: draft mode (0.47.0, #145)
+- [ ] Turn on "Ask before each reply", let someone write: the phone shows Teko's reply with Send and nothing goes out; tap Send and it goes. Next time change it in the card's box and press Enter: the changed words go.

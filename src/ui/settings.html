@@ -662,6 +662,10 @@
         <input type="text" id="convo_note_text" maxlength="120" placeholder="(my assistant Teko is replying for me)"></div>
       <div class="ctl"><input type="checkbox" id="convo_note"></div>
     </div>
+    <div class="row">
+      <div><label class="label" for="convo_draft" data-i18n="set.convo.draft"></label><div class="help" data-i18n="set.convo.draft.help"></div></div>
+      <div class="ctl"><input type="checkbox" id="convo_draft"></div>
+    </div>
     </div></div>
     <div class="grp convo-more"><h2 data-i18n="set.convo.rules"></h2><div class="gcard">
     <div class="row">
@@ -674,7 +678,7 @@
     </div>
     <div class="row">
       <div><label class="label" for="rule-name" data-i18n="set.convo.rule_add"></label><div class="help" data-i18n="set.convo.rule_add.help"></div></div>
-      <div class="ctl"><select id="rule-app" aria-label="App"></select><input type="text" id="rule-name" maxlength="80" autocomplete="off" data-i18n-placeholder="set.convo.rule_ph"><select id="rule-kind" aria-label="Rule"><option value="always" data-i18n="set.convo.always"></option><option value="never" data-i18n="set.convo.never"></option></select><button class="btn primary" id="rule-add" data-i18n="set.convo.rule_add.button"></button></div>
+      <div class="ctl"><select id="rule-app" aria-label="App"></select><input type="text" id="rule-name" maxlength="80" autocomplete="off" data-i18n-placeholder="set.convo.rule_ph"><select id="rule-kind" aria-label="Rule"><option value="always" data-i18n="set.convo.always"></option><option value="never" data-i18n="set.convo.never"></option><option value="draft" data-i18n="set.convo.draft_one"></option></select><button class="btn primary" id="rule-add" data-i18n="set.convo.rule_add.button"></button></div>
     </div>
     </div></div>
     <div class="grp convo-more"><div class="gcard" id="rule-list"></div></div>

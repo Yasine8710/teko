@@ -681,8 +681,12 @@ fn look(
         return Err("the chat could not be opened".into());
     }
     let cfg = crate::bubble::ai_config(s).map_err(|_| "no AI key".to_string())?;
-    // What Teko said to this person before, from the log (#148).
-    let memory = convo::past(&log_load(), id, &h.name, unix_secs());
+    // What Teko said to this person before, from the log (#148), and the person's week (#149).
+    let memory = format!(
+        "{}{}",
+        convo::past(&log_load(), id, &h.name, unix_secs()),
+        crate::calendar::for_ai()
+    );
     let mut think = |system: &str, chat: &str, on_reply: &mut dyn FnMut(&str)| -> Option<Turn> {
         let req = crate::bubble::ai_request(format!("{system}{memory}"), chat.to_string());
         let token = teko_ai::CancellationToken::new();

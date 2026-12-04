@@ -6,6 +6,7 @@ mod along;
 mod backup;
 mod brook;
 mod bubble;
+mod calendar;
 mod chat;
 mod cheatsheet;
 mod cliphist;
@@ -172,6 +173,9 @@ fn main() {
             convo::convo_stop_all,
             convo::convo_log,
             convo::convo_log_delete,
+            calendar::cal_status,
+            calendar::cal_set,
+            calendar::cal_forget,
             telegram::tg_set_token,
             telegram::tg_forget,
             telegram::tg_test,

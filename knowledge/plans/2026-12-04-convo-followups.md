@@ -25,3 +25,6 @@ Owner asked for more ideas on conversation takeover, then: "don't do 12 (SMS, Si
 - Each conversation Teko let go of after sending at least one message is logged on the PC (`conversations.json` next to the settings): who, app, when, the summary (the AI's, "You wrote in the chat yourself." or "You stopped Teko.") and every message Teko sent. Newest first, at most 200.
 - Settings > Conversations > "What Teko said for you": one row each, the messages behind a disclosure, Delete per row and Delete all.
 - Also fixed: the "A rule for one person" row squeezed its help to one word a line; it now wraps its controls under the label.
+
+## #147 A writing style per person (0.49.0)
+- Settings > Conversations > "A style for one person": app, name, style ("warm, short, Darija"). In that chat the contact's style replaces the global one; other chats keep the global one. One style per contact (adding again replaces it), at most 100.

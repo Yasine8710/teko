@@ -228,7 +228,10 @@ fn turn(
         }
     };
     let t = think(
-        &convo::system(&s.convo_style, &h.goal),
+        &convo::system(
+            convo::style_for(&s.convo_style, &s.convo_person_styles, h.app, &h.name),
+            &h.goal,
+        ),
         &convo::transcript(&h.name, &lines),
         &mut send_now,
     );

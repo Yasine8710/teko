@@ -571,3 +571,6 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 
 ## Conversations: log (0.48.0, #146)
 - [ ] After Teko handles a chat, Settings > Conversations > "What Teko said for you" shows it with the summary and the messages; Delete removes it, Delete all empties the list, and it survives a restart.
+
+## Conversations: style per person (0.49.0, #147)
+- [ ] Give one contact a style very unlike the global one (for example "formal, French"), let Teko answer them and someone else: each chat follows its own style.

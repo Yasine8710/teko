@@ -59,6 +59,10 @@
   .row.rule-add > div:first-child { flex: 1 1 220px; }
   .row.rule-add > .ctl { flex: 1 1 auto; flex-shrink: 1; min-width: 0; flex-wrap: wrap; justify-content: flex-end; }
   .row.rule-add #rule-name { flex: 1 1 120px; min-width: 0; }
+  /* App and name on one line, the style and Add under them. */
+  .row.pstyle-add > .ctl { display: grid; grid-template-columns: auto 1fr auto; width: 100%; }
+  #pstyle-name { grid-column: 2 / 4; min-width: 0; }
+  #pstyle-style { grid-column: 1 / 3; min-width: 0; }
   .mascots { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 10px; margin-top: 12px; }
   .mascot { font: inherit; color: var(--text); background: var(--surface-2); border: 2px solid var(--line); border-radius: 16px; padding: 10px 8px 12px; cursor: pointer; display: grid; gap: 4px; justify-items: center; text-align: center; transition: border-color 0.15s, box-shadow 0.15s; }
   .mascot:hover { border-color: var(--line-strong); }
@@ -662,6 +666,11 @@
       <div><label class="label" for="convo_style" data-i18n="set.convo.style"></label><div class="help" data-i18n="set.convo.style.help"></div>
         <textarea id="convo_style" rows="2" maxlength="600" data-i18n-placeholder="set.convo.style.ph"></textarea></div>
     </div>
+    <div class="row rule-add pstyle-add">
+      <div><label class="label" for="pstyle-name" data-i18n="set.convo.pstyle"></label><div class="help" data-i18n="set.convo.pstyle.help"></div></div>
+      <div class="ctl"><select id="pstyle-app" aria-label="App"></select><input type="text" id="pstyle-name" maxlength="80" autocomplete="off" data-i18n-placeholder="set.convo.rule_ph"><input type="text" id="pstyle-style" maxlength="600" autocomplete="off" data-i18n-placeholder="set.convo.pstyle.ph" aria-label="Style"><button class="btn primary" id="pstyle-add" data-i18n="set.convo.pstyle.add"></button></div>
+    </div>
+    <div id="pstyle-list"></div>
     <div class="row">
       <div><label class="label" for="convo_note" data-i18n="set.convo.note"></label><div class="help" data-i18n="set.convo.note.help"></div>
         <input type="text" id="convo_note_text" maxlength="120" placeholder="(my assistant Teko is replying for me)"></div>

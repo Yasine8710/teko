@@ -140,6 +140,45 @@ function renderRules() {
   }
 }
 
+/** Per-contact styles (#147): { key: "app|name", style } in convo_person_styles. */
+function renderPersonStyles() {
+  const box = $("pstyle-list");
+  box.replaceChildren();
+  for (const p of cur.convo_person_styles ?? []) {
+    const [app, name] = p.key.split("|");
+    const row = document.createElement("div");
+    row.className = "row pstyle";
+    const text = document.createElement("div");
+    const label = document.createElement("div");
+    label.className = "label";
+    label.textContent = `${name} \u00b7 ${CONVO_APPS.find(([id]) => id === app)?.[1] ?? app}`;
+    const help = document.createElement("div");
+    help.className = "help";
+    help.textContent = p.style;
+    text.append(label, help);
+    const ctl = document.createElement("div");
+    ctl.className = "ctl";
+    const del = document.createElement("button");
+    del.className = "btn pstyle-delete";
+    del.textContent = t("memory.delete");
+    del.setAttribute("aria-label", `${t("memory.delete")}: ${name}`);
+    del.addEventListener("click", () => save({ convo_person_styles: (cur.convo_person_styles ?? []).filter((x) => x.key !== p.key) }));
+    ctl.append(del);
+    row.append(text, ctl);
+    box.append(row);
+  }
+}
+
+function addPersonStyle() {
+  const name = $("pstyle-name").value.trim().toLowerCase().replace(/\s+/g, " ");
+  const style = $("pstyle-style").value.trim();
+  if (!name || !style) return;
+  const key = `${$("pstyle-app").value}|${name}`;
+  $("pstyle-name").value = "";
+  $("pstyle-style").value = "";
+  save({ convo_person_styles: [...(cur.convo_person_styles ?? []).filter((x) => x.key !== key), { key, style }] });
+}
+
 function addRule() {
   const name = $("rule-name").value.trim().toLowerCase().replace(/\s+/g, " ");
   if (!name) return;
@@ -171,10 +210,11 @@ function fillConvo() {
   for (const k of ["convo_auto_from", "convo_auto_to", "convo_digest_at"]) {
     if (document.activeElement !== $(k)) $(k).value = cur[k] ?? "";
   }
-  if (!$("rule-app").options.length) {
-    $("rule-app").replaceChildren(...CONVO_APPS.map(([id, name]) => new Option(name, id)));
+  for (const id of ["rule-app", "pstyle-app"]) {
+    if (!$(id).options.length) $(id).replaceChildren(...CONVO_APPS.map(([a, name]) => new Option(name, a)));
   }
   renderRules();
+  renderPersonStyles();
 }
 
 /** The phone: whether a bot is linked and the person's chat paired. */
@@ -1576,6 +1616,8 @@ async function main() {
     $(k).addEventListener("change", (e) => save({ [k]: e.target.value }));
   }
   $("rule-add").addEventListener("click", addRule);
+  $("pstyle-add").addEventListener("click", addPersonStyle);
+  $("pstyle-style").addEventListener("keydown", (e) => e.key === "Enter" && addPersonStyle());
   $("rule-name").addEventListener("keydown", (e) => e.key === "Enter" && addRule());
   $("tg-save").addEventListener("click", async () => {
     const token = $("tg-token").value.trim();

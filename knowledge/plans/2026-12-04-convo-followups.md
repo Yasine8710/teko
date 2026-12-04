@@ -44,3 +44,8 @@ Owner asked for more ideas on conversation takeover, then: "don't do 12 (SMS, Si
 - Before the AI answers, the newest 3 unread media messages are understood once each: voice through the same transcription as the voice command, photos described by the AI. The AI sees "[voice note] <words>" or "[photo: <description>] <caption>"; when that fails, "[a voice note Teko could not hear]" so it can say so instead of ignoring it.
 - Settings > Conversations > "Understand voice notes and photos" (on): the AI provider sees them.
 - Limits: the voice selectors are guesses until checked on signed-in pages (#141); playing a voice note may show the sender it was played; images on another domain (Instagram CDN) may refuse to be read and count as not seen.
+
+## #151 Groups only when mentioned (0.53.0)
+- Adapters mark a group row and whether the preview or a badge says the person was mentioned or replied to. Telegram's groups are known for sure (negative chat ids); WhatsApp, Messenger and Instagram use selector guesses to confirm on signed-in pages.
+- A group never gets a knock and quiet hours never open one. Only a group set to "Always answer" (by name, in "A rule for one person") is answered, and only for a mention or reply: Teko answers what was asked of the person in one message, then lets go and logs it.
+- Fail-safe: a group the adapter can't recognise looks like a person's chat, so the knock still asks first; a person's chat is never silenced by mistake. Risk to check live: a group set to "Always answer" whose group mark is missed would be answered for every message.

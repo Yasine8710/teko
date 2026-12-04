@@ -165,6 +165,22 @@ def test_voice_notes_and_photos_are_read_in_the_page(browser):
     assert not p.errors, p.errors
 
 
+def test_groups_carry_their_marks(browser):
+    p = adapter(browser, "telegram", "/k/")
+    # A group row (negative peer id) whose preview says the person was replied to.
+    p.evaluate("""(() => {
+      const row = document.querySelector("[data-peer-id='101']").cloneNode(true);
+      row.setAttribute("data-peer-id", "-55");
+      row.querySelectorAll("*").forEach((e) => e.getAttribute("data-peer-id") && e.setAttribute("data-peer-id", "-55"));
+      row.querySelector(".peer-title").textContent = "Family";
+      row.querySelector(".row-subtitle, .dialog-subtitle, .user-last-message").textContent = "Sam replied to you: are you coming?";
+      document.querySelector("[data-peer-id='101']").parentElement.append(row);
+    })()""")
+    u = {x["key"]: x for x in t(p, "unread()")}
+    assert u["101"] == {"key": "101", "name": "Lina", "preview": "running late?"}, "a person's chat has no marks"
+    assert u["-55"]["group"] is True and u["-55"]["mentioned"] is True, u["-55"]
+
+
 def test_a_signed_out_page_says_so(browser):
     p = adapter(browser, "instagram", "/accounts/login/")
     assert t(p, "signedIn()") is False

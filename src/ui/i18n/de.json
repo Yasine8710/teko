@@ -599,7 +599,7 @@
   "set.convo.digest": "Tagesübersicht",
   "set.convo.digest.help": "Um diese Zeit bekommt dein Handy, was Teko heute für dich geschrieben hat. Leer lassen schaltet sie aus.",
   "set.convo.rule_add": "Eine Regel für eine Person",
-  "set.convo.rule_add.help": "Ihr Name, wie die App ihn zeigt.",
+  "set.convo.rule_add.help": "Ihr Name, wie die App ihn zeigt. In einer Gruppe antwortet Teko nie von selbst: mit „Immer antworten“ nur, wenn du erwähnt wirst oder dir jemand antwortet.",
   "set.convo.rule_ph": "Name",
   "set.convo.always": "Immer antworten",
   "set.convo.never": "Nie antworten",

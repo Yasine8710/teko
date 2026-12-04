@@ -3,6 +3,7 @@
 (() => {
   const K = window.__tekoKit;
   const S = {
+    group: "[aria-label*='group' i], [aria-label*='groupe' i], [aria-label*='grupo' i], [aria-label*='gruppe' i]", // unverified (#151)
     voice: "[aria-label='Play'][role='button'], audio", // unverified (#150)
     row: "a[href*='/messages/t/'], a[href*='/messages/e2ee/t/']",
     unread: "[aria-label*='Unread' i], [aria-label*='non lu' i]",
@@ -15,7 +16,10 @@
   const nameOf = (r) => K.words(r).split("\n")[0] ?? "";
   window.__teko = {
     signedIn: () => !!K.q(S.row) || location.pathname.startsWith("/messages/t/"),
-    unread: () => K.qa(S.row).filter((r) => K.q(S.unread, r)).map((r) => ({ key: key(r), name: nameOf(r), preview: K.words(r).split("\n").slice(1).join(" ").slice(0, 120) })),
+    unread: () => K.qa(S.row).filter((r) => K.q(S.unread, r)).map((r) => {
+      const preview = K.words(r).split("\n").slice(1).join(" ").slice(0, 120);
+      return K.marks({ key: key(r), name: nameOf(r), preview }, !!K.q(S.group, r), K.mentionWords.test(preview));
+    }),
     chats: () => K.qa(S.row).map((r) => ({ key: key(r), name: nameOf(r) })),
     current: () => (location.pathname.match(/\/t\/([^/]+)/) ?? [])[1] ?? null,
     open: (k) => K.press(K.qa(S.row).find((r) => key(r) === k)),

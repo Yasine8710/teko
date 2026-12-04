@@ -1,6 +1,6 @@
 // Shared by every chat app adapter (conversation takeover). Rust sends this file and one app
 // file in front of each call (WebView2 ExecuteScript); together they define window.__teko:
-// signedIn(), unread() [{key, name, preview}], chats() [{key, name}] (every listed chat), current() key|null, open(key) bool,
+// signedIn(), unread() [{key, name, preview, group?, mentioned?}], chats() [{key, name}] (every listed chat), current() key|null, open(key) bool,
 // lines() [{mine, words, media?, ref?}], mediaStart(ref)/mediaTake(ref) (#150), send(words) bool (types only), submit(press) (see K.submit). Selectors live in each app file's S table, so a
 // site change is a one-line fix. Nothing here reads anything but the chat list and the open chat.
 window.__tekoKit = {
@@ -45,6 +45,12 @@ window.__tekoKit = {
       box.dispatchEvent(new KeyboardEvent(type, { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true }));
     }
   },
+  /** An unread() entry with the group marks (#151): only a group carries them. */
+  marks(entry, isGroup, mentioned) {
+    return isGroup ? { ...entry, group: true, mentioned: !!mentioned } : entry;
+  },
+  /** How the apps say the person was mentioned or replied to, in a chat list preview. */
+  mentionWords: /mentioned you|replied to you|vous a mentionn|vous a r[ée]pondu|te mencion|te respondi|hat dich erw[äa]hnt|hat dir geantwortet|أشار إليك|رد عليك/i,
   /** A voice note or a photo in a message (#150): "voice", "photo" or null. Avatars and emoji
    *  are small: a photo is an image drawn at least 80 px wide. */
   mediaOf(el, voiceSel) {

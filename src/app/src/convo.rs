@@ -30,11 +30,14 @@ const CARD: (f64, f64) = (320.0, 390.0);
 static WAKE: AtomicBool = AtomicBool::new(false);
 
 /// A chat with new messages, as the app's chat list shows it (not opened).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Unread {
     pub key: String,
     pub name: String,
     pub preview: String,
+    /// A group chat (#151): Teko answers it only when the person was mentioned or replied to.
+    pub group: bool,
+    pub mentioned: bool,
 }
 
 /// One chat app's page, as the engine needs it. `convo_web` pages in the app; a fake in tests.
@@ -98,6 +101,8 @@ struct Held {
     draft: Option<String>,
     /// What Teko heard in voice notes and saw in photos, by line id (#150); None: it couldn't.
     heard: Vec<(String, Option<String>)>,
+    /// A group chat taken for one mention (#151): Teko lets go after its answer.
+    group: bool,
     /// When the chat last changed, for SILENCE_DONE_S.
     moved: Instant,
     /// The lines seen last time, so the AI is asked only when something new came.
@@ -449,6 +454,7 @@ fn hold_named(
         pending: None,
         draft: None,
         heard: Vec::new(),
+        group: false,
         moved: Instant::now(),
         seen: Vec::new(),
     });
@@ -597,7 +603,7 @@ fn knocks(
     e: &mut Engine,
     id: &'static str,
     unread: &[Unread],
-    rule: &dyn Fn(&str) -> convo::Rule,
+    rule: &dyn Fn(&str, bool) -> convo::Rule,
 ) -> (Vec<Held>, Vec<u64>) {
     let still = |k: &str| unread.iter().any(|u| u.key == k);
     e.declined.retain(|(a, k)| *a != id || still(k));
@@ -615,13 +621,18 @@ fn knocks(
         if known {
             continue;
         }
-        let r = rule(&u.name);
+        let r = rule(&u.name, u.group);
         if r == convo::Rule::Never {
             e.declined.push((id, u.key.clone()));
             continue;
         }
-        let given =
-            r == convo::Rule::Always || e.allowed.iter().any(|(a, k)| *a == id && *k == u.key);
+        // A group: never a knock; one answer when the person is mentioned in a group set to
+        // "Always answer" (#151). Not declined, so the next mention is seen.
+        if u.group && !(u.mentioned && r == convo::Rule::Always) {
+            continue;
+        }
+        let given = r == convo::Rule::Always
+            || !u.group && e.allowed.iter().any(|(a, k)| *a == id && *k == u.key);
         e.next += 1;
         let h = Held {
             id: e.next,
@@ -631,12 +642,17 @@ fn knocks(
             phase: if given { Phase::Active } else { Phase::Asking },
             first: u.preview.clone(),
             ask: None,
-            goal: String::new(),
+            goal: if u.group {
+                convo::GROUP_GOAL.to_string()
+            } else {
+                String::new()
+            },
             sent: Vec::new(),
             tg_msg: 0,
             pending: None,
             draft: None,
             heard: Vec::new(),
+            group: u.group,
             moved: Instant::now(),
             seen: Vec::new(),
         };
@@ -667,7 +683,10 @@ fn look(
         &s.convo_auto_from,
         &s.convo_auto_to,
     );
-    let rule = |name: &str| convo::rule_for(&s.convo_always, &s.convo_never, quiet, id, name);
+    // Quiet hours never open a group: only its own "Always answer" rule does.
+    let rule = |name: &str, group: bool| {
+        convo::rule_for(&s.convo_always, &s.convo_never, quiet && !group, id, name)
+    };
     let (new, gone) = knocks(&mut engine(), id, &unread, &rule);
     for g in gone {
         log(&format!("convo: a knock on {id} was answered in the app"));
@@ -789,6 +808,11 @@ fn look(
     }
     let out = out?;
     match out {
+        // A group mention is answered once (#151).
+        Outcome::Going if h.group && h.sent.len() > before => {
+            log("convo: answered a mention in a group, Teko let go");
+            finish(app, h.id, "Answered a mention in the group.");
+        }
         Outcome::Going => {}
         Outcome::Quiet => finish(app, h.id, ""),
         Outcome::HandedBack => {
@@ -1451,6 +1475,7 @@ mod tests {
             key: name.into(),
             name: name.into(),
             preview: preview.into(),
+            ..Default::default()
         };
         let wa = Inbox(
             Ok(true),
@@ -1483,6 +1508,7 @@ mod tests {
             key: k.into(),
             name: n.into(),
             preview: String::new(),
+            ..Default::default()
         };
         let chats = [
             chat("k1", "Sara Ben Ali"),
@@ -1530,6 +1556,7 @@ mod tests {
             pending: None,
             draft: None,
             heard: Vec::new(),
+            group: false,
             moved: Instant::now(),
             seen: Vec::new(),
         }
@@ -1553,12 +1580,53 @@ mod tests {
     }
 
     #[test]
+    fn a_group_is_answered_only_for_a_mention_and_only_when_allowed() {
+        let g = |k: &str, mentioned: bool| Unread {
+            key: k.into(),
+            name: k.into(),
+            preview: "@you are you coming?".into(),
+            group: true,
+            mentioned,
+        };
+        let rule = |n: &str, _: bool| match n {
+            "Family" => convo::Rule::Always,
+            _ => convo::Rule::Ask,
+        };
+        let mut e = Engine::default();
+        let (new, _) = knocks(
+            &mut e,
+            "whatsapp",
+            &[g("Family", false), g("Team", true)],
+            &rule,
+        );
+        assert!(
+            new.is_empty(),
+            "no knock for a group, mentioned or not, unless allowed"
+        );
+        assert!(e.declined.is_empty(), "a later mention is still seen");
+        let (new, _) = knocks(&mut e, "whatsapp", &[g("Family", true)], &rule);
+        assert_eq!(new.len(), 1);
+        assert_eq!(new[0].phase, Phase::Active);
+        assert!(new[0].group && new[0].goal == convo::GROUP_GOAL);
+        // A person's chat is untouched.
+        let one = Unread {
+            key: "Sara".into(),
+            name: "Sara".into(),
+            preview: "hi".into(),
+            ..Default::default()
+        };
+        let (new, _) = knocks(&mut e, "whatsapp", &[one], &rule);
+        assert_eq!(new[0].phase, Phase::Asking);
+    }
+
+    #[test]
     fn a_knock_goes_away_once_the_chat_is_read_in_the_app() {
-        let ask = |_: &str| convo::Rule::Ask;
+        let ask = |_: &str, _: bool| convo::Rule::Ask;
         let u = |k: &str| Unread {
             key: k.into(),
             name: k.into(),
             preview: "hi".into(),
+            ..Default::default()
         };
         let mut e = Engine {
             next: 10,
@@ -1586,8 +1654,9 @@ mod tests {
             key: n.into(),
             name: n.into(),
             preview: "hi".into(),
+            ..Default::default()
         };
-        let rule = |name: &str| match name {
+        let rule = |name: &str, _: bool| match name {
             "Mom" => convo::Rule::Always,
             "Karim" => convo::Rule::Never,
             _ => convo::Rule::Ask,
@@ -1617,8 +1686,9 @@ mod tests {
             key: "ysn".into(),
             name: "Ysn".into(),
             preview: "aloo?".into(),
+            ..Default::default()
         };
-        let ask = |_: &str| convo::Rule::Ask;
+        let ask = |_: &str, _: bool| convo::Rule::Ask;
         let mut e = Engine::default();
         e.allowed.push(("whatsapp", "ysn".into()));
         let (new, gone) = knocks(&mut e, "whatsapp", std::slice::from_ref(&u), &ask);

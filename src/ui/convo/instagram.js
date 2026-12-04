@@ -7,6 +7,7 @@
 (() => {
   const K = window.__tekoKit;
   const S = {
+    group: "[aria-label*='group' i], [aria-label*='groupe' i], [aria-label*='grupo' i], [aria-label*='gruppe' i]", // unverified (#151)
     voice: "[aria-label='Play'][role='button'], audio", // unverified (#150)
     row: "div[role='button'][tabindex]",
     unreadWord: /^(unread|non lu|no leído|ungelesen|non letto|غير مقروءة)$/i,
@@ -32,7 +33,10 @@
   };
   window.__teko = {
     signedIn: () => location.pathname.startsWith("/direct") && !document.querySelector("input[name='username']") && rows().length > 0,
-    unread: () => rows().filter((r) => linesOf(r).some((l) => S.unreadWord.test(l))).map((r) => ({ key: nameOf(r), name: nameOf(r), preview: linesOf(r)[1] ?? "" })),
+    unread: () => rows().filter((r) => linesOf(r).some((l) => S.unreadWord.test(l))).map((r) => {
+      const preview = linesOf(r)[1] ?? "";
+      return K.marks({ key: nameOf(r), name: nameOf(r), preview }, !!K.q(S.group, r), K.mentionWords.test(preview));
+    }),
     chats: () => rows().map((r) => ({ key: nameOf(r), name: nameOf(r) })),
     current() {
       const col = column();

@@ -525,3 +525,9 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Write "send me my CV" (or a file name you have): the phone gets "Send CV.pdf to your phone?" with Yes and No; Yes sends the file as a document; No sends nothing and says so.
 - [ ] Write "lock the PC": it locks. A file over 45 MB is refused with a clear message.
 - [ ] Reply to an old "conversation done" notification: nothing runs. A reply to a chat notification still goes to that chat.
+
+## Conversation rules (0.38.0, #123)
+- [ ] Settings > Conversations > Who Teko answers: add WhatsApp "<a contact>" Always answer. A new message from them: no card, Teko answers at once.
+- [ ] Add another contact as Never answer: their message brings no card and no reply until you read it yourself.
+- [ ] Set quiet hours around the current time: someone new writes and Teko answers without asking (a Never contact still gets nothing).
+- [ ] Set the daily summary 2 minutes from now after a conversation Teko finished: the phone gets "Today Teko handled 1 conversation" with its summary, once.

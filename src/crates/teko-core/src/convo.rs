@@ -75,6 +75,118 @@ pub fn tidy(apps: &mut Vec<String>, note: &mut String, style: &mut String) {
     *style = style.trim().chars().take(MAX_STYLE).collect();
 }
 
+// ---------------------------------------------------------------- rules (#123)
+
+/// What Teko does when someone writes first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rule {
+    /// The Knock card asks (the default).
+    Ask,
+    /// Teko answers without asking.
+    Always,
+    /// Teko never knocks for this chat.
+    Never,
+}
+
+/// At most this many per-contact rules.
+pub const MAX_RULES: usize = 100;
+
+/// A per-contact rule as kept in settings: "whatsapp|sara ben ali" (app id, folded name).
+pub fn rule_key(app: &str, name: &str) -> String {
+    format!("{app}|{}", fold(name))
+}
+
+/// The rule for a chat: Never wins, then Always, then the quiet hours (every new chat is
+/// answered without asking between `from` and `to`), else Ask.
+pub fn rule_for(
+    always: &[String],
+    never: &[String],
+    quiet_hours: bool,
+    app: &str,
+    name: &str,
+) -> Rule {
+    let k = rule_key(app, name);
+    if never.contains(&k) {
+        Rule::Never
+    } else if quiet_hours || always.contains(&k) {
+        Rule::Always
+    } else {
+        Rule::Ask
+    }
+}
+
+fn minutes(hhmm: &str) -> Option<i64> {
+    let (h, m) = hhmm.trim().split_once(':')?;
+    let (h, m): (i64, i64) = (h.parse().ok()?, m.parse().ok()?);
+    ((0..24).contains(&h) && (0..60).contains(&m)).then_some(h * 60 + m)
+}
+
+/// Whether `now_of_day` (local seconds since midnight) is inside from..to, which may run past
+/// midnight ("23:00" to "07:00"). Empty or equal ends: never.
+pub fn in_window(now_of_day: i64, from: &str, to: &str) -> bool {
+    let (Some(a), Some(b)) = (minutes(from), minutes(to)) else {
+        return false;
+    };
+    let now = now_of_day / 60;
+    match a.cmp(&b) {
+        std::cmp::Ordering::Less => a <= now && now < b,
+        std::cmp::Ordering::Greater => now >= a || now < b,
+        std::cmp::Ordering::Equal => false,
+    }
+}
+
+/// The daily digest is due: its time has come today and it was not sent today. `today` is any
+/// number that changes once a day (local midnight); `sent_on` the one it was last sent on.
+pub fn digest_due(now_of_day: i64, at: &str, today: i64, sent_on: i64) -> bool {
+    minutes(at).is_some_and(|m| now_of_day / 60 >= m) && sent_on != today
+}
+
+/// The digest text: what Teko said for the person today, one line per conversation.
+pub fn digest(done: &[String]) -> Option<String> {
+    (!done.is_empty()).then(|| {
+        format!(
+            "Today Teko handled {} conversation{}:\n{}",
+            done.len(),
+            if done.len() == 1 { "" } else { "s" },
+            done.join("\n")
+        )
+    })
+}
+
+/// Keeps rule lists usable: "app|name" with a known app and a name, no repeats, capped.
+fn tidy_rules(list: &mut Vec<String>) {
+    let mut out: Vec<String> = Vec::new();
+    for r in list.iter() {
+        let Some((a, n)) = r.split_once('|') else {
+            continue;
+        };
+        if app(a).is_some() && !fold(n).is_empty() {
+            let k = rule_key(a, n);
+            if !out.contains(&k) {
+                out.push(k);
+            }
+        }
+    }
+    out.truncate(MAX_RULES);
+    *list = out;
+}
+
+/// Cleans the rule lists and the times; a contact in both lists keeps Never.
+pub fn tidy_rule_settings(
+    always: &mut Vec<String>,
+    never: &mut Vec<String>,
+    times: &mut [&mut String],
+) {
+    tidy_rules(always);
+    tidy_rules(never);
+    always.retain(|k| !never.contains(k));
+    for t in times.iter_mut() {
+        if minutes(t).is_none() {
+            t.clear();
+        }
+    }
+}
+
 // ---------------------------------------------------------------- Telegram bot (the phone)
 
 /// A bot token as BotFather gives it: digits, a colon, then 30+ of [A-Za-z0-9_-].
@@ -522,6 +634,77 @@ mod tests {
         ));
         assert!(text.contains("filename=\"CV _final_.pdf\"\r\n"));
         assert!(text.ends_with("\r\n\r\n%PDF\r\n--XyZ--\r\n"));
+    }
+
+    #[test]
+    fn rules_pick_never_then_always_then_quiet_hours() {
+        let always = vec![rule_key("whatsapp", "Mom")];
+        let never = vec![rule_key("whatsapp", "Karim B.")];
+        assert_eq!(always[0], "whatsapp|mom");
+        assert_eq!(
+            rule_for(&always, &never, false, "whatsapp", " MOM "),
+            Rule::Always
+        );
+        assert_eq!(
+            rule_for(&always, &never, false, "instagram", "Mom"),
+            Rule::Ask,
+            "per app"
+        );
+        assert_eq!(
+            rule_for(&always, &never, true, "whatsapp", "karim b"),
+            Rule::Never
+        );
+        assert_eq!(
+            rule_for(&always, &never, true, "telegram", "Lina"),
+            Rule::Always
+        );
+        assert_eq!(
+            rule_for(&always, &never, false, "telegram", "Lina"),
+            Rule::Ask
+        );
+    }
+
+    #[test]
+    fn quiet_hours_may_run_past_midnight() {
+        let at = |h: i64, m: i64| h * 3600 + m * 60;
+        assert!(in_window(at(23, 30), "23:00", "07:00"));
+        assert!(in_window(at(6, 59), "23:00", "07:00"));
+        assert!(!in_window(at(7, 0), "23:00", "07:00"));
+        assert!(!in_window(at(12, 0), "23:00", "07:00"));
+        assert!(in_window(at(13, 0), "12:30", "14:00"));
+        assert!(!in_window(at(14, 0), "12:30", "14:00"));
+        assert!(!in_window(at(1, 0), "", "07:00"));
+        assert!(!in_window(at(1, 0), "07:00", "07:00"));
+    }
+
+    #[test]
+    fn the_digest_goes_once_a_day_after_its_time() {
+        assert!(!digest_due(20 * 3600, "21:00", 5, 4));
+        assert!(digest_due(21 * 3600, "21:00", 5, 4));
+        assert!(!digest_due(22 * 3600, "21:00", 5, 5), "already sent today");
+        assert!(!digest_due(22 * 3600, "", 5, 4), "off");
+        assert_eq!(digest(&[]), None);
+        assert_eq!(
+            digest(&["Sara (WhatsApp): she'll call tomorrow.".into()]).unwrap(),
+            "Today Teko handled 1 conversation:\nSara (WhatsApp): she'll call tomorrow."
+        );
+    }
+
+    #[test]
+    fn rule_settings_are_cleaned() {
+        let mut always = vec![
+            "whatsapp|Mom".into(),
+            "whatsapp|mom".into(),
+            "snapchat|x".into(),
+            "whatsapp| ".into(),
+            "telegram|Lina".into(),
+        ];
+        let mut never = vec!["telegram|lina".into(), "bad".into()];
+        let (mut from, mut to) = ("23:00".to_string(), "25:00".to_string());
+        tidy_rule_settings(&mut always, &mut never, &mut [&mut from, &mut to]);
+        assert_eq!(always, ["whatsapp|mom"]);
+        assert_eq!(never, ["telegram|lina"]);
+        assert_eq!((from.as_str(), to.as_str()), ("23:00", ""));
     }
 
     #[test]

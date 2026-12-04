@@ -27,6 +27,7 @@ mod onboarding;
 mod pebble;
 mod read_aloud;
 mod remind;
+mod routine;
 mod screen_tools;
 mod serve;
 mod settings_win;

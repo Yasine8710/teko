@@ -18,6 +18,12 @@ pub struct Reminder {
     /// The program as the person said it ("VS Code"): due when it is the window in front.
     #[serde(default)]
     pub app: Option<String>,
+    /// A saved routine to run instead of showing the text (#124).
+    #[serde(default)]
+    pub routine: Option<String>,
+    /// Comes back every day at the same time.
+    #[serde(default)]
+    pub daily: bool,
 }
 
 /// The next time `hh:mm` (24 h, local) comes, as Unix seconds. `now` is Unix seconds and
@@ -71,7 +77,19 @@ pub fn take_due(list: &mut Vec<Reminder>, now: i64, exe: &str, title: &str) -> V
                 .as_deref()
                 .is_some_and(|a| app_in_front(a, exe, title))
     };
-    let (out, keep): (Vec<_>, Vec<_>) = list.drain(..).partition(due);
+    let (out, mut keep): (Vec<_>, Vec<_>) = list.drain(..).partition(due);
+    // A daily one stays, set to its next time after now.
+    for r in out.iter().filter(|r| r.daily) {
+        if let Some(mut at) = r.at {
+            while at <= now {
+                at += DAY;
+            }
+            keep.push(Reminder {
+                at: Some(at),
+                ..r.clone()
+            });
+        }
+    }
     *list = keep;
     out
 }
@@ -146,12 +164,30 @@ mod tests {
     }
 
     #[test]
+    fn a_daily_reminder_fires_and_comes_back_tomorrow() {
+        let mut list = vec![Reminder {
+            id: 1,
+            text: "Run routine Morning".into(),
+            at: Some(1000),
+            app: None,
+            routine: Some("Morning".into()),
+            daily: true,
+        }];
+        let due = take_due(&mut list, 1000 + 2 * DAY + 5, "", "");
+        assert_eq!(due.len(), 1, "a missed day fires once, not three times");
+        assert_eq!(list[0].at, Some(1000 + 3 * DAY));
+        assert!(take_due(&mut list, 1000 + 2 * DAY + 60, "", "").is_empty());
+    }
+
+    #[test]
     fn due_reminders_leave_the_list_once() {
         let r = |text: &str, at: Option<i64>, app: Option<&str>| Reminder {
             id: 0,
             text: text.into(),
             at,
             app: app.map(String::from),
+            routine: None,
+            daily: false,
         };
         let mut list = Vec::new();
         assert_eq!(add(&mut list, r("call Karim", Some(100), None)), 1);

@@ -40,6 +40,15 @@ pub enum MediaAction {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RoutineAction {
+    Save,
+    Run,
+    Delete,
+    List,
+    Schedule,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FileAction {
     Open,
     Reveal,
@@ -94,6 +103,14 @@ pub enum Step {
         at: Option<String>,
         minutes: Option<u32>,
         app: Option<String>,
+    },
+    /// Saved routines (#124): save the last Ask job under `name`, run, delete or list them, or
+    /// schedule one at `at` (HH:MM), every day when `daily`.
+    Routine {
+        action: RoutineAction,
+        name: String,
+        at: Option<String>,
+        daily: bool,
     },
     /// Meeting notes: start (true) records the call until stop (false).
     Meeting(bool),
@@ -364,6 +381,37 @@ impl Step {
                 }
             }
             "lock" => Step::Lock,
+            "routine" => {
+                let action = match a["action"].as_str() {
+                    Some("save") => RoutineAction::Save,
+                    Some("run") => RoutineAction::Run,
+                    Some("delete") => RoutineAction::Delete,
+                    Some("list") => RoutineAction::List,
+                    Some("schedule") => RoutineAction::Schedule,
+                    _ => return invalid("routine action"),
+                };
+                let at = a["at"]
+                    .as_str()
+                    .map(|t| t.trim().to_string())
+                    .filter(|t| !t.is_empty());
+                if action == RoutineAction::Schedule
+                    && !at
+                        .as_deref()
+                        .is_some_and(|t| crate::remind::next_at(0, 0, t).is_some())
+                {
+                    return invalid("routine schedule needs at HH:MM");
+                }
+                Step::Routine {
+                    action,
+                    name: if action == RoutineAction::List {
+                        String::new()
+                    } else {
+                        text_arg(a, "name", 60)?
+                    },
+                    at,
+                    daily: a["daily"].as_bool().unwrap_or(false),
+                }
+            }
             "meeting" => match a["action"].as_str() {
                 Some("start") => Step::Meeting(true),
                 Some("stop") => Step::Meeting(false),
@@ -577,6 +625,24 @@ impl Step {
                 }
             ),
             Step::Lock => "Lock the PC".into(),
+            Step::Routine {
+                action,
+                name,
+                at,
+                daily,
+            } => match action {
+                RoutineAction::Save => {
+                    format!("Save what Ask just did as the routine \u{201c}{name}\u{201d}")
+                }
+                RoutineAction::Run => format!("Run the routine \u{201c}{name}\u{201d}"),
+                RoutineAction::Delete => format!("Delete the routine \u{201c}{name}\u{201d}"),
+                RoutineAction::List => "List your routines".into(),
+                RoutineAction::Schedule => format!(
+                    "Run \u{201c}{name}\u{201d} at {}{}",
+                    at.as_deref().unwrap_or(""),
+                    if *daily { " every day" } else { "" }
+                ),
+            },
             Step::Meeting(true) => "Take notes of this meeting".into(),
             Step::Meeting(false) => "Stop the meeting notes".into(),
             Step::CatchUp => "Tell you what you missed in your chats".into(),
@@ -998,6 +1064,7 @@ pub fn declarations() -> Value {
         {"name": "files", "description": "Work with a file found by name on this PC: open it, show it in its folder, rename it, move it to the Recycle Bin, or send it to the person's phone (\"send me my CV\"). Never invent paths.", "parameters": {"type": "object", "properties": {"query": s("part of the file name"), "action": {"type": "string", "enum": ["open", "reveal", "rename", "recycle", "send"]}, "new_name": s("only for rename")}, "required": ["query", "action"]}},
         {"name": "timer", "description": "Start a timer.", "parameters": {"type": "object", "properties": {"seconds": {"type": "integer"}, "label": s("what it is for")}, "required": ["seconds"]}},
         {"name": "lock", "description": "Lock the PC.", "parameters": {"type": "object", "properties": {}}},
+        {"name": "routine", "description": "Saved routines: jobs Ask did once, kept by name. save keeps the last Ask job under a name (\"save that as weekly report\"), run does it again (\"do my weekly report\"), delete, list, or schedule it at a time, every day if they say so (\"run morning every day at 9\").", "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["save", "run", "delete", "list", "schedule"]}, "name": s("the routine's name"), "at": s("local time of day for schedule, 24 h HH:MM"), "daily": {"type": "boolean"}}, "required": ["action"]}},
         {"name": "meeting", "description": "Take notes of a meeting or call: start records the person's microphone and what the PC plays, stop ends it and writes a summary with action items into Chat (\"take notes of this meeting\", \"record this call and summarize it\", \"stop the notes\").", "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["start", "stop"]}}, "required": ["action"]}},
         {"name": "catch_up", "description": "Tell the person what they missed in their WhatsApp, Instagram, Messenger and Telegram chats (\"what did I miss\", \"any new messages?\", \"who wrote to me\").", "parameters": {"type": "object", "properties": {}}},
         {"name": "remind", "description": "Remind the person of something later: at a time of day, after some minutes, or when a program is opened (\"remind me to call Karim at 6\" is at 18:00 unless they said morning, \"in 20 minutes\", \"when I open VS Code, show my todo\"). For a plain countdown with no message use timer.", "parameters": {"type": "object", "properties": {"text": s("what to remind them of, short, in their words"), "at": s("local time of day, 24 h HH:MM"), "in_minutes": {"type": "integer"}, "app": s("the program, as the person named it")}, "required": ["text"]}},
@@ -1094,6 +1161,43 @@ mod tests {
         assert_eq!(r.files[1], hits[..1]);
         assert_eq!(r.ask.len(), 1);
         assert_eq!(r.ask[0].title, "Send CV 2026.pdf to your phone?");
+    }
+
+    #[test]
+    fn routines_are_saved_run_and_scheduled_by_name() {
+        let p = Plan::from_calls(&[
+            heard(),
+            call(
+                "routine",
+                json!({"action": "save", "name": "Weekly report"}),
+            ),
+            call("routine", json!({"action": "list"})),
+            call(
+                "routine",
+                json!({"action": "schedule", "name": "Morning", "at": "09:00", "daily": true}),
+            ),
+        ])
+        .unwrap();
+        assert!(p.steps.iter().all(|s| s.risk() == Risk::Safe));
+        assert_eq!(
+            p.steps[1].describe(),
+            "Save what Ask just did as the routine \u{201c}Weekly report\u{201d}"
+        );
+        assert_eq!(
+            p.steps[3].describe(),
+            "Run \u{201c}Morning\u{201d} at 09:00 every day"
+        );
+        for bad in [
+            json!({"action": "run"}),
+            json!({"action": "schedule", "name": "x"}),
+            json!({"action": "schedule", "name": "x", "at": "9am"}),
+            json!({"action": "pause", "name": "x"}),
+        ] {
+            assert!(
+                Plan::from_calls(&[heard(), call("routine", bad.clone())]).is_err(),
+                "{bad}"
+            );
+        }
     }
 
     #[test]
@@ -1609,6 +1713,7 @@ mod tests {
                 "files",
                 "timer",
                 "lock",
+                "routine",
                 "meeting",
                 "catch_up",
                 "remind",

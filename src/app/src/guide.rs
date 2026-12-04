@@ -105,11 +105,18 @@ pub fn begin_free(app: &AppHandle, target: isize, goal: String, reply: u64) {
     start(app, target, goal, Some(Mode::Free), reply);
 }
 
+/// The steps of the last Ask job that reached its goal, for "save that as a routine" (#124).
+static LAST_DONE: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
 fn start(app: &AppHandle, target: isize, goal: String, mode: Option<Mode>, reply: u64) {
     let id = RUN.fetch_add(1, SeqCst) + 1;
     let app = app.clone();
     std::thread::spawn(move || {
         let end = run(&app, id, target, &goal, mode);
+        if mode == Some(Mode::Free) && matches!(end, End::Done) {
+            let steps = std::mem::take(&mut *LAST_DONE.lock().unwrap_or_else(|e| e.into_inner()));
+            crate::routine::remember(&goal, steps);
+        }
         let answer = match &end {
             End::Answer(t) => Some((goal.clone(), t.clone())),
             _ => None,
@@ -665,6 +672,9 @@ fn drive(
         };
         if finished == Some(true) {
             sfx::play(app, Sfx::AllDone);
+            if d.free {
+                *LAST_DONE.lock().unwrap_or_else(|e| e.into_inner()) = done.clone();
+            }
             return End::Done;
         }
         if finished.is_none() {

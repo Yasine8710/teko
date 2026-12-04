@@ -4,7 +4,9 @@
 <meta charset="utf-8">
 <title>Teko settings</title>
 <link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="typeout.css">
 <style>
+  .type-demo { margin: 8px 0 0; min-height: 3em; max-width: 36ch; font-size: 13.5px; line-height: 1.45; color: var(--text); }
   html, body { height: 100%; }
   body { display: grid; grid-template-columns: 240px minmax(0, 1fr); user-select: none; overflow: hidden; }
 
@@ -418,6 +420,16 @@
         <button class="btn" data-style="comet" data-i18n="guide_style.comet"></button>
         <button class="btn" data-style="route" data-i18n="guide_style.route"></button>
         <button class="btn" data-style="halo" data-i18n="guide_style.halo"></button>
+      </div>
+    </div>
+    <div class="row">
+      <div><div class="label" data-i18n="set.guide_text"></div><div class="help" data-i18n="set.guide_text.help"></div>
+        <p class="type-demo" id="guide_text_demo" aria-hidden="true"></p></div>
+      <div class="ctl" role="group" id="guide_text">
+        <button class="btn" data-text="stream" data-i18n="guide_text.stream"></button>
+        <button class="btn" data-text="typewriter" data-i18n="guide_text.typewriter"></button>
+        <button class="btn" data-text="words" data-i18n="guide_text.words"></button>
+        <button class="btn" data-text="decode" data-i18n="guide_text.decode"></button>
       </div>
     </div>
     <div class="row">

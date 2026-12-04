@@ -227,6 +227,12 @@ pub fn show(app: &AppHandle, open: Open, hwnd: isize, pebble: Rect) {
     }
     let _ = w.show();
     let _ = w.set_focus();
+    // Ask with nothing selected may become a job for Teko: read the window behind and open the
+    // AI connection while the person types.
+    if open.mode == "ask" && open.source == "selection" && hwnd != 0 {
+        crate::guide::prefetch(hwnd, false);
+        crate::guide::warm(app);
+    }
 }
 
 /// Moves and sizes the window. `w`/`h` are in units of `unit` physical pixels.
@@ -589,6 +595,51 @@ pub(crate) fn ai_config(s: &teko_core::settings::Settings) -> Result<ProviderCon
     Ok(cfg)
 }
 
+/// Ask (Free) ended. `reply`: the bubble run that started it (0: none). An answer shows in the
+/// hidden card as if it had streamed, and a follow-up can go on from it; anything else closes it.
+pub fn agent_end(app: &AppHandle, reply: u64, answer: Option<(String, String)>) {
+    if reply == 0 {
+        return;
+    }
+    {
+        let mut g = session();
+        let Some(x) = g.as_mut().filter(|x| x.run == reply) else {
+            return; // closed, or a newer bubble
+        };
+        let Some((question, text)) = answer else {
+            drop(g);
+            return close(app);
+        };
+        x.history.push((question, text.clone()));
+        drop(g);
+        if let Some(w) = app.get_webview_window(LABEL) {
+            let _ = w.show();
+            let _ = w.set_focus();
+        }
+        let _ = app.emit_to(
+            LABEL,
+            "ai://delta",
+            Delta {
+                id: reply,
+                text: &text,
+            },
+        );
+        let _ = app.emit_to(
+            LABEL,
+            "ai://done",
+            Done {
+                id: reply,
+                text: text.clone(),
+                diff: None,
+                note: None,
+            },
+        );
+        pebble::cue(app, teko_pebble::activity::Cue::Answer);
+        crate::sfx::play(app, teko_core::sfx::Sfx::Answer);
+        crate::read_aloud::answer(app, &text);
+    }
+}
+
 /// "Continue in chat": the last exchange becomes a thread and the chat window opens on it.
 #[tauri::command]
 pub fn continue_in_chat(app: AppHandle) -> Result<(), String> {
@@ -611,23 +662,28 @@ pub fn continue_in_chat(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 pub fn run_action(app: AppHandle, id: u64, action: Action) -> Result<(), String> {
     let s = settings(&app);
-    // Ask with nothing selected and a job in it: Teko does it, or shows where it is, in the
-    // window the person was using (the voice command's plan and steps, from typed words).
+    // Ask with nothing selected: Teko is the person's hands on the PC (Free). It does the order
+    // on its own in any window, or answers it here when it is a question.
     if let Action::Ask { question } = &action {
         let job = session()
-            .as_ref()
+            .as_mut()
             .filter(|x| {
                 x.open.mode == "ask"
                     && x.open.source == "selection"
                     && x.history.is_empty()
                     && x.hwnd != 0
+                    && !question.trim().is_empty()
             })
-            .map(|x| x.hwnd);
-        if let Some(hwnd) = job.filter(|_| teko_core::command::is_job(question)) {
-            close(&app);
-            // from_text opens the command window: never inside this command's WebView2 callback.
-            let (app, job) = (app.clone(), question.trim().to_string());
-            crate::lock::off_callback(move || crate::agent::from_text(&app, job, hwnd));
+            .map(|x| {
+                x.run = id;
+                x.hwnd
+            });
+        if let Some(hwnd) = job {
+            // Hidden, not closed: an answer comes back to this card.
+            if let Some(w) = app.get_webview_window(LABEL) {
+                let _ = w.hide();
+            }
+            crate::guide::begin_free(&app, hwnd, question.trim().to_string(), id);
             return Ok(());
         }
     }

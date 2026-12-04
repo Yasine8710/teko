@@ -355,7 +355,7 @@ def test_answer_box_chords_are_orbits(browser, base):
     ok.page.evaluate("document.dispatchEvent(new KeyboardEvent('keydown', { key: '©', code: 'KeyC', ctrlKey: true, altKey: true, bubbles: true }))")
     assert len(ok.calls("copy_text")) == 2
     foot = ok.text(".foot")
-    assert "Ctrl+Alt+V" in foot and "Ctrl+Alt+C" in foot and "Esc" in foot
+    assert "Ctrl+Alt+V" in foot and "Ctrl+Alt+C" in foot and "Esc" in ok.text("header"), "Esc lives in the header"
     ok.page.keyboard.press("Control+Alt+D")
     assert len(ok.calls("bubble_close")) == 1
 

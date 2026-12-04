@@ -12,8 +12,8 @@ pub struct Glide {
 }
 
 /// Shortest and longest glide (milliseconds): quick, but slow enough for the eye to follow.
-pub const MIN_MS: u32 = 240;
-pub const MAX_MS: u32 = 620;
+pub const MIN_MS: u32 = 150;
+pub const MAX_MS: u32 = 380;
 
 /// Plans the glide from `from` to `to`: longer trips take longer, and the path bends a little to
 /// one side (at most 60 px) so it reads as a hand moving, not a jump.
@@ -28,7 +28,7 @@ pub fn plan(from: (i32, i32), to: (i32, i32)) -> Glide {
             ms: 0,
         };
     }
-    let ms = (200.0 + d * 0.45).clamp(f64::from(MIN_MS), f64::from(MAX_MS)) as u32;
+    let ms = (120.0 + d * 0.3).clamp(f64::from(MIN_MS), f64::from(MAX_MS)) as u32;
     let bend = (d * 0.14).min(60.0);
     let (nx, ny) = (-dy / d, dx / d);
     let mid = (
@@ -75,11 +75,6 @@ impl Glide {
     }
 }
 
-/// The person moved the mouse: the pointer is no longer where Teko last put it.
-pub fn taken_back(put: (i32, i32), now: (i32, i32)) -> bool {
-    (put.0 - now.0).abs() > 3 || (put.1 - now.1).abs() > 3
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -120,12 +115,5 @@ mod tests {
             last = v;
         }
         assert_eq!((ease(0.0), ease(1.0), ease(2.0)), (0.0, 1.0, 1.0));
-    }
-
-    #[test]
-    fn a_small_wobble_is_not_the_person_taking_over() {
-        assert!(!taken_back((500, 300), (502, 297)));
-        assert!(taken_back((500, 300), (510, 300)));
-        assert!(taken_back((500, 300), (500, 290)));
     }
 }

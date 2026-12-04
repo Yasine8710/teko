@@ -430,6 +430,15 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] If a step changes nothing, Teko tries another way once, then stops with "I'm stuck on this screen". teko.log shows "guide: step <kind> on <control kind>" per step.
 - [ ] Two monitors and 150% scale: the pointer lands on the right control, the drawing follows it.
 
+## Ask: tours and faster steps (0.27.0)
+- [ ] Open a project page on github.com, menu > Ask: "teach me how to use GitHub, step by step". The pointer glides to each part (Code, branch, Code button, commits, README, Issues, Pull requests...), stops, a ring lights the part, the explanation writes itself in beside it, stays about 3 s, then Teko moves on without asking. It only clicks to open the next section.
+- [ ] Settings > Voice > Step text: Glow stream is picked by default. Each button plays a sample line in its way (Glow stream, Typewriter with a caret, Word glow, Decode). The next tour uses the picked one.
+- [ ] Speed: glides feel quick (about 0.15-0.4 s) but still easy to follow; a tour of one screen runs from one AI look (teko.log: "guide: step explain" several times after one "guide: look took").
+- [ ] Moving the mouse or Esc during a tour stops it at once.
+- [ ] Windows "reduce animations" on: the step text appears at once.
+- [ ] 0.28.0 speed: the pointer starts moving before the AI has finished (teko.log "first after N ms" is well under "look took"); in a tour there is no "Looking at the window" between batches on the same page; "read took" is lower than before (controls and picture read at once).
+- [ ] 0.29.0: hands off the mouse for a whole job: Teko never says "You moved the mouse". Nudge the mouse on purpose: it lets go at once (teko.log "the person's own mouse moved"). After a click that opens a known next screen, teko.log shows "planned steps, no new look" and the next step starts in about half a second.
+
 ## Kumo in a corner: choices stay on screen
 - [ ] Kumo docked bottom-right: drag a file onto Kumo. Every drop choice is fully on screen (fanned up-left), the name above the cursor is never cut off.
 - [ ] Same with Kumo docked top-left and bottom-left, and with 6 drop actions in Settings.
@@ -464,3 +473,20 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Drop a file on Kumo: the small chat beside Kumo has no list. Open in Chat: it grows to the middle and the list appears with the new chat in it.
 - [ ] Search, New chat, Rename, Delete chat and Delete all history work from the left list; Esc closes the window.
 - [ ] Dark theme and Arabic: the list sits on the correct side and stays readable.
+
+## Answer window: before and after (0.30.0)
+- [ ] Select a sentence with typos, Ctrl+Alt+Space, Fix: "Your text" shows the old words struck in red, the "Result" panel shows the clean sentence, Replace is the one blue button; Tab replaces it.
+- [ ] Ask "explain what a CDN is with a short list": the "Answer" panel shows bold words, headings and bullets, no ** or ### marks; Copy is blue and copies the answer as written.
+- [ ] Try again runs the same request once more; Show full answer sits inside the panel for long answers.
+- [ ] Dark theme and Arabic: labels and panels stay readable and on the correct side.
+
+## Ask: Teko does anything (0.31.0)
+- [ ] Ctrl+Alt+Space with nothing selected, Ask, type "search YouTube for lofi music": the bubble hides, the browser opens the YouTube results page at once, no "press it?" card.
+- [ ] Ask "open Notepad and write a shopping list with 3 items": Notepad opens and the list is typed in it.
+- [ ] Ask "send 'on my way' to <a contact> on WhatsApp" (WhatsApp open or installed): Teko finds the chat, types the message and presses Enter by itself.
+- [ ] Ask "open a new tab and go to wikipedia.org": Ctrl+T, the address typed, Enter.
+- [ ] Ask "what is the capital of Peru?": no clicks; the bubble comes back with the answer; a follow-up works.
+- [ ] Ask "set the volume to 30": Teko hands it to the voice command card, which sets it.
+- [ ] Between steps on the same screen there is no visible pause (pointer jumps, text appears at once); a page or app that opens is used as soon as it shows.
+- [ ] Moving the mouse or Esc stops Teko at once. A bank, PayPal or sign-in page stays yours: Teko points and waits.
+- [ ] 0.31.1: after you press Enter in Ask, Teko's first move comes in about 1 s ("Looking at your screen" barely shows). Ask "summarize this page" on a web page: Teko takes one extra look with a picture (a few seconds) and answers.

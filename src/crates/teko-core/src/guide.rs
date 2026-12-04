@@ -199,6 +199,9 @@ pub enum Mode {
     Click,
     /// Teko presses, the person watches.
     Teko,
+    /// Ask: Teko does the whole job on its own, in any window, as fast as it can (opens apps and
+    /// sites, types anywhere, presses any key, sends). Never a setting.
+    Free,
 }
 
 impl Mode {
@@ -217,11 +220,42 @@ impl Mode {
 pub const SYSTEM_DO: &str = "You do a job for a person on their Windows PC, the way they would do it themselves: you move their pointer, click, type, scroll and press keys in the window in front of them. \
 You are given the goal, what you already did, a picture of the window as it is now, and a numbered list of the controls IN VIEW right now (kind, name). Content above or below the visible part is NOT listed: scroll to reach it. Answer with ONLY one JSON object: \
 {\"done\": true|false, \"steps\": [{\"say\": \"what you do, a few friendly words\", \"target\": <control number or null>, \"do\": \"click\"|\"type\"|\"scroll\"|\"key\", \"text\": \"for type: what to type\", \"clear\": true|false, \"dir\": \"down\"|\"up\", \"keys\": \"for key: tab, shift+tab, pagedown, pageup, home, end, up, down, left, right, space or escape\"}]}. \
-Give every step you can do on THIS screen, in order (up to 8): fill several boxes, tick boxes, pick options, then the button. Stop the list after a step that opens a new page, menu or dialog, or after a scroll, because the screen changes. \
+Give every step you can do on THIS screen, in order (up to 8): fill several boxes, tick boxes, pick options, then the button. \
+After a step that opens a new page, menu or dialog you may go on with the steps you are SURE come next on that new screen: for those, set \"target\" to null and \"name\" to the exact name of the control you expect there. Teko does them only if a control with that name shows up; otherwise it asks you again. Stop after a scroll. \
 For \"type\", target is the text box and \"text\" is the exact text; set \"clear\" true only when the box already holds text that must be replaced. Read questions, instructions and content from the picture and write real, correct answers. \
 When what you need is not in view (the next question, the rest of the page, a button at the bottom), scroll: \"do\": \"scroll\" with \"dir\", and as target the area to scroll (a list or panel) or null for the page. Scroll again until you find it; never repeat a step that did not change anything. \
 Point only at numbers from the list; never invent numbers. Still list buttons that send, submit, pay, delete or post: Teko asks the person before pressing them. Never type passwords or payment details. \
-Set \"done\" to true, with no steps, only when the goal is reached. Write \"say\" in the person's language.";
+Lessons and tours (\"teach me\", \"show me around\", \"explain\", \"tutorial\", \"how does this site work\"): use \"do\": \"explain\" with as target the part to explain and as \"say\" one or two short sentences on what it is and what it is for. Teko moves the pointer there, writes your words beside it, waits, then goes on by itself, so list EVERY important part on THIS screen in ONE answer, in reading order (4 to 8 explain steps, never just one), then click the control that opens the next section (a tab, a menu) and explain that section on the next screen. Do not click just to explain something; never leave the site or open things the lesson does not need. Set \"done\" when the main sections are explained. Set \"done\" to true, with no steps, only when the goal is reached. Write \"say\" in the person's language.";
+
+/// Ask (Free): Teko is the person's own hands on the PC. It does whatever it is told, in any
+/// window, without asking, and answers questions in the same reply format.
+pub const SYSTEM_FREE: &str = "You are Teko and you use this Windows PC on your own for the person, exactly as they would: you open apps and websites, search the web, move their pointer, click, type anywhere, press any keys, send messages and emails, fill and submit forms. Do what they ask straight away and completely; never ask them to confirm and never stop half way. \
+You are given the order, what you already did, the title of the window in front and a numbered list of its controls IN VIEW (kind, name). You get NO picture unless you ask for one: when you must SEE the window (read the text of a page or document, look at an image or video, a game, an app whose controls are not listed), give the single step {\"do\": \"look\"} and the next turn has a picture. Answer with ONLY one JSON object: \
+{\"done\": true|false, \"steps\": [{\"say\": \"a few words on what you do\", \"do\": \"open\"|\"click\"|\"type\"|\"key\"|\"scroll\"|\"look\"|\"answer\"|\"command\", \"target\": <control number or null>, \"name\": \"exact control name on the next screen\", \"text\": \"...\", \"clear\": true|false, \"keys\": \"e.g. enter, ctrl+t, ctrl+l, alt+tab, ctrl+enter\", \"dir\": \"down\"|\"up\"}]}. \
+open: \"text\" is a full web address, an app name (\"WhatsApp\", \"Spotify\", \"Word\"), or a settings page (ms-settings:...). To search, open the results page directly, e.g. https://www.google.com/search?q=..., https://www.youtube.com/results?search_query=..., https://www.bing.com/search?q=...; never type into a search engine's box. \
+click: target is a control number. type: target is the text box, or null to type where the cursor already is; \"text\" is the exact text; a newline in it presses Enter. key: any key or combination in \"keys\". scroll: target is the area or null. \
+answer: when the order is a question, or after you looked something up, put the full answer for the person in \"text\" (markdown, their language) and set done. command: for things outside windows (volume, mute, media keys, timers, locking the PC, finding, renaming or deleting files on this PC, making folders, files or a local website), put the order in \"text\" and Teko's command system does it. \
+Be FAST: give every step you can in one answer (up to 8). After a step that opens a page, app or dialog, go on with the steps you are sure come next there, with \"target\" null and \"name\" set to the control you expect; Teko does them without asking you again when that control is there. Prefer keys and direct addresses over many clicks. \
+Point only at numbers from the list; never invent numbers. Never repeat a step that changed nothing: try another way. Never type passwords or card details. Set \"done\" to true once the order is fully carried out. Write \"say\" in the person's language.";
+
+/// How long the step text takes to write itself in (ms), whatever the animation: the overlay
+/// stretches its animation to this, and Teko waits for it before going on.
+pub fn type_ms(say: &str) -> u64 {
+    (250 + 18 * say.chars().count() as u64).min(2600)
+}
+
+/// After an explanation is written, it stays this long before Teko moves on (the owner's 3 s).
+pub const HOLD_MS: u64 = 3000;
+
+/// The `guide_text` setting: how the step text writes itself in. Anything unknown is the default.
+pub fn text_style(s: &str) -> &'static str {
+    match s {
+        "typewriter" => "typewriter",
+        "words" => "words",
+        "decode" => "decode",
+        _ => "stream",
+    }
+}
 
 /// Most steps taken from one reply in Do it for me: a whole form can be filled from one look.
 pub const MAX_DO_STEPS: usize = 8;
@@ -243,6 +277,19 @@ pub enum Act {
     Scroll(i32),
     /// Press keys the way a person moves around a page: one of KEYS ("tab", "pagedown"...).
     Key(&'static str),
+    /// A tour stop: glide to the control, write what it is beside it, wait, go on. No press.
+    Explain,
+    /// Free only: any key combination ("enter", "ctrl+t"), already normalized.
+    Combo(String),
+    /// Free only: open a web address, an app by name or a settings page.
+    Open(String),
+    /// Free only: the AI wants a picture of the window: the next look sends one.
+    Look,
+    /// Free only: the answer for the person (markdown); the run ends with it.
+    Answer(String),
+    /// Free only: an order for the voice command system (volume, timer, files...); the run hands
+    /// over to it.
+    Command(String),
 }
 
 impl Act {
@@ -254,6 +301,12 @@ impl Act {
             Act::Type { .. } => "type",
             Act::Scroll(_) => "scroll",
             Act::Key(_) => "press",
+            Act::Explain => "explain",
+            Act::Combo(_) => "keys",
+            Act::Open(_) => "open",
+            Act::Look => "look",
+            Act::Answer(_) => "answer",
+            Act::Command(_) => "command",
         }
     }
 }
@@ -300,14 +353,25 @@ pub fn allowed(el: &Element, act: &Act, title: &str) -> Allowed {
     }
 }
 
+/// Free: Teko does every step itself; only money and sign-in windows stay the person's.
+pub fn allowed_free(title: &str) -> Allowed {
+    if crate::command::protected_title(title) {
+        Allowed::Yours
+    } else {
+        Allowed::Yes
+    }
+}
+
 /// After this step the screen may look different, so Teko reads it again before the next one:
 /// buttons, links, menus and tabs open things, a scroll moves everything. Typing and ticking a
 /// box leave the rest where it was.
 pub fn looks_again(el: Option<&Element>, act: &Act) -> bool {
     match act {
-        Act::Type { .. } => false,
-        Act::Scroll(_) => true,
+        Act::Type { text, .. } => text.contains('\n'),
+        Act::Explain => false,
+        Act::Scroll(_) | Act::Open(_) | Act::Look | Act::Answer(_) | Act::Command(_) => true,
         Act::Key(k) => !matches!(*k, "tab" | "shift+tab"),
+        Act::Combo(k) => !matches!(k.as_str(), "tab" | "shift+tab"),
         Act::Point => el.is_some(),
         Act::Click => {
             !el.is_some_and(|e| matches!(e.kind.as_str(), "CheckBox" | "RadioButton" | "Edit"))
@@ -372,6 +436,9 @@ pub struct Step {
     pub target: Option<u32>,
     /// What Teko does with it in Do it for me (Show me only points).
     pub act: Act,
+    /// Do it for me, a step planned for the NEXT screen: the name of the control the AI expects
+    /// there. Teko does it without asking again when that control shows up (see `find_expected`).
+    pub expect: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -391,16 +458,57 @@ pub enum ParseError {
 /// Reads the AI's reply. Tolerates code fences and chatter around the object. A target that is
 /// not in the list becomes "no target" (the step is still shown as text); at most MAX_STEPS steps.
 pub fn parse(reply: &str, els: &[Element]) -> Result<Reply, ParseError> {
-    read(reply, els, MAX_STEPS)
+    read(reply, els, MAX_STEPS, false)
 }
 
 /// Reads a Do it for me reply: the same, with up to MAX_DO_STEPS steps and what to do in each.
 /// A click or type without a known control cannot be done, so it is only shown.
 pub fn parse_do(reply: &str, els: &[Element]) -> Result<Reply, ParseError> {
-    read(reply, els, MAX_DO_STEPS)
+    read(reply, els, MAX_DO_STEPS, false)
 }
 
-fn act_of(s: &Value, target: Option<u32>) -> Act {
+/// Reads a Free (Ask) reply: Do it for me's steps plus open, any keys, typing where the cursor
+/// is, answer and command.
+pub fn parse_free(reply: &str, els: &[Element]) -> Result<Reply, ParseError> {
+    read(reply, els, MAX_DO_STEPS, true)
+}
+
+/// Longest answer kept (characters).
+const MAX_ANSWER: usize = 8000;
+
+/// The free-only acts; `None` for the ones Do it for me also has.
+fn free_act(s: &Value, has_control: bool) -> Option<Act> {
+    let text = |max: usize| {
+        s["text"]
+            .as_str()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .map(|t| t.chars().take(max).collect::<String>())
+    };
+    Some(match s["do"].as_str().unwrap_or_default() {
+        "open" => Act::Open(text(MAX_TYPE)?),
+        "look" => Act::Look,
+        "answer" => Act::Answer(text(MAX_ANSWER)?),
+        "command" => Act::Command(text(MAX_TYPE)?),
+        "key" => Act::Combo(crate::command::normalize_combo(s["keys"].as_str()?)?),
+        // No control: type where the cursor already is.
+        "type" if !has_control => Act::Type {
+            text: s["text"]
+                .as_str()
+                .filter(|t| !t.trim().is_empty())?
+                .chars()
+                .take(MAX_TYPE)
+                .collect(),
+            clear: false,
+        },
+        _ => return None,
+    })
+}
+
+fn act_of(s: &Value, has_control: bool, free: bool) -> Act {
+    if let Some(a) = free.then(|| free_act(s, has_control)).flatten() {
+        return a;
+    }
     match s["do"].as_str().unwrap_or_default() {
         "scroll" => Act::Scroll(if s["dir"].as_str() == Some("up") {
             -SCROLL_NOTCHES
@@ -414,7 +522,8 @@ fn act_of(s: &Value, target: Option<u32>) -> Act {
                 None => Act::Point,
             }
         }
-        _ if target.is_none() => Act::Point,
+        "explain" => Act::Explain,
+        _ if !has_control => Act::Point,
         "click" => Act::Click,
         "type" => match s["text"]
             .as_str()
@@ -431,39 +540,182 @@ fn act_of(s: &Value, target: Option<u32>) -> Act {
     }
 }
 
-fn read(reply: &str, els: &[Element], max: usize) -> Result<Reply, ParseError> {
+fn read(reply: &str, els: &[Element], max: usize, free: bool) -> Result<Reply, ParseError> {
     let start = reply.find('{').ok_or(ParseError::NotJson)?;
     let end = reply.rfind('}').ok_or(ParseError::NotJson)?;
     let v: Value = serde_json::from_str(&reply[start..=end]).map_err(|_| ParseError::NotJson)?;
     let done = v["done"].as_bool().unwrap_or(false);
-    let mut steps = Vec::new();
-    for s in v["steps"].as_array().map(Vec::as_slice).unwrap_or_default() {
-        let say: String = s["say"]
-            .as_str()
-            .unwrap_or_default()
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-            .chars()
-            .take(MAX_SAY)
-            .collect();
-        if say.is_empty() {
-            continue;
-        }
-        let target = s["target"]
-            .as_u64()
-            .and_then(|n| u32::try_from(n).ok())
-            .filter(|n| els.iter().any(|e| e.id == *n));
-        let act = act_of(s, target);
-        steps.push(Step { say, target, act });
-        if steps.len() >= max {
-            break;
-        }
-    }
+    let steps: Vec<Step> = v["steps"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|s| step_of(s, els, free))
+        .take(max)
+        .collect();
     if steps.is_empty() && !done {
         return Err(ParseError::NoSteps);
     }
     Ok(Reply { done, steps })
+}
+
+/// One step object of a reply; `None` when it has nothing to say.
+fn step_of(s: &Value, els: &[Element], free: bool) -> Option<Step> {
+    let say: String = s["say"]
+        .as_str()
+        .unwrap_or_default()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(MAX_SAY)
+        .collect();
+    // Free: an answer or a key needs no words; Do it for me shows every step's words.
+    let say = if say.is_empty() && free {
+        "…".to_string()
+    } else {
+        say
+    };
+    if say.is_empty() {
+        return None;
+    }
+    let target = s["target"]
+        .as_u64()
+        .and_then(|n| u32::try_from(n).ok())
+        .filter(|n| els.iter().any(|e| e.id == *n));
+    let expect = target
+        .is_none()
+        .then(|| s["name"].as_str().map(str::trim))
+        .flatten()
+        .filter(|n| !n.is_empty())
+        .map(|n| n.chars().take(MAX_NAME).collect::<String>());
+    let act = act_of(s, target.is_some() || expect.is_some(), free);
+    Some(Step {
+        say,
+        target,
+        act,
+        expect,
+    })
+}
+
+/// The planned steps Teko can do on the screen now, without asking the AI: from the front of
+/// `pending`, each whose control is there (its target set), up to and with the first that changes
+/// the screen again. The first planned step whose control is missing ends the plan: `pending`
+/// is emptied and the AI looks.
+pub fn take_planned(pending: &mut std::collections::VecDeque<Step>, els: &[Element]) -> Vec<Step> {
+    let mut out = Vec::new();
+    while let Some(st) = pending.front() {
+        let Some(id) = st.expect.as_deref().and_then(|n| find_expected(els, n)) else {
+            pending.clear();
+            break;
+        };
+        let mut st = pending.pop_front().expect("front was Some");
+        st.target = Some(id);
+        let changes = looks_again(els.iter().find(|e| e.id == id), &st.act);
+        out.push(st);
+        if changes {
+            break;
+        }
+    }
+    out
+}
+
+/// The control a planned step expects on the new screen: only when exactly one control there
+/// has that name (case aside), so a guess never lands on the wrong one.
+pub fn find_expected(els: &[Element], name: &str) -> Option<u32> {
+    let name = name.trim();
+    let mut hits = els
+        .iter()
+        .filter(|e| e.name.trim().eq_ignore_ascii_case(name));
+    let first = hits.next()?;
+    hits.next().is_none().then_some(first.id)
+}
+
+/// Reads Do it for me steps out of a reply that is still arriving: each step is handed out as
+/// soon as its closing brace arrives, so Teko starts moving while the AI writes the rest.
+#[derive(Debug, Default)]
+pub struct StepStream {
+    /// Step objects already looked at.
+    seen: usize,
+    /// Steps handed out.
+    taken: usize,
+    /// Read Free (Ask) steps.
+    free: bool,
+}
+
+impl StepStream {
+    /// A stream of Do it for me steps, or (`free`) of Free (Ask) steps.
+    pub fn new(free: bool) -> Self {
+        Self {
+            free,
+            ..Self::default()
+        }
+    }
+
+    /// The steps completed since the last call. `text` is the whole reply so far.
+    pub fn feed(&mut self, text: &str, els: &[Element]) -> Vec<Step> {
+        let objs = step_objects(text);
+        let mut out = Vec::new();
+        while self.seen < objs.len() && self.taken < MAX_DO_STEPS {
+            let raw = objs[self.seen];
+            self.seen += 1;
+            if let Some(st) = serde_json::from_str::<Value>(raw)
+                .ok()
+                .and_then(|v| step_of(&v, els, self.free))
+            {
+                self.taken += 1;
+                out.push(st);
+            }
+        }
+        out
+    }
+
+    /// How many steps were handed out.
+    pub const fn taken(&self) -> usize {
+        self.taken
+    }
+}
+
+/// The complete `{...}` objects inside the reply's "steps" array, as far as it has arrived.
+fn step_objects(text: &str) -> Vec<&str> {
+    let Some(key) = text.find("\"steps\"") else {
+        return Vec::new();
+    };
+    let Some(open) = text[key..].find('[').map(|i| key + i + 1) else {
+        return Vec::new();
+    };
+    let (mut depth, mut in_str, mut esc, mut start) = (0usize, false, false, 0usize);
+    let mut out = Vec::new();
+    for (i, c) in text[open..].char_indices() {
+        let at = open + i;
+        if in_str {
+            match (esc, c) {
+                (true, _) => esc = false,
+                (false, '\\') => esc = true,
+                (false, '"') => in_str = false,
+                _ => {}
+            }
+            continue;
+        }
+        match c {
+            '"' => in_str = true,
+            '{' => {
+                if depth == 0 {
+                    start = at;
+                }
+                depth += 1;
+            }
+            '}' if depth > 0 => {
+                depth -= 1;
+                if depth == 0 {
+                    out.push(&text[start..=at]);
+                }
+            }
+            ']' if depth == 0 => break,
+            _ => {}
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -742,6 +994,247 @@ mod tests {
     }
 
     #[test]
+    fn a_tour_explains_many_parts_from_one_look_and_never_presses_them() {
+        let els = select(&[raw("Code", "TabItem", 0), raw("Issues", "TabItem", 40)]);
+        let r = parse_do(
+            r#"{"steps": [
+                {"say": "Every file lives here.", "target": 1, "do": "explain"},
+                {"say": "The to-do list.", "target": 2, "do": "explain"},
+                {"say": "This whole page is the project.", "target": null, "do": "explain"},
+                {"say": "Open Issues", "target": 2, "do": "click"}
+            ]}"#,
+            &els,
+        )
+        .unwrap();
+        let acts: Vec<_> = r.steps.iter().map(|s| s.act.clone()).collect();
+        assert_eq!(
+            acts,
+            vec![Act::Explain, Act::Explain, Act::Explain, Act::Click]
+        );
+        assert_eq!(
+            r.steps[2].target, None,
+            "a stop without a control is still explained"
+        );
+        let tab = &els[0];
+        assert!(
+            !looks_again(Some(tab), &Act::Explain),
+            "explaining changes nothing on screen: the next stop needs no new look"
+        );
+        assert!(looks_again(Some(tab), &Act::Click));
+        assert_eq!(Act::Explain.label(), "explain");
+    }
+
+    #[test]
+    fn text_writes_in_quickly_and_waits_the_owners_three_seconds() {
+        assert_eq!(type_ms(""), 250);
+        assert!(
+            type_ms(&"a".repeat(80)) < 1800,
+            "a normal sentence is written in under 2 s"
+        );
+        assert_eq!(type_ms(&"a".repeat(900)), 2600, "long text is capped");
+        assert_eq!(HOLD_MS, 3000);
+        for (set, got) in [
+            ("typewriter", "typewriter"),
+            ("words", "words"),
+            ("decode", "decode"),
+            ("stream", "stream"),
+            ("", "stream"),
+            ("bubble", "stream"),
+        ] {
+            assert_eq!(text_style(set), got);
+        }
+    }
+
+    #[test]
+    fn steps_for_the_next_screen_wait_for_their_control_by_name() {
+        let els = select(&[raw("Settings", "Button", 0)]);
+        let r = parse_do(
+            r#"{"steps": [
+                {"say": "Open Settings", "target": 1, "do": "click"},
+                {"say": "Open Privacy", "target": null, "name": " Privacy ", "do": "click"},
+                {"say": "Explain Cookies", "name": "Cookies", "do": "explain"},
+                {"say": "Just words", "target": null, "do": "click"}
+            ]}"#,
+            &els,
+        )
+        .unwrap();
+        assert_eq!(
+            r.steps[0].expect, None,
+            "a step on this screen needs no name"
+        );
+        assert_eq!(r.steps[1].expect.as_deref(), Some("Privacy"));
+        assert_eq!(r.steps[1].act, Act::Click, "a planned click stays a click");
+        assert_eq!(r.steps[2].act, Act::Explain);
+        assert_eq!(
+            (r.steps[3].act.clone(), r.steps[3].expect.clone()),
+            (Act::Point, None)
+        );
+        let next = select(&[
+            raw("Privacy", "TabItem", 0),
+            raw("Cookies", "Hyperlink", 40),
+            raw("Cookies", "Button", 80),
+        ]);
+        assert_eq!(find_expected(&next, "privacy"), Some(1), "case aside");
+        assert_eq!(
+            find_expected(&next, "Cookies"),
+            None,
+            "two of them: ask the AI"
+        );
+        assert_eq!(
+            find_expected(&next, "Security"),
+            None,
+            "not there: ask the AI"
+        );
+    }
+
+    #[test]
+    fn planned_steps_run_one_screen_at_a_time_and_stop_where_the_plan_breaks() {
+        let plan = |say: &str, name: &str, act: Act| Step {
+            say: say.into(),
+            target: None,
+            act,
+            expect: Some(name.into()),
+        };
+        let mut pending: std::collections::VecDeque<Step> = [
+            plan("Explain Privacy", "Privacy", Act::Explain),
+            plan("Open Cookies", "Cookies", Act::Click),
+            plan("Explain Clear data", "Clear data", Act::Explain),
+        ]
+        .into();
+        let screen2 = select(&[
+            raw("Privacy", "TabItem", 0),
+            raw("Cookies", "Hyperlink", 40),
+        ]);
+        let now = take_planned(&mut pending, &screen2);
+        assert_eq!(
+            now.len(),
+            2,
+            "up to and with the click that opens the next screen"
+        );
+        assert_eq!((now[0].target, now[1].target), (Some(1), Some(2)));
+        assert_eq!(pending.len(), 1, "the rest waits for its own screen");
+        let wrong = select(&[raw("Something else", "Button", 0)]);
+        assert!(
+            take_planned(&mut pending, &wrong).is_empty(),
+            "not there: the AI looks"
+        );
+        assert!(pending.is_empty(), "a broken plan is dropped");
+    }
+
+    #[test]
+    fn steps_stream_out_as_each_one_closes() {
+        let els = select(&[raw("Code", "TabItem", 0), raw("Issues", "TabItem", 40)]);
+        let full = r#"{"done": false, "steps": [{"say": "Files {here}, \"quoted\"", "target": 1, "do": "explain"}, {"say": "The to-do list.", "target": 2, "do": "explain"}]}"#;
+        let mut st = StepStream::default();
+        let mut got = Vec::new();
+        let mut at_first = None;
+        for end in 1..=full.len() {
+            if !full.is_char_boundary(end) {
+                continue;
+            }
+            let new = st.feed(&full[..end], &els);
+            if !new.is_empty() && at_first.is_none() {
+                at_first = Some(end);
+            }
+            got.extend(new);
+        }
+        assert_eq!(
+            got.len(),
+            2,
+            "each step once, braces inside text do not confuse it"
+        );
+        assert_eq!(got[0].say, "Files {here}, \"quoted\"");
+        assert_eq!(got[1].act, Act::Explain);
+        assert!(
+            at_first.unwrap() < full.find("The to-do").unwrap(),
+            "the first step is out before the second is written"
+        );
+        assert_eq!(st.taken(), 2);
+        assert_eq!(
+            got,
+            parse_do(full, &els).unwrap().steps,
+            "same steps as the whole reply"
+        );
+        let mut none = StepStream::default();
+        assert!(none.feed(r#"{"done": true, "steps": []}"#, &els).is_empty());
+        assert!(none.feed("Sure! Let me", &els).is_empty());
+    }
+
+    #[test]
+    fn free_steps_open_type_anywhere_press_any_key_and_answer() {
+        let els = select(&[raw("Message", "Edit", 0)]);
+        let reply = r#"{"done": true, "steps": [
+            {"say": "Searching", "do": "open", "text": "https://www.google.com/search?q=rust"},
+            {"say": "New tab", "do": "key", "keys": "Ctrl + T"},
+            {"say": "Address", "do": "type", "target": null, "text": "teko.app\n"},
+            {"say": "Send", "do": "key", "keys": "enter"},
+            {"say": "Write", "target": 1, "do": "type", "text": "hi"},
+            {"do": "answer", "text": "**Paris** is the capital."},
+            {"say": "Louder", "do": "command", "text": "volume up 10"},
+            {"say": "Bad key", "do": "key", "keys": "ctrl+nope"}
+        ]}"#;
+        let acts: Vec<_> = parse_free(reply, &els)
+            .unwrap()
+            .steps
+            .into_iter()
+            .map(|s| s.act)
+            .collect();
+        assert_eq!(
+            acts,
+            vec![
+                Act::Open("https://www.google.com/search?q=rust".into()),
+                Act::Combo("ctrl+t".into()),
+                Act::Type {
+                    text: "teko.app\n".into(),
+                    clear: false
+                },
+                Act::Combo("enter".into()),
+                Act::Type {
+                    text: "hi".into(),
+                    clear: false
+                },
+                Act::Answer("**Paris** is the capital.".into()),
+                Act::Command("volume up 10".into()),
+                Act::Point,
+            ]
+        );
+        // Do it for me keeps its limits: no open, no enter, no typing without a box.
+        let acts: Vec<_> = parse_do(reply, &els)
+            .unwrap()
+            .steps
+            .into_iter()
+            .map(|s| s.act)
+            .collect();
+        assert!(acts
+            .iter()
+            .all(|a| !matches!(a, Act::Open(_) | Act::Combo(_) | Act::Answer(_))));
+        let mut st = StepStream::new(true);
+        assert_eq!(
+            st.feed(reply, &els)[0].act,
+            Act::Open("https://www.google.com/search?q=rust".into())
+        );
+        assert_eq!(
+            parse_free(r#"{"done": false, "steps": [{"do": "look"}]}"#, &els)
+                .unwrap()
+                .steps[0]
+                .act,
+            Act::Look
+        );
+        assert!(looks_again(None, &Act::Look));
+        assert!(looks_again(None, &Act::Combo("enter".into())));
+        assert!(!looks_again(None, &Act::Combo("tab".into())));
+        assert!(looks_again(
+            None,
+            &Act::Type {
+                text: "a\n".into(),
+                clear: false
+            }
+        ));
+        assert_eq!(allowed_free("Inbox - Outlook"), Allowed::Yes);
+        assert_eq!(allowed_free("PayPal: Checkout"), Allowed::Yours);
+    }
+
+    #[test]
     fn parse_do_reads_safe_keys_only() {
         let els = select(&[raw("Name", "Edit", 0)]);
         let r = parse_do(
@@ -801,11 +1294,13 @@ mod tests {
                     say: "Click A".into(),
                     target: Some(1),
                     act: Act::Point,
+                    expect: None,
                 },
                 Step {
                     say: "Then look around".into(),
                     target: None,
                     act: Act::Point,
+                    expect: None,
                 },
             ],
             "unknown targets become text steps; empty steps are dropped"

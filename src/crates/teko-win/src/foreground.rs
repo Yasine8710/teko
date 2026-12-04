@@ -19,6 +19,33 @@ pub(crate) fn hwnd(h: isize) -> HWND {
     HWND(h as *mut _)
 }
 
+/// Where window `h` is drawn on screen (x, y, w, h), without the invisible resize borders
+/// Windows adds around it, so a maximized window starts at the monitor's corner.
+pub fn bounds(h: isize) -> Option<(i32, i32, i32, i32)> {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
+    let mut r = RECT::default();
+    unsafe {
+        DwmGetWindowAttribute(
+            hwnd(h),
+            DWMWA_EXTENDED_FRAME_BOUNDS,
+            (&mut r as *mut RECT).cast(),
+            std::mem::size_of::<RECT>() as u32,
+        )
+    }
+    .ok()?;
+    let (w, hh) = (r.right - r.left, r.bottom - r.top);
+    (w > 0 && hh > 0).then_some((r.left, r.top, w, hh))
+}
+
+/// Window `h`'s title ("" when none): Ask watches it to know a page or app has opened.
+pub fn title(h: isize) -> String {
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowTextW;
+    let mut buf = [0u16; 256];
+    let n = unsafe { GetWindowTextW(hwnd(h), &mut buf) } as usize;
+    String::from_utf16_lossy(&buf[..n.min(buf.len())])
+}
+
 /// The current foreground window (0 when none).
 pub fn get() -> isize {
     unsafe { GetForegroundWindow() }.0 as isize
@@ -118,4 +145,12 @@ fn token_elevated(proc: HANDLE) -> Option<bool> {
 /// True when `h` is elevated and Teko is not: Windows (UIPI) would silently drop our SendInput.
 pub fn input_blocked(h: isize) -> bool {
     is_elevated(h) == Some(true) && token_elevated(unsafe { GetCurrentProcess() }) != Some(true)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn no_window_has_no_bounds() {
+        assert_eq!(super::bounds(0), None);
+    }
 }

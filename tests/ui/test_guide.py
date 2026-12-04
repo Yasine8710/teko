@@ -324,6 +324,42 @@ def test_the_confirm_card_reads_in_french(browser, base):
     assert "Pas maintenant" in g.page.inner_text("#confirm-no")
 
 
+def test_tour_text_writes_itself_in_each_picked_way_within_its_time(browser, base):
+    g = Guide(browser, base)
+    say = "Issues: the to-do list. Report a bug here."
+    for kind, mark in (("stream", ".ts"), ("typewriter", ".caret"), ("words", ".tw"), ("decode", ".td")):
+        g.emit("guide://show", {**DRIVE, "say": say, "style": "comet", "text": kind, "type_ms": 600})
+        assert g.page.evaluate("document.querySelector('#say').dataset.text") == kind
+        assert g.page.evaluate(f"!!document.querySelector('#say {mark}')"), f"{kind} draws its own way"
+        if kind == "typewriter":
+            g.page.wait_for_timeout(120)
+            got = g.page.evaluate("document.querySelector('#say').textContent")
+            assert 0 < len(got) < len(say), f"typewriter is part way after 120 ms: {got!r}"
+        g.page.wait_for_timeout(750)
+        assert g.page.evaluate("document.querySelector('#say').textContent") == say, f"{kind} done in type_ms"
+        if kind == "words":
+            assert g.page.evaluate("[...document.querySelectorAll('#say .tw')].every(w => w.classList.contains('in'))")
+        if kind == "decode":
+            assert not g.page.evaluate("!!document.querySelector('#say .scramble')"), "every letter locked"
+    g.emit("guide://show", {**DRIVE, "say": say, "style": "comet", "text": "nonsense", "type_ms": 300})
+    assert g.page.evaluate("document.querySelector('#say').dataset.text") == "stream", "unknown is the default"
+
+
+def test_a_new_step_stops_the_old_text_writing(browser, base):
+    g = Guide(browser, base)
+    g.emit("guide://show", {**DRIVE, "say": "A long first stop that is still writing", "text": "typewriter", "type_ms": 2000})
+    g.page.wait_for_timeout(100)
+    g.emit("guide://show", {**DRIVE, "say": "Second.", "text": "typewriter", "type_ms": 200})
+    g.page.wait_for_timeout(2100)
+    assert g.page.evaluate("document.querySelector('#say').textContent") == "Second.", "the old writer never comes back"
+
+
+def test_reduced_motion_writes_the_text_at_once(browser, base):
+    g = Guide(browser, base, reduced=True)
+    g.emit("guide://show", {**DRIVE, "say": "At once.", "text": "decode", "type_ms": 2000})
+    assert g.page.evaluate("document.querySelector('#say').textContent") == "At once."
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     srv = serve()

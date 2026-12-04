@@ -11,8 +11,9 @@
 use crate::bubble::{ai_config, ai_request};
 use crate::{log, pebble, read_aloud, sfx, State};
 use serde_json::{json, Value};
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
-use std::sync::Mutex;
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
@@ -23,7 +24,7 @@ use teko_core::glide;
 use teko_core::guide::{self, Act, Allowed, Element, Mode, ParseError, Raw, Reply, Step, Style};
 use teko_core::settings::{self as settings_file, Settings};
 use teko_core::sfx::Sfx;
-use teko_win::{control, foreground, input, pointer, screen, uia};
+use teko_win::{control, foreground, input, mouse, pointer, screen, uia};
 
 const LABEL: &str = "guide";
 /// Most UI nodes read from the window.
@@ -31,7 +32,7 @@ const NODES: usize = 600;
 /// How long one step waits for the person before Teko gives up.
 const WAIT: Duration = Duration::from_secs(90);
 /// Let the voice command card settle before the first pointer appears.
-const SETTLE: Duration = Duration::from_millis(1200);
+const SETTLE: Duration = Duration::from_millis(600);
 /// How long the closing card stays.
 const LINGER: Duration = Duration::from_millis(3200);
 /// A click this close to a control (pixels) still counts as a click on it.
@@ -41,7 +42,7 @@ const PEBBLE: i32 = 96;
 /// Kumo's flight beside a control takes about 300 ms and a squash: then it looks at the control.
 const LANDED: Duration = Duration::from_millis(420);
 /// Do it for me: after a press that changes the screen, before it is read again.
-const AFTER_ACT: Duration = Duration::from_millis(300);
+const AFTER_ACT: Duration = Duration::from_millis(200);
 /// Longest edge of the window picture sent in Do it for me (pixels).
 const PICTURE_EDGE: u32 = 1024;
 /// A window read ahead (while the AI plans the job) is used when it is this fresh.
@@ -58,6 +59,9 @@ static ALWAYS: AtomicBool = AtomicBool::new(false);
 /// The answer on the "press it?" card, set by `guide_confirm`.
 static CONFIRM: Mutex<Option<bool>> = Mutex::new(None);
 /// A window read ahead by `prefetch`: (window, when, controls, picture).
+/// A read without a picture (Ask, read while the person types) stays good this long: the window
+/// behind the bubble does not change while they type.
+const FRESH_ASK: Duration = Duration::from_secs(60);
 type Read = (isize, Instant, Vec<uia::UiNode>, Option<Vec<u8>>);
 static PREFETCH: Mutex<Option<Read>> = Mutex::new(None);
 
@@ -82,17 +86,46 @@ enum End {
     Stopped,
     /// A newer guide or a stop took over.
     Superseded,
+    /// Ask (Free): the answer for the person, shown in the bubble.
+    Answer(String),
+    /// Ask (Free): an order for the voice command system (volume, timer, files...).
+    Command(String),
 }
 
 /// Starts showing the way to `goal` in the window the person is using. Returns at once.
 /// `mode`: how the person already said it should run ("do it for me"); `None` asks or follows
 /// the `guide_mode` setting.
 pub fn begin(app: &AppHandle, target: isize, goal: String, mode: Option<Mode>) {
+    start(app, target, goal, mode, 0);
+}
+
+/// Ask: Teko does `goal` on its own, starting in window `target` (Free). `reply`: the bubble run
+/// that shows the answer when the order was a question.
+pub fn begin_free(app: &AppHandle, target: isize, goal: String, reply: u64) {
+    start(app, target, goal, Some(Mode::Free), reply);
+}
+
+fn start(app: &AppHandle, target: isize, goal: String, mode: Option<Mode>, reply: u64) {
     let id = RUN.fetch_add(1, SeqCst) + 1;
     let app = app.clone();
     std::thread::spawn(move || {
-        let text = match run(&app, id, target, &goal, mode) {
-            End::Superseded => return,
+        let end = run(&app, id, target, &goal, mode);
+        let answer = match &end {
+            End::Answer(t) => Some((goal.clone(), t.clone())),
+            _ => None,
+        };
+        if matches!(end, End::Answer(_) | End::Command(_))
+            && RUN.compare_exchange(id, 0, SeqCst, SeqCst).is_ok()
+        {
+            hide(&app);
+        }
+        // The hidden Ask bubble: it shows the answer, or closes.
+        crate::bubble::agent_end(&app, reply, answer);
+        let text = match end {
+            End::Superseded | End::Answer(_) => return,
+            End::Command(order) => {
+                return crate::agent::from_text(&app, order, foreground::get());
+            }
             End::Stopped => None,
             End::Done => Some((true, "That's it. You're done.".to_string())),
             End::Notice(t) => Some((false, t)),
@@ -161,9 +194,9 @@ pub fn guide_confirm(yes: bool) {
     *CONFIRM.lock().unwrap_or_else(|e| e.into_inner()) = Some(yes);
 }
 
-/// Reads window `h` (controls and a picture) ahead, while the AI is still planning a typed job,
-/// so a Do it for me that follows starts sooner. Returns at once.
-pub fn prefetch(h: isize) {
+/// Reads window `h` (controls and, `pic`, a picture) ahead, while the AI is still planning a
+/// typed job or the person types in Ask, so the job that follows starts sooner. Returns at once.
+pub fn prefetch(h: isize, pic: bool) {
     if h == 0 {
         return;
     }
@@ -171,9 +204,20 @@ pub fn prefetch(h: isize) {
         let nodes = uia::snapshot_visible(h, NODES).unwrap_or_default();
         let pic = nodes
             .first()
+            .filter(|_| pic)
             .and_then(|n| picture(n.rect.x, n.rect.y, n.rect.w, n.rect.h));
         *PREFETCH.lock().unwrap_or_else(|e| e.into_inner()) = Some((h, Instant::now(), nodes, pic));
     });
+}
+
+/// Opens the connection to the AI ahead (TLS and all), while the person types in Ask, so the
+/// first look does not pay for it. Returns at once.
+pub fn warm(app: &AppHandle) {
+    if let Ok(cfg) = ai_config(&settings(app)) {
+        tauri::async_runtime::spawn(async move {
+            let _ = teko_ai::list_models(&cfg).await;
+        });
+    }
 }
 
 /// A PNG of one window's rectangle, at most PICTURE_EDGE pixels on its longest edge.
@@ -196,19 +240,19 @@ pub fn guide_stop(app: AppHandle) {
 
 fn run(app: &AppHandle, id: u64, target: isize, goal: &str, said: Option<Mode>) -> End {
     let s = settings(app);
-    if !s.guide_enabled {
+    let wanted = said.unwrap_or_else(|| Mode::from_setting(&s.guide_mode));
+    if !s.guide_enabled && wanted != Mode::Free {
         return End::Notice("Guide is off. Turn it on in Settings > Voice.".into());
     }
     let Ok(cfg) = ai_config(&s) else {
         return End::Notice("Guide needs an AI key. Add one in Settings > AI.".into());
     };
-    let wanted = said.unwrap_or_else(|| Mode::from_setting(&s.guide_mode));
-    // The first look runs while the voice card settles and the choice screen is up.
-    let first = {
+    // Show me: the first look runs while the voice card settles and the choice screen is up.
+    // Do it for me looks on its own, streaming its steps.
+    let first = (!matches!(wanted, Mode::Teko | Mode::Free)).then(|| {
         let (cfg, goal, lang) = (cfg.clone(), goal.to_string(), s.ui_lang.clone());
-        let doing = wanted == Mode::Teko;
-        std::thread::spawn(move || look(target, &cfg, &goal, &lang, &[], None, doing))
-    };
+        std::thread::spawn(move || look(target, &cfg, &goal, &lang, &[]))
+    });
     let mode = match wanted {
         Mode::Ask => {
             std::thread::sleep(SETTLE);
@@ -219,20 +263,12 @@ fn run(app: &AppHandle, id: u64, target: isize, goal: &str, said: Option<Mode>) 
         }
         m => m,
     };
-    if mode == Mode::Teko {
+    if matches!(mode, Mode::Teko | Mode::Free) {
         // A first look made before the choice is a Show me look (no picture): Teko looks again.
-        return drive(
-            app,
-            id,
-            &s,
-            &cfg,
-            target,
-            goal,
-            (wanted == Mode::Teko).then_some(first),
-        );
+        return drive(app, id, &s, &cfg, target, goal, mode == Mode::Free);
     }
     let mut shown: Vec<String> = Vec::new();
-    let mut first = Some(first);
+    let mut first = first;
     for _ in 0..guide::MAX_ROUNDS {
         if !live(id) {
             return End::Superseded;
@@ -246,7 +282,7 @@ fn run(app: &AppHandle, id: u64, target: isize, goal: &str, said: Option<Mode>) 
                     0 => target,
                     h => h,
                 };
-                look(h, &cfg, goal, &s.ui_lang, &shown, None, false)
+                look(h, &cfg, goal, &s.ui_lang, &shown)
             }
         };
         let (_, _, _, els, reply) = match looked {
@@ -292,8 +328,9 @@ fn run(app: &AppHandle, id: u64, target: isize, goal: &str, said: Option<Mode>) 
 }
 
 /// Do it for me: Teko drives the person's pointer through the job while they watch. One look at
-/// the window gives every step it can do on that screen; Teko does them in a row and looks again
-/// only after a step that changes the screen.
+/// the window gives every step it can do on that screen; the steps arrive one by one while the AI
+/// still writes, and Teko starts on the first at once. It looks again only after a step that
+/// changes the screen; in a tour the next look already runs while Teko explains.
 fn drive(
     app: &AppHandle,
     id: u64,
@@ -301,9 +338,12 @@ fn drive(
     cfg: &teko_ai::ProviderConfig,
     target: isize,
     goal: &str,
-    mut first: Option<std::thread::JoinHandle<Result<Looked, String>>>,
+    free: bool,
 ) -> End {
-    if foreground::input_blocked(target) {
+    if free {
+        // The Ask bubble just hid: the window the person was using takes the keys again.
+        foreground::restore(target, Duration::from_millis(600));
+    } else if foreground::input_blocked(target) {
         return End::Notice(
             "That window runs as administrator, so Windows won't let me use the pointer there."
                 .into(),
@@ -313,68 +353,142 @@ fn drive(
         app,
         id,
         style: Style::from_setting(&s.guide_style),
+        text: guide::text_style(&s.guide_text),
         presses: 0,
-        put: None,
+        hands: mouse::hand_moves(),
         origin: PhysicalPosition::new(0, 0),
         esc: input::escape_down(),
+        free,
     };
     sfx::play(app, Sfx::TakeOn);
     let mut done: Vec<String> = Vec::new();
     // The same click or typing again on a screen that did not change: the AI is told once, then
     // Teko stops.
     let (mut last, mut stuck): (Option<String>, Option<String>) = (None, None);
-    for round in 0..guide::MAX_ROUNDS {
+    // A tour's next look, started on the same screen while Teko still explains this one.
+    let mut ahead: Option<Feed> = None;
+    // After a step that changed the screen: the look that planned it (it may still be writing
+    // steps for the new screen), and those planned steps not done yet.
+    let mut carry: Option<Feed> = None;
+    let mut pending: VecDeque<Step> = VecDeque::new();
+    // Free: the AI asked to see the window ("look"): the next read takes a picture.
+    let mut look = false;
+    let rounds = if free {
+        guide::MAX_ROUNDS * 3
+    } else {
+        guide::MAX_ROUNDS
+    };
+    'rounds: for round in 0..rounds {
         if let Some(end) = d.check() {
             return end;
         }
-        d.thinking();
-        let looked = match first.take() {
-            Some(t) => t
-                .join()
-                .unwrap_or_else(|_| Err("I couldn't read the window.".into())),
+        // Do it for me always sends a picture; Free only when the AI asked for one (it costs
+        // the AI 2 to 3 s of the look).
+        let pic = !free || std::mem::take(&mut look);
+        let mut feed = match ahead.take() {
+            Some(f) => f,
             None => {
                 let h = match foreground::get() {
                     0 => target,
                     h => h,
                 };
-                look(h, cfg, goal, &s.ui_lang, &done, stuck.as_deref(), true)
+                if carry.is_some() || !pending.is_empty() {
+                    // The AI already planned this screen: read it, and when the planned controls
+                    // are there, go on at once without asking again.
+                    let seen = Arc::new(read_window(h, pic));
+                    if let Some(mut c) = carry.take() {
+                        match d.planned_rest(&mut c) {
+                            Ok(more) => pending.extend(more),
+                            Err(end) => return end,
+                        }
+                    }
+                    let steps = guide::take_planned(&mut pending, &seen.els);
+                    if steps.is_empty() {
+                        d.thinking();
+                        Feed::start(
+                            Some(seen),
+                            h,
+                            cfg,
+                            goal,
+                            &s.ui_lang,
+                            done.clone(),
+                            stuck.clone(),
+                            free,
+                        )
+                    } else {
+                        log(&format!(
+                            "guide: {} planned steps, no new look",
+                            steps.len()
+                        ));
+                        Feed::ready(seen, steps)
+                    }
+                } else {
+                    d.thinking();
+                    Feed::start(
+                        (free && pic).then(|| Arc::new(read_window(h, true))),
+                        h,
+                        cfg,
+                        goal,
+                        &s.ui_lang,
+                        done.clone(),
+                        stuck.clone(),
+                        free,
+                    )
+                }
             }
         };
-        let (h, title, frame, els, reply) = match looked {
-            Ok(l) => l,
-            Err(m) => return End::Notice(m),
+        let seen = match d.next(&mut feed) {
+            Ok(Msg::Seen(seen)) => seen,
+            Ok(Msg::End(Err(m))) => return End::Notice(m),
+            Ok(_) => return End::Notice("I couldn't read the window.".into()),
+            Err(end) => return end,
         };
-        if let Some(end) = d.check() {
-            return end;
-        }
         if round == 0 {
-            perch(app, d.style, frame);
+            perch(app, d.style, seen.frame);
         }
-        let first_step = reply
-            .steps
-            .first()
-            .filter(|st| !matches!(st.act, Act::Scroll(_) | Act::Key(_)));
-        let sig = first_step.map(|st| {
-            let name = st
-                .target
-                .and_then(|t| els.iter().find(|e| e.id == t))
-                .map(|e| e.name.as_str());
-            // With the controls in view and where they are: a "Next" on a new page is not stuck.
-            format!("{:?}|{:?}|{:?}", st.act, name, els)
-        });
-        if sig.is_some() && sig == last {
-            if stuck.is_some() {
-                return End::Notice(
-                    "I'm stuck on this screen: the same step changes nothing. Scroll or open the right page, then ask again."
-                        .into(),
-                );
+        let (h, title, frame, els) = (seen.h, seen.title.as_str(), seen.frame, &seen.els);
+        let mut first = true;
+        let finished = loop {
+            let step = match d.next(&mut feed) {
+                Ok(Msg::Step(st)) => st,
+                Ok(Msg::End(Ok(fin))) => break Some(fin),
+                Ok(Msg::End(Err(m))) => return End::Notice(m),
+                Ok(Msg::Seen(_)) => continue,
+                Err(end) => return end,
+            };
+            let mut step = step;
+            // A step the AI named for this screen (not numbered): find its control here.
+            if step.target.is_none() {
+                step.target = step
+                    .expect
+                    .as_deref()
+                    .and_then(|n| guide::find_expected(els, n));
             }
-            log("guide: same step again, asking for another way");
-            stuck = first_step.map(|st| st.say.clone());
-            continue;
-        }
-        (last, stuck) = (sig, None);
-        for step in &reply.steps {
+            let step = &step;
+            if std::mem::take(&mut first) {
+                let sig = (!matches!(step.act, Act::Scroll(_) | Act::Key(_))).then(|| {
+                    let name = step
+                        .target
+                        .and_then(|t| els.iter().find(|e| e.id == t))
+                        .map(|e| e.name.as_str());
+                    // With the controls in view and where they are: a "Next" on a new page is not stuck.
+                    format!("{:?}|{:?}|{:?}", step.act, name, els)
+                });
+                if sig.is_some() && sig == last {
+                    if stuck.is_some() {
+                        return End::Notice(
+                            "I'm stuck on this screen: the same step changes nothing. Scroll or open the right page, then ask again."
+                                .into(),
+                        );
+                    }
+                    log("guide: same step again, asking for another way");
+                    stuck = Some(step.say.clone());
+                    (ahead, carry) = (None, None);
+                    pending.clear();
+                    continue 'rounds;
+                }
+                (last, stuck) = (sig, None);
+            }
             let el = step
                 .target
                 .and_then(|t| els.iter().find(|e| e.id == t))
@@ -387,12 +501,87 @@ fn drive(
                 .or_else(|| frame.map(|(x, y, w, h)| (x + w / 2, y + h / 2)));
             let kind = el.as_ref().map_or("nothing", |e| e.kind.as_str());
             log(&format!("guide: step {} on {kind}", step.act.label()));
+            // Free: what is in front before the step, to see when it has taken effect.
+            let before = free.then(|| {
+                let f = foreground::get();
+                (f, foreground::title(f))
+            });
             match (&step.act, el.as_ref()) {
+                (Act::Answer(t), _) => return End::Answer(t.clone()),
+                (Act::Look, _) => look = true,
+                (Act::Command(t), _) => return End::Command(t.clone()),
+                (Act::Combo(keys), _) => {
+                    d.show(n, step, el.as_ref(), frame, anchor.unwrap_or((0, 0)));
+                    sfx::play(app, Sfx::Key);
+                    if let Err(e) = control::press_keys(h, keys) {
+                        return End::Notice(e);
+                    }
+                }
+                (Act::Open(what), _) => {
+                    d.show(n, step, None, frame, anchor.unwrap_or((0, 0)));
+                    if let Err(e) = control::open(what) {
+                        return End::Notice(e);
+                    }
+                }
+                (Act::Type { text, .. }, None) if free => {
+                    // No box named: type where the cursor already is.
+                    d.show(n, step, None, frame, anchor.unwrap_or((0, 0)));
+                    if let Err(e) = control::type_text(h, text) {
+                        return End::Notice(e);
+                    }
+                }
                 (Act::Key(keys), _) => {
                     d.show(n, step, el.as_ref(), frame, anchor.unwrap_or((0, 0)));
                     sfx::play(app, Sfx::Key);
                     if let Err(e) = control::press_keys(h, keys) {
                         return End::Notice(e);
+                    }
+                }
+                (Act::Explain, _) => {
+                    // A tour stop: glide there, the text writes itself in, it stays HOLD_MS, go on.
+                    let at = el
+                        .as_ref()
+                        .map(|e| (e.x + (e.w / 2).min(40), e.y + e.h * 5 / 8))
+                        .or(anchor)
+                        .unwrap_or_else(|| input::cursor_pos().unwrap_or((0, 0)));
+                    d.stage(at);
+                    if let Err(end) = d.glide_to(at) {
+                        return end;
+                    }
+                    d.show(n, step, el.as_ref(), frame, at);
+                    let until = Instant::now()
+                        + Duration::from_millis(guide::type_ms(&step.say) + guide::HOLD_MS);
+                    while Instant::now() < until {
+                        if let Some(end) = d.check() {
+                            return end;
+                        }
+                        feed.pump();
+                        // The whole tour of this screen is known and nothing here changes the
+                        // screen: the next look starts now, on the same read, while Teko explains.
+                        if ahead.is_none()
+                            && carry.is_none()
+                            && pending.is_empty()
+                            && feed.ended == Some(false)
+                            && feed.planned.iter().all(|p| p.act == Act::Explain)
+                        {
+                            let mut shown = done.clone();
+                            shown.extend(
+                                feed.planned[feed.popped - 1..]
+                                    .iter()
+                                    .map(|p| p.say.clone()),
+                            );
+                            ahead = Some(Feed::start(
+                                Some(seen.clone()),
+                                h,
+                                cfg,
+                                goal,
+                                &s.ui_lang,
+                                shown,
+                                None,
+                                free,
+                            ));
+                        }
+                        std::thread::sleep(Duration::from_millis(30));
                     }
                 }
                 (Act::Scroll(notches), _) => {
@@ -405,11 +594,16 @@ fn drive(
                 }
                 (Act::Click | Act::Type { .. }, Some(e)) => {
                     let at = middle(e);
-                    match guide::allowed(e, &step.act, &title) {
+                    let may = if free {
+                        guide::allowed_free(title)
+                    } else {
+                        guide::allowed(e, &step.act, title)
+                    };
+                    match may {
                         Allowed::Yours => {
-                            d.put = None; // the person's own click moves the pointer
                             match point_at(app, id, s, n, step, Some(e), By::Yours, frame) {
-                                Wait::Next | Wait::Due => {}
+                                // the person's own click is not taking the mouse from Teko
+                                Wait::Next | Wait::Due => d.hands = mouse::hand_moves(),
                                 Wait::Stop => return End::Stopped,
                                 Wait::TimedOut => {
                                     return End::Notice(
@@ -419,7 +613,7 @@ fn drive(
                                 Wait::Superseded => return End::Superseded,
                             }
                             done.push(step.say.clone());
-                            break;
+                            break None; // the person's click changes the screen
                         }
                         Allowed::AskFirst => {
                             d.show(n, step, Some(e), frame, at);
@@ -448,46 +642,56 @@ fn drive(
                         }
                     }
                 }
+                _ if free => {} // nothing to do, and no time to read it
                 _ => {
                     // Nothing to press: show the step long enough to read it.
                     d.show(n, step, el.as_ref(), frame, anchor.unwrap_or((0, 0)));
                     let read = Duration::from_millis(
                         (900 + 25 * step.say.chars().count() as u64).min(2500),
                     );
-                    let until = Instant::now() + read;
-                    while Instant::now() < until {
-                        if let Some(end) = d.check() {
-                            return end;
-                        }
-                        std::thread::sleep(Duration::from_millis(30));
+                    if let Some(end) = d.pause(read.as_millis() as u64) {
+                        return end;
                     }
                 }
             }
             done.push(step.say.clone());
             if guide::looks_again(el.as_ref(), &step.act) {
-                std::thread::sleep(AFTER_ACT);
-                break;
+                match before {
+                    Some(b) => settle(b, &step.act),
+                    None => std::thread::sleep(AFTER_ACT),
+                }
+                break None;
             }
-        }
-        if reply.done {
+        };
+        if finished == Some(true) {
             sfx::play(app, Sfx::AllDone);
             return End::Done;
+        }
+        if finished.is_none() {
+            // The screen changed mid-answer: the rest of it may plan the new screen.
+            carry = Some(feed);
         }
     }
     End::Notice("That took more steps than I can follow. Try a smaller goal.".into())
 }
 
-/// One Do it for me run: the style, how many presses so far, where Teko last put the pointer
-/// (to notice the person taking it back), and the overlay's screen origin.
+/// One Do it for me run: the style, how many presses so far, the person's mouse count (to
+/// notice the person taking the mouse back), and the overlay's screen origin.
 struct Drive<'a> {
     app: &'a AppHandle,
     id: u64,
     style: Style,
+    /// How the step text writes itself in (setting `guide_text`).
+    text: &'static str,
     presses: usize,
-    put: Option<(i32, i32)>,
+    /// `mouse::hand_moves` when Teko took the pointer: a change means the person's hand moved,
+    /// clicked or scrolled the mouse (Teko's own moves and clicks never count).
+    hands: u64,
     origin: PhysicalPosition<i32>,
     /// Esc was down at the last check: only a new press stops.
     esc: bool,
+    /// Ask (Free): no glides, no reading pauses, no typing show.
+    free: bool,
 }
 
 impl Drive<'_> {
@@ -515,12 +719,68 @@ impl Drive<'_> {
         if pressed {
             return Some(End::Stopped);
         }
-        let moved = self
-            .put
-            .zip(input::cursor_pos())
-            .is_some_and(|(put, now)| glide::taken_back(put, now));
-        moved
-            .then(|| End::Notice("You moved the mouse, so I let go. Ask again to carry on.".into()))
+        if mouse::hand_moves() == self.hands {
+            return None;
+        }
+        log("guide: the person's own mouse moved: letting go");
+        Some(End::Notice(
+            "You moved the mouse, so I let go. Ask again to carry on.".into(),
+        ))
+    }
+
+    /// The next message of a running look, waiting while noticing Esc, the mouse and newer runs.
+    /// "Looking at the window" shows only when the wait is longer than a blink.
+    fn next(&mut self, f: &mut Feed) -> Result<Msg, End> {
+        let start = Instant::now();
+        let mut said = false;
+        loop {
+            f.pump();
+            if let Some(m) = f.buf.pop_front() {
+                if matches!(m, Msg::Step(_)) {
+                    f.popped += 1;
+                }
+                return Ok(m);
+            }
+            if let Some(end) = self.check() {
+                return Err(end);
+            }
+            if !said && start.elapsed() > Duration::from_millis(150) {
+                self.thinking();
+                said = true;
+            }
+            match f.rx.recv_timeout(Duration::from_millis(20)) {
+                Ok(m) => f.note(m),
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    return Err(End::Notice("I couldn't read the window.".into()))
+                }
+            }
+        }
+    }
+
+    /// The rest of a look whose screen changed under it: the steps it planned for the new
+    /// screen (named, not numbered), once it has ended.
+    fn planned_rest(&mut self, f: &mut Feed) -> Result<Vec<Step>, End> {
+        let mut out = Vec::new();
+        loop {
+            match self.next(f)? {
+                Msg::Step(st) if st.expect.is_some() => out.push(st),
+                Msg::Step(_) | Msg::Seen(_) => {}
+                Msg::End(_) => return Ok(out),
+            }
+        }
+    }
+
+    /// Waits `ms` while still noticing Esc, the mouse and newer runs.
+    fn pause(&mut self, ms: u64) -> Option<End> {
+        let until = Instant::now() + Duration::from_millis(ms);
+        while Instant::now() < until {
+            if let Some(end) = self.check() {
+                return Some(end);
+            }
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        None
     }
 
     /// The spinning arc on the pointer while the AI looks at the window ("just wait").
@@ -555,6 +815,8 @@ impl Drive<'_> {
                 "by": "teko",
                 "drive": true,
                 "style": self.style.name(),
+                "text": self.text,
+                "type_ms": guide::type_ms(&step.say),
                 "read": 0,
                 "frame": frame.map_or(Value::Null, |(x, y, w, h)| json!({"x": x - o.x, "y": y - o.y, "w": w, "h": h})),
             }),
@@ -565,6 +827,10 @@ impl Drive<'_> {
     fn glide_to(&mut self, to: (i32, i32)) -> Result<(), End> {
         if let Some(end) = self.check() {
             return Err(end);
+        }
+        if self.free {
+            pointer::place(to.0, to.1);
+            return Ok(());
         }
         let from = input::cursor_pos().unwrap_or(to);
         let g = glide::plan(from, to);
@@ -581,7 +847,9 @@ impl Drive<'_> {
             let t = start.elapsed().as_millis() as u32;
             let p = g.at(t);
             pointer::place(p.0, p.1);
-            self.put = Some(p);
+            // Where it really landed: Windows keeps the pointer on a screen, so a point past the
+            // edge lands elsewhere, and that is not the person moving it.
+
             if t >= g.ms {
                 return Ok(());
             }
@@ -614,8 +882,11 @@ impl Drive<'_> {
     /// Types into the box just clicked, a few letters at a time so the person sees it happen
     /// (about 1.5 s at most). `clear` replaces what the box held; otherwise the text goes at the end.
     fn type_in(&mut self, h: isize, text: &str, clear: bool) -> Result<(), End> {
-        std::thread::sleep(Duration::from_millis(80)); // let the box take the focus
+        std::thread::sleep(Duration::from_millis(if self.free { 40 } else { 80 })); // the box takes the focus
         control::press_keys(h, if clear { "ctrl+a" } else { "ctrl+end" }).map_err(End::Notice)?;
+        if self.free {
+            return control::type_text(h, text).map_err(End::Notice);
+        }
         let chars: Vec<char> = text.chars().collect();
         let size = (chars.len() / 60).max(2);
         for (i, part) in chars.chunks(size).enumerate() {
@@ -673,7 +944,7 @@ impl Drive<'_> {
         };
         let _ = win.set_ignore_cursor_events(true);
         emit(self.app, "guide://confirmed", json!({}));
-        self.put = None; // the person moved the pointer to answer: Teko glides back from there
+        self.hands = mouse::hand_moves(); // the person may use the mouse to answer the card
         self.esc = input::escape_down();
         answer
     }
@@ -716,37 +987,68 @@ type Looked = (
     Reply,
 );
 
-/// Reads window `h` and asks the AI for the next steps. `doing`: Do it for me (a picture of the
-/// window goes along, and the reply says what to do in each step).
+/// Show me: reads window `h` and asks the AI for the next steps (names only, no picture).
 fn look(
     h: isize,
     cfg: &teko_ai::ProviderConfig,
     goal: &str,
     lang: &str,
     shown: &[String],
-    stuck: Option<&str>,
-    doing: bool,
 ) -> Result<Looked, String> {
+    let seen = read_window(h, false);
+    let prompt = guide::prompt(goal, lang, &seen.title, shown, &seen.els);
+    let mut steps = Vec::new();
+    let done = ask(cfg, &prompt, &seen.els, None, false, false, &mut |st| {
+        steps.push(st)
+    })?;
+    Ok((
+        seen.h,
+        seen.title,
+        seen.frame,
+        seen.els,
+        Reply { done, steps },
+    ))
+}
+
+/// One read of a window: its controls and, in Do it for me, its picture.
+struct Seen {
+    h: isize,
+    title: String,
+    frame: Option<(i32, i32, i32, i32)>,
+    els: Vec<Element>,
+    pic: Option<Vec<u8>>,
+}
+
+/// Reads window `h`: the controls in view and (`doing`) a picture, taken at the same time.
+fn read_window(h: isize, doing: bool) -> Seen {
     let ahead = PREFETCH
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .take()
-        .filter(|(w, at, nodes, _)| *w == h && at.elapsed() < FRESH && !nodes.is_empty());
+        .filter(|(w, at, nodes, p)| {
+            let fresh = if p.is_some() { FRESH } else { FRESH_ASK };
+            *w == h && at.elapsed() < fresh && !nodes.is_empty() && (p.is_some() || !doing)
+        });
     let (nodes, pic) = match ahead {
-        Some((_, _, nodes, pic)) => (nodes, pic),
+        Some((_, _, nodes, pic)) => (nodes, pic.filter(|_| doing)),
         None => {
             let read = Instant::now();
+            // The picture and the controls each take a few hundred ms: both at once.
+            let shot = doing.then(|| {
+                std::thread::spawn(move || {
+                    foreground::bounds(h).and_then(|(x, y, w, hh)| picture(x, y, w, hh))
+                })
+            });
             let nodes = uia::snapshot_visible(h, NODES).unwrap_or_else(|e| {
                 log(&format!("guide: could not read the window: {e}"));
                 Vec::new()
             });
-            let pic = if doing {
-                nodes
-                    .first()
+            let pic = shot.and_then(|t| t.join().ok().flatten()).or_else(|| {
+                doing
+                    .then(|| nodes.first())
+                    .flatten()
                     .and_then(|n| picture(n.rect.x, n.rect.y, n.rect.w, n.rect.h))
-            } else {
-                None
-            };
+            });
             log(&format!(
                 "guide: read took {} ms ({} controls, picture {} KB)",
                 read.elapsed().as_millis(),
@@ -776,24 +1078,143 @@ fn look(
         })
         .collect();
     let els = guide::select_in(&raw, frame);
-    let prompt = if doing {
-        guide::prompt_do(goal, lang, &title, shown, stuck, &els)
-    } else {
-        guide::prompt(goal, lang, &title, shown, &els)
-    };
-    let reply = ask(cfg, &prompt, &els, pic.filter(|_| doing), doing)?;
-    Ok((h, title, frame, els, reply))
+    Seen {
+        h,
+        title,
+        frame,
+        els,
+        pic,
+    }
 }
 
-/// Asks the AI for the next steps; one more try when the answer cannot be read.
+/// What a Do it for me look sends while it runs: the read, each step as soon as the AI has
+/// written it, then the end (done or not, or what went wrong).
+enum Msg {
+    Seen(Arc<Seen>),
+    Step(Step),
+    End(Result<bool, String>),
+}
+
+/// One running look of Do it for me, read by the drive loop.
+struct Feed {
+    rx: mpsc::Receiver<Msg>,
+    /// Messages taken off the channel early (while a tour stop waits), in order.
+    buf: VecDeque<Msg>,
+    /// Every step received so far, in order.
+    planned: Vec<Step>,
+    /// The reply has ended: whether the goal is reached.
+    ended: Option<bool>,
+    /// Steps handed to the drive loop.
+    popped: usize,
+}
+
+impl Feed {
+    /// Starts a look in its own thread: reads window `h` (or reuses `seen`, when the screen has
+    /// not changed), then asks the AI and streams its steps. `free`: an Ask (Free) look.
+    #[allow(clippy::too_many_arguments)]
+    fn start(
+        seen: Option<Arc<Seen>>,
+        h: isize,
+        cfg: &teko_ai::ProviderConfig,
+        goal: &str,
+        lang: &str,
+        shown: Vec<String>,
+        stuck: Option<String>,
+        free: bool,
+    ) -> Self {
+        let (tx, rx) = mpsc::channel();
+        let (cfg, goal, lang) = (cfg.clone(), goal.to_string(), lang.to_string());
+        std::thread::spawn(move || {
+            let seen = seen.unwrap_or_else(|| {
+                let s = read_window(h, !free);
+                // Free: a window with next to no named controls (a game, a canvas, a picture)
+                // can only be seen in a picture.
+                Arc::new(if free && s.els.len() < 3 {
+                    read_window(h, true)
+                } else {
+                    s
+                })
+            });
+            let _ = tx.send(Msg::Seen(seen.clone()));
+            let prompt = guide::prompt_do(
+                &goal,
+                &lang,
+                &seen.title,
+                &shown,
+                stuck.as_deref(),
+                &seen.els,
+            );
+            let end = ask(
+                &cfg,
+                &prompt,
+                &seen.els,
+                seen.pic.clone(),
+                true,
+                free,
+                &mut |st| {
+                    let _ = tx.send(Msg::Step(st));
+                },
+            );
+            let _ = tx.send(Msg::End(end));
+        });
+        Self {
+            rx,
+            buf: VecDeque::new(),
+            planned: Vec::new(),
+            ended: None,
+            popped: 0,
+        }
+    }
+
+    /// Steps already known (planned by an earlier look), on a fresh read of the screen.
+    fn ready(seen: Arc<Seen>, steps: Vec<Step>) -> Self {
+        let (tx, rx) = mpsc::channel();
+        let _ = tx.send(Msg::Seen(seen));
+        for st in steps {
+            let _ = tx.send(Msg::Step(st));
+        }
+        let _ = tx.send(Msg::End(Ok(false)));
+        Self {
+            rx,
+            buf: VecDeque::new(),
+            planned: Vec::new(),
+            ended: None,
+            popped: 0,
+        }
+    }
+
+    fn note(&mut self, m: Msg) {
+        match &m {
+            Msg::Step(st) => self.planned.push(st.clone()),
+            Msg::End(Ok(done)) => self.ended = Some(*done),
+            _ => {}
+        }
+        self.buf.push_back(m);
+    }
+
+    /// Takes what has arrived without waiting.
+    fn pump(&mut self) {
+        while let Ok(m) = self.rx.try_recv() {
+            self.note(m);
+        }
+    }
+}
+
+/// Asks the AI for the next steps, one more try when the answer cannot be read. Do it for me
+/// (`doing`) hands each step to `on_step` as soon as it is written; Show me after the whole
+/// reply. Returns whether the goal is reached.
 fn ask(
     cfg: &teko_ai::ProviderConfig,
     prompt: &str,
     els: &[Element],
     pic: Option<Vec<u8>>,
     doing: bool,
-) -> Result<Reply, String> {
-    let system = if doing {
+    free: bool,
+    on_step: &mut dyn FnMut(Step),
+) -> Result<bool, String> {
+    let system = if free {
+        guide::SYSTEM_FREE
+    } else if doing {
         guide::SYSTEM_DO
     } else {
         guide::SYSTEM
@@ -808,25 +1229,46 @@ fn ask(
     let started = Instant::now();
     for attempt in 0..2 {
         let token = CancellationToken::new();
-        let text = tauri::async_runtime::block_on(stream_resilient(cfg, &req, &token, |_| {}))
-            .map(|a| a.text)
-            .map_err(|e| {
-                log(&format!("guide: AI failed: {e:?}"));
-                "I couldn't reach the AI. Check your key and connection.".to_string()
-            })?;
-        let read = if doing {
+        let (mut so_far, mut stream, mut first) =
+            (String::new(), guide::StepStream::new(free), None);
+        let text = tauri::async_runtime::block_on(stream_resilient(cfg, &req, &token, |delta| {
+            if !doing {
+                return;
+            }
+            so_far.push_str(delta);
+            for st in stream.feed(&so_far, els) {
+                first.get_or_insert_with(|| started.elapsed().as_millis());
+                on_step(st);
+            }
+        }))
+        .map(|a| a.text)
+        .map_err(|e| {
+            log(&format!("guide: AI failed: {e:?}"));
+            "I couldn't reach the AI. Check your key and connection.".to_string()
+        })?;
+        let sent = stream.taken();
+        let read = if free {
+            guide::parse_free(&text, els)
+        } else if doing {
             guide::parse_do(&text, els)
         } else {
             guide::parse(&text, els)
         };
         match read {
             Ok(r) => {
+                let n = r.steps.len();
+                // Anything the stream could not hand out early still runs, in order.
+                r.steps.into_iter().skip(sent).for_each(&mut *on_step);
                 log(&format!(
-                    "guide: look took {} ms ({} steps)",
+                    "guide: look took {} ms ({n} steps, first after {} ms)",
                     started.elapsed().as_millis(),
-                    r.steps.len()
+                    first.map_or("-".to_string(), |f: u128| f.to_string())
                 ));
-                return Ok(r);
+                return Ok(r.done);
+            }
+            Err(_) if sent > 0 => {
+                log(&format!("guide: AI stopped early after {sent} steps"));
+                return Ok(false);
             }
             Err(e) => log(&format!(
                 "guide: could not read the steps (try {}): {}",
@@ -849,6 +1291,31 @@ enum Wait {
     Stop,
     TimedOut,
     Superseded,
+}
+
+/// Ask (Free): waits until what Teko just did shows, so the next look sees it: a new window or
+/// title in front (up to 4 s after opening something, 400 ms after a click or key), then a
+/// moment for it to draw. A scroll only needs the page to stop moving.
+fn settle(before: (isize, String), act: &Act) {
+    if matches!(act, Act::Look) {
+        return;
+    }
+    if matches!(act, Act::Scroll(_)) {
+        return std::thread::sleep(Duration::from_millis(120));
+    }
+    let wait = Duration::from_millis(if matches!(act, Act::Open(_)) {
+        4000
+    } else {
+        400
+    });
+    let start = Instant::now();
+    while start.elapsed() < wait {
+        let f = foreground::get();
+        if f != before.0 || foreground::title(f) != before.1 {
+            return std::thread::sleep(Duration::from_millis(200));
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
 }
 
 /// Who presses the control of one step.
@@ -1018,6 +1485,8 @@ fn point_at(
                     By::Yours => json!("yours"),
                 },
                 "read": read.as_millis() as u64,
+                "text": guide::text_style(&s.guide_text),
+                "type_ms": guide::type_ms(&step.say),
                 // Do it for me: the window Teko is driving gets a glowing frame.
                 "frame": frame.map_or(Value::Null, |(x, y, w, h)| json!({
                     "x": x - origin.x, "y": y - origin.y, "w": w, "h": h,

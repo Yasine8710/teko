@@ -14,7 +14,7 @@ from test_bubble import LANG_FAKE, OPEN, OUT, STUB, serve, take_violations, wait
 
 DEFAULTS = {
     "dock": "bottom_right", "show_pebble": True, "shortcut": "Ctrl+Alt+Space",
-    "tts_voice": "", "tts_speed": 1.0, "read_answers": False, "read_along": True, "guide_enabled": True, "guide_voice": False, "guide_mode": "ask", "guide_style": "comet",
+    "tts_voice": "", "tts_speed": 1.0, "read_answers": False, "read_along": True, "guide_enabled": True, "guide_voice": False, "guide_mode": "ask", "guide_style": "comet", "guide_text": "stream",
     "chat_shortcut": "Alt+Q", "speak_shortcut": "Ctrl+Alt+R", "translate_shortcut": "Ctrl+Alt+T", "command_shortcut": "Ctrl+Alt+G", "command_enabled": True, "find_shortcut": "Ctrl+Alt+F", "find_enabled": True, "dictate_shortcut": "Ctrl+Alt+M", "dictate_enabled": True, "highlight_shortcut": "Ctrl+Alt+P", "highlight_mouse": "off", "memory_enabled": True, "theme": "system", "actions": {"overrides": {}, "custom": []}, "brook_shortcut": "Ctrl+Alt+J", "brook_folder": "", "brook_connections": 8, "brook_limit_kbps": 0, "brook_watch_clipboard": False,
     "voice_engine": "provider", "provider_voice": "", "sfx_enabled": True, "sfx_volume": 60,
     "pebble_mascot": "kumo", "pebble_life": {"personality": "playful", "custom": [], "energy": 6},
@@ -866,6 +866,24 @@ def test_do_it_for_me_looks_like_a_comet_by_default_and_saves_a_pick(browser, ba
     assert s.calls("save_settings")[-1]["new"]["guide_style"] == "route"
     s.page.wait_for_selector('#guide_style [data-style="route"][aria-pressed="true"]')
     assert s.page.get_attribute('#guide_style [data-style="comet"]', "aria-pressed") == "false"
+    no_raw_keys(s)
+
+
+def test_step_text_is_glow_stream_by_default_and_a_pick_saves_and_plays(browser, base):
+    s = Settings(browser, base)
+    s.tab("voice")
+    assert s.page.get_attribute('#guide_text [data-text="stream"]', "aria-pressed") == "true"
+    names = [s.page.inner_text(f'#guide_text [data-text="{k}"]') for k in ("stream", "typewriter", "words", "decode")]
+    assert names == ["Glow stream", "Typewriter", "Word glow", "Decode"], names
+    demo = "Issues: the to-do list. Report a bug or ask for a feature here."
+    assert s.page.text_content("#guide_text_demo") == demo, "the sample line shows before any pick"
+    s.page.click('#guide_text [data-text="typewriter"]')
+    assert s.calls("save_settings")[-1]["new"]["guide_text"] == "typewriter"
+    s.page.wait_for_selector('#guide_text [data-text="typewriter"][aria-pressed="true"]')
+    assert s.page.get_attribute('#guide_text [data-text="stream"]', "aria-pressed") == "false"
+    assert s.page.is_visible("#guide_text_demo .caret"), "the preview plays the picked way"
+    s.page.wait_for_timeout(1700)
+    assert s.page.text_content("#guide_text_demo") == demo
     no_raw_keys(s)
 
 

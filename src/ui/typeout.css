@@ -1,0 +1,15 @@
+/* Guide step text writing itself in (lib/typeout.js). Shared by the overlay and the Settings preview. */
+[data-text="stream"] .ts { opacity: 0; }
+[data-text="stream"] .ts.hot { opacity: 1; animation: cool 0.55s var(--ease) both; }
+@keyframes cool { from { color: #fff; text-shadow: 0 0 10px var(--accent), 0 0 3px var(--accent); } }
+[data-text="typewriter"] .caret { display: inline-block; width: 2px; height: 1.05em; margin-inline-start: 1px; vertical-align: -2px;
+  background: var(--accent); animation: caret 1s steps(1) infinite; }
+@keyframes caret { 50% { opacity: 0; } }
+[data-text="words"] .tw { display: inline-block; opacity: 0; filter: blur(6px); transform: translateY(6px);
+  transition: opacity 0.38s var(--ease), filter 0.38s var(--ease), transform 0.38s var(--ease); }
+[data-text="words"] .tw.in { opacity: 1; filter: none; transform: none; }
+[data-text="decode"] .td.scramble { color: var(--accent); }
+@media (prefers-reduced-motion: reduce) {
+  [data-text] .ts, [data-text] .tw { opacity: 1; filter: none; transform: none; animation: none; transition: none; }
+  [data-text] .caret { animation: none; }
+}

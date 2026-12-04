@@ -2,6 +2,7 @@
 import { init, t, apply } from "../i18n.js";
 import { createLangPicker } from "./langpicker.js";
 import { watchNames } from "./a11y.js";
+import { typeOut } from "./typeout.js";
 import { ALWAYS, BUILT_INS, DEFAULT_RING, MAX_RING, icon } from "./dropicons.js";
 
 const { invoke } = window.__TAURI__.core;
@@ -51,6 +52,13 @@ function fill() {
     b.classList.toggle("primary", on);
     b.setAttribute("aria-pressed", String(on));
   }
+  for (const b of document.querySelectorAll("#guide_text [data-text]")) {
+    const on = b.dataset.text === (cur.guide_text ?? "stream");
+    b.classList.toggle("primary", on);
+    b.setAttribute("aria-pressed", String(on));
+  }
+  // once: a re-render after a save must not wipe the preview while it writes itself in
+  if (!$("guide_text_demo").hasChildNodes()) $("guide_text_demo").textContent = t("guide_text.demo");
   $("provider").value = cur.provider;
   $("show").checked = cur.show_pebble;
   $("crash").checked = cur.crash_reports;
@@ -1339,6 +1347,15 @@ async function main() {
   $("guide_voice").addEventListener("change", (e) => save({ guide_voice: e.target.checked }));
   for (const b of document.querySelectorAll("#guide_mode [data-mode]")) b.addEventListener("click", () => save({ guide_mode: b.dataset.mode }));
   for (const b of document.querySelectorAll("#guide_style [data-style]")) b.addEventListener("click", () => save({ guide_style: b.dataset.style }));
+  let stopDemo = () => {};
+  for (const b of document.querySelectorAll("#guide_text [data-text]")) {
+    b.addEventListener("click", () => {
+      save({ guide_text: b.dataset.text });
+      stopDemo(); // the preview writes a sample line in the picked way, at Guide's real speed
+      const text = t("guide_text.demo");
+      stopDemo = typeOut($("guide_text_demo"), text, b.dataset.text, 250 + 18 * [...text].length);
+    });
+  }
   $("tts-preview").addEventListener("click", () => invoke("preview_speech", { text: t("set.tts_preview.text") }).catch((e) => say(String(e), "oops")));
   $("mic").addEventListener("change", (e) => save({ mic: e.target.value }));
   $("voice_input").addEventListener("change", async (e) => { await save({ voice_input: e.target.value }); showLocalVoice(); });

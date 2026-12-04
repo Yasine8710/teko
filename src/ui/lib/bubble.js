@@ -3,6 +3,7 @@
 import { init, t, apply } from "../i18n.js";
 import { createLangPicker } from "./langpicker.js";
 import { createMenu } from "./menu.js";
+import { renderMarkdown } from "./md.js";
 
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
@@ -22,6 +23,7 @@ const DONE_STATUS = {
 let session = { selection: "", mode: "ask", actions: [] };
 let runId = 0; // events for older runs are ignored
 let current = null; // { id, action, kind, text }
+let last = null; // the arguments of the last run, for Try again
 let voiceId = null; // the transcription this bubble waits for
 let autoClose = 0; // seconds of quiet after an answer before the bubble closes itself; 0 never
 let closeTimer = null;
@@ -279,8 +281,8 @@ function open(s) {
   renderChips(text ? session.actions : []);
   $("chips").hidden = !text;
   $("more").hidden = true;
-  $("quote").hidden = !text;
-  $("quote").textContent = text ? s.selection.trim() : "";
+  last = null;
+  showYou(null);
   ask.value = "";
   ask.placeholder = t(text ? "ask.placeholder_text" : "ask.placeholder");
   answer.textContent = "";
@@ -307,13 +309,38 @@ function open(s) {
   ask.focus();
 }
 
-async function run(actionId, question, targetLang, followUp = false) {
+/** The "before" half: the selection an action works on (`q` null), or what was asked. */
+function showYou(q, label = "label.you_asked") {
+  const sel = q === null;
+  const text = sel ? (session.mode === "text" ? session.selection.trim() : "") : q.trim();
+  $("you").hidden = !text;
+  $("you-lbl").textContent = t(sel ? "label.your_text" : label);
+  $("quote").textContent = text;
+}
+
+/** Shows the result as it streams: answers are markdown, edited text stays exactly as written. */
+function showText(text) {
+  const md = current?.kind === "answer";
+  answer.classList.toggle("md", md);
+  if (md) renderMarkdown(answer, text);
+  else answer.textContent = text;
+}
+
+/** `shown` is what the "You asked" line shows when the question sent carries extra words. */
+async function run(actionId, question, targetLang, followUp = false, shown) {
   const id = ++runId;
   stopAutoClose();
+  last = [actionId, question, targetLang, followUp, shown];
   const view = session.actions.find((a) => a.id === actionId);
   current = { id, action: actionId, kind: view?.kind ?? "answer", text: "" };
   markChip(actionId);
   answer.textContent = "";
+  answer.classList.remove("collapsed");
+  $("expand").hidden = true;
+  // With a selection the "before" is always your text (your question stays in the Ask box).
+  if (session.mode === "text" || !(actionId === "ask" || actionId === "ask_picture")) showYou(null);
+  else showYou(shown ?? question ?? "", shown !== undefined ? "label.your_text" : "label.you_asked");
+  $("result-lbl").textContent = t(current.kind === "answer" ? "label.answer" : "label.result");
   $("used").hidden = true;
   $("status").textContent = t("status.thinking");
   notice(null);
@@ -336,12 +363,24 @@ async function run(actionId, question, targetLang, followUp = false) {
   }
 }
 
+/** Your text with what was taken out struck through; the result with what came in. */
 function renderDiff(segs) {
+  const quote = $("quote");
+  answer.classList.remove("md");
   answer.textContent = "";
+  quote.textContent = "";
   for (const s of segs) {
-    const el = s.kind === "same" ? document.createTextNode(s.text) : document.createElement(s.kind);
-    if (s.kind !== "same") el.textContent = s.text;
-    answer.append(el);
+    const mark = () => {
+      const n = document.createElement(s.kind);
+      n.textContent = s.text;
+      return n;
+    };
+    if (s.kind === "del") quote.append(mark());
+    else if (s.kind === "ins") answer.append(mark());
+    else {
+      quote.append(s.text);
+      answer.append(s.text);
+    }
   }
 }
 
@@ -372,7 +411,7 @@ function onDone({ id, text, diff, note }) {
   showUsed(id);
   current.text = text;
   if (diff) renderDiff(diff);
-  else answer.textContent = text;
+  else showText(text);
   const unchanged = diff && diff.every((s) => s.kind === "same");
   const key = unchanged ? "status.unchanged" : DONE_STATUS[current.action];
   // When the model asked for was busy, say which one answered instead.
@@ -382,6 +421,8 @@ function onDone({ id, text, diff, note }) {
   const pasteable = session.mode === "text" && session.source !== "screen";
   $("replace").hidden = !(current.kind !== "answer" && pasteable) || unchanged;
   bubble.classList.toggle("can-replace", !$("replace").hidden);
+  // One primary button: Replace when the result can go back into your app, else Copy.
+  $("copy").classList.toggle("primary", $("replace").hidden);
   $("copy").textContent = t("button.copy");
   $("to-chat").hidden = false;
   ask.placeholder = t("ask.follow_up");
@@ -504,7 +545,7 @@ document.addEventListener("keydown", (e) => {
     const q = ask.value.trim();
     if (q) run("ask", pending ? `${pending} this text:
 
-${q}` : q, undefined, bubble.dataset.state === "done");
+${q}` : q, undefined, bubble.dataset.state === "done", pending ? q : undefined);
     return;
   }
   // Alt+S in the Ask box (a bare S would fire while you start typing a question).
@@ -528,6 +569,7 @@ ask.addEventListener("input", () => (typed = ask.value !== ""));
 $("replace").addEventListener("click", replace);
 $("copy").addEventListener("click", copy);
 $("expand").addEventListener("click", toggleExpand);
+$("retry").addEventListener("click", () => last && bubble.dataset.state === "done" && run(...last));
 $("ask-picture").addEventListener("click", () => run("ask_picture", ask.value.trim()));
 $("to-chat").addEventListener("click", () => invoke("continue_in_chat").catch((e) => noticeText(String(e))));
 
@@ -551,7 +593,7 @@ new ResizeObserver(fit).observe(bubble);
 listen("ai://delta", ({ payload }) => {
   if (!current || payload.id !== current.id) return;
   current.text += payload.text;
-  answer.textContent = current.text;
+  showText(current.text);
   answer.scrollTop = answer.scrollHeight;
 });
 listen("ai://done", ({ payload }) => onDone(payload));

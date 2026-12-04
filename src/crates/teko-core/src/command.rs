@@ -112,6 +112,8 @@ pub enum Step {
         at: Option<String>,
         daily: bool,
     },
+    /// Focus time (#127): Some(minutes) starts it, None ends it early.
+    Focus(Option<u32>),
     /// Meeting notes: start (true) records the call until stop (false).
     Meeting(bool),
     /// Show the person the way to `goal` on their screen (the Guide feature). `teko`: the person
@@ -381,6 +383,16 @@ impl Step {
                 }
             }
             "lock" => Step::Lock,
+            "focus" => match a["action"].as_str() {
+                Some("stop") => Step::Focus(None),
+                Some("start") | None => Step::Focus(Some(
+                    a["minutes"]
+                        .as_u64()
+                        .filter(|m| (1..=240).contains(m))
+                        .unwrap_or(25) as u32,
+                )),
+                _ => return invalid("focus action"),
+            },
             "routine" => {
                 let action = match a["action"].as_str() {
                     Some("save") => RoutineAction::Save,
@@ -625,6 +637,8 @@ impl Step {
                 }
             ),
             Step::Lock => "Lock the PC".into(),
+            Step::Focus(Some(m)) => format!("Focus for {m} min"),
+            Step::Focus(None) => "End focus time".into(),
             Step::Routine {
                 action,
                 name,
@@ -1064,6 +1078,7 @@ pub fn declarations() -> Value {
         {"name": "files", "description": "Work with a file found by name on this PC: open it, show it in its folder, rename it, move it to the Recycle Bin, or send it to the person's phone (\"send me my CV\"). Never invent paths.", "parameters": {"type": "object", "properties": {"query": s("part of the file name"), "action": {"type": "string", "enum": ["open", "reveal", "rename", "recycle", "send"]}, "new_name": s("only for rename")}, "required": ["query", "action"]}},
         {"name": "timer", "description": "Start a timer.", "parameters": {"type": "object", "properties": {"seconds": {"type": "integer"}, "label": s("what it is for")}, "required": ["seconds"]}},
         {"name": "lock", "description": "Lock the PC.", "parameters": {"type": "object", "properties": {}}},
+        {"name": "focus", "description": "Focus time: a timer during which Teko holds its chat cards and tells the person about them at the end (\"focus for 45 minutes\", \"start a pomodoro\", \"stop focus\"). 25 minutes unless they say.", "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["start", "stop"]}, "minutes": {"type": "integer"}}}},
         {"name": "routine", "description": "Saved routines: jobs Ask did once, kept by name. save keeps the last Ask job under a name (\"save that as weekly report\"), run does it again (\"do my weekly report\"), delete, list, or schedule it at a time, every day if they say so (\"run morning every day at 9\").", "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["save", "run", "delete", "list", "schedule"]}, "name": s("the routine's name"), "at": s("local time of day for schedule, 24 h HH:MM"), "daily": {"type": "boolean"}}, "required": ["action"]}},
         {"name": "meeting", "description": "Take notes of a meeting or call: start records the person's microphone and what the PC plays, stop ends it and writes a summary with action items into Chat (\"take notes of this meeting\", \"record this call and summarize it\", \"stop the notes\").", "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["start", "stop"]}}, "required": ["action"]}},
         {"name": "catch_up", "description": "Tell the person what they missed in their WhatsApp, Instagram, Messenger and Telegram chats (\"what did I miss\", \"any new messages?\", \"who wrote to me\").", "parameters": {"type": "object", "properties": {}}},
@@ -1198,6 +1213,30 @@ mod tests {
                 "{bad}"
             );
         }
+    }
+
+    #[test]
+    fn focus_time_takes_minutes_or_twenty_five() {
+        let p = Plan::from_calls(&[
+            heard(),
+            call("focus", json!({"action": "start", "minutes": 45})),
+            call("focus", json!({})),
+            call("focus", json!({"minutes": 999})),
+            call("focus", json!({"action": "stop"})),
+        ])
+        .unwrap();
+        assert_eq!(
+            p.steps[1..],
+            [
+                Step::Focus(Some(45)),
+                Step::Focus(Some(25)),
+                Step::Focus(Some(25)),
+                Step::Focus(None)
+            ]
+        );
+        assert_eq!(p.steps[1].describe(), "Focus for 45 min");
+        assert!(p.steps.iter().all(|s| s.risk() == Risk::Safe));
+        assert!(Plan::from_calls(&[heard(), call("focus", json!({"action": "pause"}))]).is_err());
     }
 
     #[test]
@@ -1713,6 +1752,7 @@ mod tests {
                 "files",
                 "timer",
                 "lock",
+                "focus",
                 "routine",
                 "meeting",
                 "catch_up",

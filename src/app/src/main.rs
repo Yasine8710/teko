@@ -16,6 +16,7 @@ mod crash;
 mod dictate;
 mod drop;
 mod finder;
+mod focus;
 mod guide;
 mod local_voice;
 mod lock;
@@ -266,6 +267,8 @@ fn main() {
             memory::memory_delete,
             meeting::meeting_elapsed,
             meeting::meeting_stop,
+            focus::focus_elapsed,
+            focus::focus_stop,
             remind::remind_list,
             remind::remind_delete,
             memory::memory_wipe,

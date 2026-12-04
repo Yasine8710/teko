@@ -547,3 +547,8 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Paste a download page link (for example a project's releases page): Brook lists its files as offers; Download on one starts it.
 - [ ] Paste an Ubuntu ISO link (its folder has SHA256SUMS): when done the row says "checksum OK".
 - [ ] On an offer press Tonight: the row says "Starts at 01:00" (or your Settings > Brook time); set the time 2 minutes ahead before pressing it and it starts by itself then; Start now starts it at once.
+
+## Focus time (0.42.0, #127)
+- [ ] Say "focus for 2 minutes": a green pill "Focus time" counts down at the top centre.
+- [ ] Have someone write to you on a Conversations app meanwhile: no card and no phone message. When the time ends: chime, a notification "1 chat waited for you", then the card.
+- [ ] "stop focus" (or Stop on the pill) ends it at once without the chime; held cards show.

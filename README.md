@@ -102,6 +102,7 @@ Teko lives in your system tray and appears only when you call it. Kumo, a small 
 | **Read aloud** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>R</kbd> reads the selection with a read-along card. <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>T</kbd> translates it first. |
 | **Conversations** | Hand a WhatsApp, Instagram, Messenger or Telegram chat to Teko ("let Teko talk with Sara on WhatsApp"). It asks before taking a new chat, answers as you, and hands back the moment you write or press Stop. Ask "what did I miss?" for a short summary of your unread chats. Set people Teko always or never answers, quiet hours when it answers everyone, and a daily summary on your phone. Off by default (Settings > Conversations). |
 | **Phone remote** | With your phone linked (Settings > Conversations), write orders to your Telegram bot: "lock the PC", "send me my CV", "set the volume to 20". Anything risky asks Yes or No there first, and the result comes back. |
+| **Focus time** | "Focus for 45 minutes": a calm pill shows the time left, Teko keeps its chat cards until it ends, then tells you who wrote. |
 | **Meeting notes** | Say "take notes of this meeting": after your OK, Teko records your microphone and the call's sound (a red pill shows it), then writes a summary, decisions and action items into Chat. |
 | **Memory** | Teach Kumo short lines, like your tone or how you sign emails. Only the ones that fit go into a request. |
 | **Mascots** | Kumo (default), Pebble, Sprout, Nova and Mochi, each with moods, blinks and gestures. |

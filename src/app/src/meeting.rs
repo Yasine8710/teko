@@ -7,7 +7,7 @@ use crate::{log, State};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{mpsc, Mutex};
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 use teko_core::meeting::{self, Piece};
 use teko_win::audio::{wav_peak, AudioError, Recorder};
 
@@ -164,16 +164,22 @@ fn notify(app: &AppHandle, body: &str) {
 // ---------------------------------------------------------------- the pill
 
 fn show_pill(app: &AppHandle) {
+    status_pill(app, LABEL, "meeting.html", "Teko is taking notes");
+}
+
+/// A small pill at the top centre, over every window and never focused: the meeting's red one,
+/// or focus time's (`focus.html`, #127).
+pub fn status_pill(app: &AppHandle, label: &'static str, page: &'static str, title: &'static str) {
     let app2 = app.clone();
     crate::lock::off_callback(move || {
-        let w = match app2.get_webview_window(LABEL) {
+        let w = match app2.get_webview_window(label) {
             Some(w) => w,
             None => match crate::lock::locked(WebviewWindowBuilder::new(
                 &app2,
-                LABEL,
-                WebviewUrl::App("meeting.html".into()),
+                label,
+                WebviewUrl::App(page.into()),
             ))
-            .title("Teko is taking notes")
+            .title(title)
             .transparent(true)
             .decorations(false)
             .always_on_top(true)
@@ -185,7 +191,7 @@ fn show_pill(app: &AppHandle) {
             .build()
             {
                 Ok(w) => w,
-                Err(e) => return log(&format!("meeting: pill failed: {e}")),
+                Err(e) => return log(&format!("{label}: pill failed: {e}")),
             },
         };
         if let Some(m) = w.current_monitor().ok().flatten() {
@@ -194,12 +200,15 @@ fn show_pill(app: &AppHandle) {
             let _ = w.set_position(tauri::LogicalPosition::new(x, 12.0));
         }
         let _ = w.show();
-        let _ = app2.emit_to(LABEL, "meeting://on", ());
     });
 }
 
 fn hide_pill(app: &AppHandle) {
-    if let Some(w) = app.get_webview_window(LABEL) {
+    close_pill(app, LABEL);
+}
+
+pub fn close_pill(app: &AppHandle, label: &str) {
+    if let Some(w) = app.get_webview_window(label) {
         let _ = w.close();
     }
 }

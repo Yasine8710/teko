@@ -1,1 +1,1 @@
-{ "identifier": "default", "windows": ["bubble", "agent", "finder", "settings", "onboarding", "chat", "brook", "guide", "along", "drop", "crash", "whatsnew", "sheet", "convo", "meeting", "region-*"], "permissions": ["core:default", "core:window:allow-start-dragging"] }
+{ "identifier": "default", "windows": ["bubble", "agent", "finder", "settings", "onboarding", "chat", "brook", "guide", "along", "drop", "crash", "whatsnew", "sheet", "convo", "meeting", "focus", "region-*"], "permissions": ["core:default", "core:window:allow-start-dragging"] }

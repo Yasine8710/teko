@@ -1140,6 +1140,8 @@ fn run_step(
             Ok(step.describe())
         }
         Step::Lock => control::lock().map(|_| "Locked the PC".into()),
+        Step::Focus(Some(m)) => crate::focus::start(app, *m),
+        Step::Focus(None) => crate::focus::stop(app),
         Step::Routine {
             action,
             name,

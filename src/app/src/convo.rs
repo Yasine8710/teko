@@ -703,8 +703,25 @@ fn phone(app: &AppHandle, words: String, for_chat: u64) {
     });
 }
 
+/// Focus time ended: the knocks it held are shown now, if their chat is still waiting.
+pub fn show_held(app: &AppHandle, ids: &[u64]) {
+    let waiting: Vec<Held> = engine()
+        .held
+        .iter()
+        .filter(|h| ids.contains(&h.id) && h.phase == Phase::Asking)
+        .cloned()
+        .collect();
+    for h in &waiting {
+        ask_person(app, h);
+    }
+}
+
 /// Someone wrote first: the Knock card and the phone, with the same two answers.
 fn ask_person(app: &AppHandle, h: &Held) {
+    // Focus time: the card and the phone wait until it ends (#127).
+    if crate::focus::hold(h.id) {
+        return;
+    }
     card(app, h);
     let (app2, id, words) = (
         app.clone(),

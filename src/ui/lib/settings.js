@@ -1063,6 +1063,55 @@ function renderMemory(items) {
   for (const it of memoryItems) box.append(memoryRow(it));
 }
 
+function renderReminders(list) {
+  const box = $("remind-list");
+  box.replaceChildren();
+  if (!list?.length) {
+    const row = document.createElement("div");
+    row.className = "row";
+    const help = document.createElement("div");
+    help.className = "help";
+    help.textContent = t("remind.empty");
+    row.append(help);
+    box.append(row);
+    return;
+  }
+  for (const r of list) {
+    const row = document.createElement("div");
+    row.className = "row";
+    const text = document.createElement("div");
+    text.style.flex = "1";
+    text.style.minWidth = "0";
+    const label = document.createElement("div");
+    label.className = "label";
+    label.textContent = r.text;
+    const help = document.createElement("div");
+    help.className = "help";
+    help.textContent = r.app
+      ? t("remind.when_app", { app: r.app })
+      : new Date(r.at * 1000).toLocaleString(cur.ui_lang, { weekday: "short", hour: "2-digit", minute: "2-digit" });
+    text.append(label, help);
+    const ctl = document.createElement("div");
+    ctl.className = "ctl";
+    const del = document.createElement("button");
+    del.className = "btn remind-delete";
+    del.textContent = t("memory.delete");
+    del.setAttribute("aria-label", `${t("memory.delete")}: ${r.text}`);
+    del.addEventListener("click", () => remindCall("remind_delete", { id: r.id }));
+    ctl.append(del);
+    row.append(text, ctl);
+    box.append(row);
+  }
+}
+
+async function remindCall(cmd, args) {
+  try {
+    renderReminders(await invoke(cmd, args));
+  } catch (e) {
+    say(String(e), "oops");
+  }
+}
+
 async function memoryCall(cmd, args) {
   try {
     renderMemory(await invoke(cmd, args));
@@ -1361,6 +1410,7 @@ async function main() {
   $("memory-new").addEventListener("keydown", (e) => e.key === "Enter" && addMemory());
   $("memory-wipe").addEventListener("click", wipeMemory);
   memoryCall("memory_list");
+  remindCall("remind_list");
   $("screenshot_save").addEventListener("change", (e) => save({ screenshot_save: e.target.checked }));
   $("brook_folder").addEventListener("change", (e) => save({ brook_folder: e.target.value.trim() }));
   $("brook_connections").addEventListener("input", (e) => { $("brook-connections-value").textContent = e.target.value; });

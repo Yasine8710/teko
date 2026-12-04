@@ -993,6 +993,27 @@ def test_memory_tab_is_empty_without_memories(browser, base):
     assert "Nothing remembered" in s.text("#memory-list")
 
 
+
+REMINDERS = [{"id": 1, "text": "call Karim", "at": 1767290400, "app": None}, {"id": 2, "text": "show my todo", "at": None, "app": "VS Code"}]
+
+
+def test_voice_tab_lists_and_deletes_reminders(browser, base):
+    s = Settings(browser, base, remind_list=REMINDERS, remind_delete=REMINDERS[1:])
+    s.tab("voice")
+    rows = s.page.locator("#remind-list .row")
+    assert rows.count() == 2
+    assert "call Karim" in rows.nth(0).inner_text()
+    assert "When VS Code is open" in rows.nth(1).inner_text()
+    s.page.locator("#remind-list .remind-delete").nth(0).click()
+    assert s.calls("remind_delete")[-1] == {"id": 1}
+    assert s.page.locator("#remind-list .row").count() == 1
+
+
+def test_voice_tab_says_how_to_add_a_reminder(browser, base):
+    s = Settings(browser, base)
+    s.tab("voice")
+    assert "No reminders" in s.text("#remind-list")
+
 BUILTINS = [
     {"id": i, "prompt": p}
     for i, p in [("fix", "You fix spelling."), ("rewrite", "You rewrite text."), ("translate", "You translate text into {language}."), ("explain", "You explain."), ("summarize", "You summarize."), ("simplify", "You simplify."), ("examples", "Examples."), ("synonyms", "Synonyms.")]

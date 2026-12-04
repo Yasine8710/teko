@@ -507,3 +507,9 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] With Conversations on and two apps signed in, get a message on each, then say "what did I miss": the voice card shows one line per person (who, which app, what they want), and the same text reaches the phone.
 - [ ] After the catch-up, those chats still show as unread in WhatsApp/Instagram (Teko did not open them).
 - [ ] No unread chats: "Nothing new in your chats." Conversations off: Teko says to turn them on. Ask "any new messages?" with nothing selected does the same through the voice command.
+
+## Voice reminders (0.35.0, #120)
+- [ ] Say "remind me to drink water in 2 minutes": the card says "I'll remind you: drink water in 2 min"; 2 minutes later a chime, Kumo reacts, a Windows notification "Teko reminder", and the phone gets "Reminder: drink water" when linked.
+- [ ] Say "remind me to call Karim at <a time 3 minutes from now>": it fires at that minute, once.
+- [ ] Say "when I open Notepad, remind me to write the list": nothing until Notepad comes to the front, then it fires once.
+- [ ] Settings > Voice > Reminders lists the waiting ones (time in your language, "When Notepad is open"); Delete removes one and it never fires. Quit and restart Teko: waiting reminders are still there and still fire.

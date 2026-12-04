@@ -1163,10 +1163,10 @@ def test_conversations_drafts_for_everyone_or_one_person(browser, base):
     s.page.fill("#rule-name", "Sara")
     s.page.select_option("#rule-kind", "draft")
     s.page.wait_for_timeout(900)  # the tab fades in
-    s.page.locator(".rule-add").scroll_into_view_if_needed()
+    s.page.locator(".rule-add:has(#rule-add)").scroll_into_view_if_needed()
     s.shot("convo-rule-add.png")
-    assert s.page.locator(".rule-add .help").bounding_box()["height"] < 40, "the help is not squeezed"
-    add, card = s.page.locator("#rule-add").bounding_box(), s.page.locator(".rule-add").bounding_box()
+    assert s.page.locator(".rule-add:has(#rule-add) .help").bounding_box()["height"] < 40, "the help is not squeezed"
+    add, card = s.page.locator("#rule-add").bounding_box(), s.page.locator(".rule-add:has(#rule-add)").bounding_box()
     assert add["x"] + add["width"] <= card["x"] + card["width"], "Add stays inside the card"
     s.page.click("#rule-add")
     saved = last_save(s, 2)
@@ -1207,6 +1207,23 @@ def test_conversations_log_says_it_is_empty(browser, base):
     s.tab("convo")
     assert "No conversations yet" in s.text("#convo-log")
     assert not s.page.is_visible("#convo-log-wipe")
+
+
+def test_conversations_style_for_one_person(browser, base):
+    s = Settings(browser, base, {"convo_enabled": True, "convo_person_styles": [{"key": "telegram|boss", "style": "formal, French"}]}, tg_status={"linked": False, "bot": "", "paired": False, "code": "1"})
+    s.tab("convo")
+    rows = s.page.locator("#pstyle-list .pstyle")
+    assert rows.count() == 1 and "boss \u00b7 Telegram" in rows.nth(0).inner_text() and "formal, French" in rows.nth(0).inner_text()
+    s.page.select_option("#pstyle-app", "whatsapp")
+    s.page.fill("#pstyle-name", "  Mom ")
+    s.page.fill("#pstyle-style", "warm, short, Darija")
+    s.page.press("#pstyle-style", "Enter")
+    assert last_save(s, 1)["convo_person_styles"] == [{"key": "telegram|boss", "style": "formal, French"}, {"key": "whatsapp|mom", "style": "warm, short, Darija"}]
+    s.page.wait_for_timeout(900)  # the tab fades in
+    s.page.locator("#pstyle-list").scroll_into_view_if_needed()
+    s.shot("convo-person-style.png")
+    s.page.locator("#pstyle-list .pstyle-delete").nth(0).click()
+    assert last_save(s, 2)["convo_person_styles"] == [{"key": "whatsapp|mom", "style": "warm, short, Darija"}]
 
 
 def test_conversations_rules_say_teko_asks_without_any(browser, base):

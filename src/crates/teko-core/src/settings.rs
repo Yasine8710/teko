@@ -165,6 +165,8 @@ pub struct Settings {
     pub convo_always: Vec<String>,
     /// Chats Teko never knocks for.
     pub convo_never: Vec<String>,
+    /// How the person writes to some contacts; wins over `convo_style` in their chat (#147).
+    pub convo_person_styles: Vec<crate::convo::PersonStyle>,
     /// Every reply Teko writes waits for the person's Send on the phone or the card (#145).
     pub convo_draft: bool,
     /// Only these chats get drafts, "app|folded name" (`convo::rule_key`).
@@ -261,6 +263,7 @@ impl Default for Settings {
             convo_tg_chat: 0,
             convo_always: Vec::new(),
             convo_never: Vec::new(),
+            convo_person_styles: Vec::new(),
             convo_draft: false,
             convo_draft_for: Vec::new(),
             convo_auto_from: String::new(),
@@ -298,6 +301,7 @@ impl Settings {
             ],
         );
         crate::convo::tidy_drafts(&mut self.convo_draft_for, &self.convo_never);
+        crate::convo::tidy_person_styles(&mut self.convo_person_styles);
     }
 
     /// "What's new" shows on the first start of a new version for someone already set up; a

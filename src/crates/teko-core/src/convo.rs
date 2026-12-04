@@ -75,6 +75,41 @@ pub fn tidy(apps: &mut Vec<String>, note: &mut String, style: &mut String) {
     *style = style.trim().chars().take(MAX_STYLE).collect();
 }
 
+/// How the person writes to one contact (#147): `key` is a rule key ("app|folded name").
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct PersonStyle {
+    pub key: String,
+    pub style: String,
+}
+
+/// The style for a chat: the contact's own when set, else the global one.
+pub fn style_for<'a>(global: &'a str, people: &'a [PersonStyle], app: &str, name: &str) -> &'a str {
+    let k = rule_key(app, name);
+    people
+        .iter()
+        .find(|p| p.key == k)
+        .map_or(global, |p| p.style.as_str())
+}
+
+/// Cleans per-contact styles: valid keys only, one per contact (the last wins), no empty
+/// style, each as long as the global style at most, `MAX_RULES` of them.
+pub fn tidy_person_styles(people: &mut Vec<PersonStyle>) {
+    let mut out: Vec<PersonStyle> = Vec::new();
+    for p in people.iter().rev() {
+        let mut key = vec![p.key.clone()];
+        tidy_rules(&mut key);
+        let style: String = p.style.trim().chars().take(MAX_STYLE).collect();
+        if let (Some(key), false) = (key.pop(), style.is_empty()) {
+            if !out.iter().any(|o| o.key == key) {
+                out.push(PersonStyle { key, style });
+            }
+        }
+    }
+    out.reverse();
+    out.truncate(MAX_RULES);
+    *people = out;
+}
+
 /// "/stop" (any case, "/stop@MyBot" too) from the phone: stop every chat Teko holds (#144).
 pub fn is_stop(words: &str) -> bool {
     let w = words.trim().to_ascii_lowercase();
@@ -843,6 +878,34 @@ mod tests {
         }
         assert_eq!(log.len(), LOG_MAX);
         assert!(log.iter().all(|h| h.name == "x"), "the oldest went first");
+    }
+
+    #[test]
+    fn a_contact_style_wins_over_the_global_one() {
+        let ps = |k: &str, s: &str| PersonStyle {
+            key: k.into(),
+            style: s.into(),
+        };
+        let mut people = vec![
+            ps("whatsapp|Mom", "warm, Darija"),
+            ps("whatsapp| ", "x"),
+            ps("telegram|boss", "  "),
+            ps("telegram|boss", "formal, French"),
+            ps("whatsapp|mom", "warm, short, Darija"),
+        ];
+        tidy_person_styles(&mut people);
+        assert_eq!(
+            people,
+            [
+                ps("telegram|boss", "formal, French"),
+                ps("whatsapp|mom", "warm, short, Darija")
+            ]
+        );
+        assert_eq!(
+            style_for("casual", &people, "whatsapp", "Mom"),
+            "warm, short, Darija"
+        );
+        assert_eq!(style_for("casual", &people, "instagram", "Mom"), "casual");
     }
 
     #[test]

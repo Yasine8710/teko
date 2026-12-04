@@ -85,6 +85,14 @@ pub enum Step {
         label: String,
     },
     Lock,
+    /// A reminder kept across restarts: at a local time (`at`, "18:00"), after `minutes`, or when
+    /// the program `app` is in front. At least one of them.
+    Remind {
+        text: String,
+        at: Option<String>,
+        minutes: Option<u32>,
+        app: Option<String>,
+    },
     /// Show the person the way to `goal` on their screen (the Guide feature). `teko`: the person
     /// asked Teko to do it for them, so Teko presses the safe controls itself (Do it for me);
     /// otherwise Guide asks or follows the `guide_mode` setting.
@@ -352,6 +360,35 @@ impl Step {
             }
             "lock" => Step::Lock,
             "catch_up" => Step::CatchUp,
+            "remind" => {
+                let at = a["at"]
+                    .as_str()
+                    .map(|t| t.trim().to_string())
+                    .filter(|t| !t.is_empty());
+                if at
+                    .as_deref()
+                    .is_some_and(|t| crate::remind::next_at(0, 0, t).is_none())
+                {
+                    return invalid("remind at must be HH:MM");
+                }
+                let minutes = a["in_minutes"]
+                    .as_u64()
+                    .filter(|m| (1..=7 * 24 * 60).contains(m))
+                    .map(|m| m as u32);
+                let app = a["app"]
+                    .as_str()
+                    .map(|t| t.trim().chars().take(60).collect::<String>())
+                    .filter(|t| !t.is_empty());
+                if at.is_none() && minutes.is_none() && app.is_none() {
+                    return invalid("remind needs at, in_minutes or app");
+                }
+                Step::Remind {
+                    text: text_arg(a, "text", 200)?,
+                    at,
+                    minutes,
+                    app,
+                }
+            }
             "highlight" => Step::Highlight,
             "guide" => Step::Guide {
                 goal: text_arg(a, "goal", 200)?,
@@ -527,6 +564,17 @@ impl Step {
             ),
             Step::Lock => "Lock the PC".into(),
             Step::CatchUp => "Tell you what you missed in your chats".into(),
+            Step::Remind {
+                text,
+                at,
+                minutes,
+                app,
+            } => match (app, at, minutes) {
+                (Some(a), _, _) => format!("Remind you when {a} is open: {text}"),
+                (None, Some(t), _) => format!("Remind you at {t}: {text}"),
+                (None, None, Some(m)) => format!("Remind you in {m} min: {text}"),
+                _ => format!("Remind you: {text}"),
+            },
             Step::Highlight => "Mark something on screen".into(),
             Step::TakeOver { app, contact, goal } => {
                 let on = crate::convo::app(app).map_or("the app", |a| a.name);
@@ -924,6 +972,7 @@ pub fn declarations() -> Value {
         {"name": "timer", "description": "Start a timer.", "parameters": {"type": "object", "properties": {"seconds": {"type": "integer"}, "label": s("what it is for")}, "required": ["seconds"]}},
         {"name": "lock", "description": "Lock the PC.", "parameters": {"type": "object", "properties": {}}},
         {"name": "catch_up", "description": "Tell the person what they missed in their WhatsApp, Instagram, Messenger and Telegram chats (\"what did I miss\", \"any new messages?\", \"who wrote to me\").", "parameters": {"type": "object", "properties": {}}},
+        {"name": "remind", "description": "Remind the person of something later: at a time of day, after some minutes, or when a program is opened (\"remind me to call Karim at 6\" is at 18:00 unless they said morning, \"in 20 minutes\", \"when I open VS Code, show my todo\"). For a plain countdown with no message use timer.", "parameters": {"type": "object", "properties": {"text": s("what to remind them of, short, in their words"), "at": s("local time of day, 24 h HH:MM"), "in_minutes": {"type": "integer"}, "app": s("the program, as the person named it")}, "required": ["text"]}},
         {"name": "highlight", "description": "Let the person mark something on their screen with the pointer and then say or pick what to do with it (\"highlight this\", \"let me show you something\", \"mark this on my screen\").", "parameters": {"type": "object", "properties": {}}},
         {"name": "folder", "description": "Make a new folder (or use the one with that name) on the Desktop, in Documents or in Downloads. Every write_file, open_folder and serve after it works in this folder.", "parameters": {"type": "object", "properties": {"name": s("the folder name"), "place": {"type": "string", "enum": ["desktop", "documents", "downloads"]}}, "required": ["name"]}},
         {"name": "write_file", "description": "Write one new file in the folder: its full, complete, working content (never a placeholder or a summary). One call per file.", "parameters": {"type": "object", "properties": {"name": s("file name, may include a subfolder, e.g. index.html or css/style.css"), "content": s("the whole file")}, "required": ["name", "content"]}},
@@ -955,6 +1004,35 @@ mod tests {
     }
     fn heard() -> Call {
         call("heard", json!({"text": "do it"}))
+    }
+
+    #[test]
+    fn a_reminder_needs_words_and_a_when() {
+        let p = Plan::from_calls(&[
+            heard(),
+            call("remind", json!({"text": "call Karim", "at": "18:00"})),
+            call("remind", json!({"text": "show my todo", "app": "VS Code"})),
+            call("remind", json!({"text": "tea", "in_minutes": 5})),
+        ])
+        .unwrap();
+        assert!(p.steps.iter().all(|s| s.risk() == Risk::Safe));
+        assert_eq!(p.steps[1].describe(), "Remind you at 18:00: call Karim");
+        assert_eq!(
+            p.steps[2].describe(),
+            "Remind you when VS Code is open: show my todo"
+        );
+        assert_eq!(p.steps[3].describe(), "Remind you in 5 min: tea");
+        for bad in [
+            json!({"text": "x"}),
+            json!({"text": "", "at": "18:00"}),
+            json!({"text": "x", "at": "6pm"}),
+            json!({"text": "x", "in_minutes": 0}),
+        ] {
+            assert!(
+                Plan::from_calls(&[heard(), call("remind", bad.clone())]).is_err(),
+                "{bad}"
+            );
+        }
     }
 
     #[test]
@@ -1471,6 +1549,7 @@ mod tests {
                 "timer",
                 "lock",
                 "catch_up",
+                "remind",
                 "highlight",
                 "folder",
                 "write_file",

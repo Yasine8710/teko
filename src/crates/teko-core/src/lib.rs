@@ -22,6 +22,7 @@ pub mod local_voice;
 pub mod memory;
 pub mod office;
 pub mod region;
+pub mod remind;
 pub mod settings;
 pub mod sfx;
 pub mod shortcut;

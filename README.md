@@ -49,6 +49,7 @@ Teko lives in your system tray and appears only when you call it. Kumo, a small 
 </p>
 
 - **Real actions:** open apps and folders, change the volume, press keys, find and move files, create folders and write files.
+- **Reminders:** "remind me to call Karim at 6" or "when I open VS Code, show my todo". They chime on the PC, reach your phone if it is linked, and are listed in Settings > Voice.
 - **You stay in control:** anything risky, like deleting files, waits for one OK (<kbd>Enter</kbd> to go, <kbd>Esc</kbd> to cancel). Most commands can be undone, and <kbd>Esc</kbd> stops a command at any time.
 - **Guide mode:** say "show me how to…" and Teko points at the right control on your screen, one step at a time, or clicks the safe ones for you while you watch.
 

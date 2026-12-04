@@ -262,6 +262,12 @@ pub fn lock() -> Plain<()> {
     unsafe { LockWorkStation() }.map_err(|_| "Windows didn't lock the PC.".to_string())
 }
 
+/// Seconds since local midnight now (Windows' own time zone and daylight saving).
+pub fn local_seconds_of_day() -> i64 {
+    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    i64::from(t.wHour) * 3600 + i64::from(t.wMinute) * 60 + i64::from(t.wSecond)
+}
+
 // ---------------------------------------------------------------- windows
 
 fn placement(h: HWND) -> WINDOWPLACEMENT {

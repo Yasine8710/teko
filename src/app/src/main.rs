@@ -25,6 +25,7 @@ mod memory;
 mod onboarding;
 mod pebble;
 mod read_aloud;
+mod remind;
 mod screen_tools;
 mod serve;
 mod settings_win;
@@ -260,6 +261,8 @@ fn main() {
             memory::memory_update,
             memory::memory_enable,
             memory::memory_delete,
+            remind::remind_list,
+            remind::remind_delete,
             memory::memory_wipe,
             chat::chat_close
         ])
@@ -427,6 +430,7 @@ fn main() {
             crate::lock::off_callback(move || convo_web::sync(&h));
             convo::start(app.handle());
             cliphist::start(app.handle());
+            remind::start(app.handle());
             brook::watch_clipboard(app.handle());
             pebble::watch(app.handle());
             Ok(())

@@ -63,6 +63,8 @@ pub fn add(
         text: text.to_string(),
         at: when,
         app: program.map(String::from),
+        routine: None,
+        daily: false,
     };
     {
         let _g = FILE.lock().unwrap_or_else(|e| e.into_inner());
@@ -108,7 +110,41 @@ pub fn start(app: &AppHandle) {
     });
 }
 
+/// A saved routine at `hhmm`, every day when `daily` (#124). Returns what to tell the person.
+pub fn add_routine(app: &AppHandle, name: &str, hhmm: &str, daily: bool) -> Result<String, String> {
+    let at = remind::next_at(now(), teko_win::control::local_seconds_of_day(), hhmm)
+        .ok_or("That time is not one Teko understands.")?;
+    {
+        let _g = FILE.lock().unwrap_or_else(|e| e.into_inner());
+        let mut list = load();
+        remind::add(
+            &mut list,
+            Reminder {
+                id: 0,
+                text: format!("Run the routine {name}"),
+                at: Some(at),
+                app: None,
+                routine: Some(name.to_string()),
+                daily,
+            },
+        );
+        save(&list)?;
+    }
+    start(app);
+    Ok(format!(
+        "I'll run {name} at {hhmm}{}.",
+        if daily { " every day" } else { "" }
+    ))
+}
+
 fn fire(app: &AppHandle, r: &Reminder) {
+    if let Some(name) = &r.routine {
+        log("remind: a scheduled routine is due");
+        if let Err(e) = crate::routine::run(app, name) {
+            log(&format!("remind: routine not run: {e}"));
+        }
+        return;
+    }
     log("remind: a reminder is due");
     crate::sfx::play(app, Sfx::AllDone);
     crate::pebble::react(app, teko_core::life::TekoEvent::Answer);

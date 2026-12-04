@@ -531,3 +531,9 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Add another contact as Never answer: their message brings no card and no reply until you read it yourself.
 - [ ] Set quiet hours around the current time: someone new writes and Teko answers without asking (a Never contact still gets nothing).
 - [ ] Set the daily summary 2 minutes from now after a conversation Teko finished: the phone gets "Today Teko handled 1 conversation" with its summary, once.
+
+## Routines (0.39.0, #124)
+- [ ] Ask "open Notepad and write a shopping list with 3 items"; when done, say "save that as shopping list": Teko says it saved it.
+- [ ] Close Notepad, say "do my shopping list": Ask opens Notepad and writes a list again.
+- [ ] "list my routines" names it; "run shopping list every day at <2 minutes from now>": it runs at that minute and shows in Settings > Voice > Reminders for the next day; Delete there stops it.
+- [ ] "delete the routine shopping list": gone; "do my shopping list" now says there is no such routine.

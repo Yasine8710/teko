@@ -1140,6 +1140,12 @@ fn run_step(
             Ok(step.describe())
         }
         Step::Lock => control::lock().map(|_| "Locked the PC".into()),
+        Step::Routine {
+            action,
+            name,
+            at,
+            daily,
+        } => crate::routine::step(app, *action, name, at.as_deref(), *daily),
         Step::Meeting(true) => crate::meeting::start(app),
         Step::Meeting(false) => crate::meeting::stop(),
         Step::Remind {

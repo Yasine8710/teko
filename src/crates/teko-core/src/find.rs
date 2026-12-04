@@ -163,12 +163,60 @@ impl FindQuery {
         }
     }
 
-    fn accepts_ext(&self, ext: &str) -> bool {
+    pub fn accepts_ext(&self, ext: &str) -> bool {
         if self.kinds.is_empty() && self.exts.is_empty() {
             return true;
         }
         self.exts.iter().any(|e| e == ext) || self.kinds.iter().any(|k| kind_exts(k).contains(&ext))
     }
+}
+
+/// What Windows Search is asked for a search inside files (#125): the words, all of them
+/// (AQS AND); without words, any of the other ways to say it. Empty: nothing to look for.
+pub fn content_words(q: &FindQuery) -> String {
+    if !q.terms.is_empty() {
+        q.terms.join(" ")
+    } else {
+        q.alternatives.join(" OR ")
+    }
+}
+
+/// The sentence of `text` that holds the words, cut to about 120 characters around them, for
+/// "why it matched". None when no sentence holds every word.
+pub fn snippet(text: &str, q: &FindQuery) -> Option<String> {
+    let words: Vec<&String> = if q.terms.is_empty() {
+        q.alternatives.iter().take(1).collect()
+    } else {
+        q.terms.iter().collect()
+    };
+    if words.is_empty() {
+        return None;
+    }
+    let sentence = text
+        .split(['.', '!', '?', '\n', '\r'])
+        .map(str::trim)
+        .find(|s| {
+            let f = fold(s);
+            words.iter().all(|w| f.contains(w.as_str()))
+        })?;
+    let chars: Vec<char> = sentence.chars().collect();
+    if chars.len() <= 120 {
+        return Some(sentence.to_string());
+    }
+    // Where the first word sits, counted in characters of the folded sentence (about the same
+    // place in the sentence itself; folding never adds characters).
+    let folded = fold(sentence);
+    let at = folded[..folded.find(words[0].as_str()).unwrap_or(0)]
+        .chars()
+        .count();
+    let start = at.saturating_sub(40).min(chars.len().saturating_sub(120));
+    let cut: String = chars[start..(start + 120).min(chars.len())]
+        .iter()
+        .collect();
+    Some(format!(
+        "{}{cut}\u{2026}",
+        if start > 0 { "\u{2026}" } else { "" }
+    ))
 }
 
 /// "2026-03-31" to seconds since 1970 at 00:00 UTC.
@@ -327,6 +375,35 @@ Never invent file names or paths."
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_search_inside_files_asks_for_the_words_and_shows_the_sentence() {
+        let q = FindQuery::words("30 days notice");
+        assert_eq!(content_words(&q), "30 days notice");
+        let alt = FindQuery {
+            alternatives: vec!["invoice".into(), "facture".into()],
+            ..FindQuery::default()
+        };
+        assert_eq!(content_words(&alt), "invoice OR facture");
+        assert_eq!(content_words(&FindQuery::default()), "");
+        let text =
+            "Contract.\nEither side may end it with 30 days notice in writing. Signed in Tunis.";
+        assert_eq!(
+            snippet(text, &q).unwrap(),
+            "Either side may end it with 30 days notice in writing"
+        );
+        assert_eq!(snippet("nothing here", &q), None);
+        let long = format!(
+            "{} the 30 days notice applies {}",
+            "x".repeat(200),
+            "y".repeat(200)
+        );
+        let s = snippet(&long, &q).unwrap();
+        assert!(
+            s.contains("30 days notice") && s.starts_with('\u{2026}') && s.ends_with('\u{2026}')
+        );
+        assert!(s.chars().count() <= 122);
+    }
 
     fn files() -> Vec<Entry> {
         let mar = parse_day("2026-03-12").unwrap();

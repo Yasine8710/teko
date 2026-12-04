@@ -76,6 +76,7 @@ Teko lives in your system tray and appears only when you call it. Kumo, a small 
 
 - **Fast:** searches Desktop, Documents, Downloads, Pictures, Music, Videos and OneDrive in milliseconds.
 - **Explains itself:** every result shows why it matched (name, type, date).
+- **Looks inside files:** a description also finds Word, Excel, PowerPoint and text files (and PDFs where Windows indexes them) by what they say, with the sentence that matched.
 - **One key away:** <kbd>Enter</kbd> opens the file, <kbd>Ctrl</kbd> + <kbd>Enter</kbd> shows it in its folder, <kbd>Ctrl</kbd> + <kbd>C</kbd> copies the path.
 
 ### 4. The Teko menu

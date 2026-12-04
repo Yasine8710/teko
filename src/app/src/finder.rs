@@ -22,6 +22,8 @@ const W: f64 = 720.0;
 const H: f64 = 600.0;
 const TOP: f64 = 70.0;
 const LIMIT: usize = 30;
+/// How long a search inside files may wait for Windows Search.
+const CONTENT_WAIT: std::time::Duration = std::time::Duration::from_millis(1500);
 
 /// The AI call of the search now running, so a newer search can cancel it.
 static AI_CALL: Mutex<Option<CancellationToken>> = Mutex::new(None);
@@ -180,6 +182,78 @@ fn run(q: &FindQuery) -> (Vec<Row>, u64) {
     (rows, t.elapsed().as_millis() as u64)
 }
 
+/// Files whose contents hold the words (#125), from Windows Search's own index of contents
+/// (Office files and text; PDFs where Windows has a PDF filter), not already in `have`.
+/// Each shows the sentence that matched when Teko can read the file itself.
+fn inside(q: &FindQuery, have: &[String], limit: usize) -> Vec<Row> {
+    let words = find::content_words(q);
+    if words.is_empty() {
+        return Vec::new();
+    }
+    let Some(hits) = teko_win::search::find_indexed(&words, limit, CONTENT_WAIT) else {
+        log("finder: Windows Search did not answer in time");
+        return Vec::new();
+    };
+    hits.into_iter()
+        .filter(|h| h.kind == teko_win::search::Kind::File)
+        .filter_map(|h| {
+            let path = h.path.to_string_lossy().to_string();
+            let ext = h
+                .path
+                .extension()
+                .map(|e| e.to_string_lossy().to_lowercase())
+                .unwrap_or_default();
+            if have.contains(&path) || !q.accepts_ext(&ext) {
+                return None;
+            }
+            let meta = std::fs::metadata(&h.path).ok()?;
+            let modified = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_secs() as i64);
+            if q.after.is_some_and(|a| modified < a) || q.before.is_some_and(|b| modified >= b) {
+                return None;
+            }
+            let why =
+                match readable_text(&h.path, &ext, meta.len()).and_then(|t| find::snippet(&t, q)) {
+                    Some(s) => format!("inside: \u{201c}{s}\u{201d}"),
+                    None => "inside the file".into(),
+                };
+            let dir = h
+                .path
+                .parent()
+                .map(|p| p.to_string_lossy().to_string())
+                .unwrap_or_default();
+            Some(Row {
+                name: h.name,
+                dir,
+                ext,
+                size: meta.len(),
+                modified,
+                why: vec![why],
+                path,
+            })
+        })
+        .collect()
+}
+
+/// The text of a file Teko can read itself (Office files, plain text), small ones only.
+fn readable_text(path: &Path, ext: &str, size: u64) -> Option<String> {
+    if size > 5 * 1024 * 1024 {
+        return None;
+    }
+    match ext {
+        "txt" | "md" | "csv" | "log" | "json" | "html" | "htm" | "xml" => std::fs::read(path)
+            .ok()
+            .map(|b| String::from_utf8_lossy(&b).into_owned()),
+        "docx" | "xlsx" | "pptx" => {
+            teko_core::office::extract(ext, &std::fs::read(path).ok()?).ok()
+        }
+        _ => None,
+    }
+}
+
 /// Searches. `describe` false: the words as typed, answered at once. True: the AI first turns
 /// the sentence into filters; if it cannot, the plain words are searched and a note says so.
 #[tauri::command]
@@ -199,7 +273,19 @@ pub async fn finder_search(app: AppHandle, text: String, describe: bool) -> Foun
             Err(n) => note = n,
         }
     }
-    let (rows, ms) = run(&query);
+    let (mut rows, mut ms) = run(&query);
+    if describe && rows.len() < LIMIT {
+        let t = Instant::now();
+        let (q, have) = (
+            query.clone(),
+            rows.iter().map(|r| r.path.clone()).collect::<Vec<_>>(),
+        );
+        let more = tauri::async_runtime::spawn_blocking(move || inside(&q, &have, LIMIT))
+            .await
+            .unwrap_or_default();
+        rows.extend(more.into_iter().take(LIMIT - rows.len()));
+        ms += t.elapsed().as_millis() as u64;
+    }
     Found {
         rows,
         ms,

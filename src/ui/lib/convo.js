@@ -12,14 +12,15 @@ const $ = (id) => document.getElementById(id);
 const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const APPS = { whatsapp: "WhatsApp", instagram: "Instagram", messenger: "Messenger", telegram: "Telegram" };
 
-let shown = null; // the request on screen: { id, app, name, first, ask }
+let shown = null; // the request on screen: { id, app, name, first, ask, draft }
 
 function show(req) {
   shown = req;
   const card = $("card");
   $("av").dataset.app = req.app;
   $("initial").textContent = (req.name || "?").trim().charAt(0).toUpperCase();
-  $("who-name").textContent = req.ask ? req.name : t("convo.wrote", { name: req.name });
+  const asked = req.ask || req.draft; // Teko waits for the person's words, not a yes
+  $("who-name").textContent = asked ? req.name : t("convo.wrote", { name: req.name });
   $("who-app").textContent = t("convo.where", { app: APPS[req.app] ?? req.app });
   const words = $("first-words");
   words.textContent = req.first ?? "";
@@ -28,12 +29,13 @@ function show(req) {
   words.classList.toggle("typing", short && !REDUCED);
   card.style.setProperty("--type-steps", String(Math.max(1, (req.first ?? "").length)));
   card.style.setProperty("--type-ms", `${Math.min(1.4, 0.04 * (req.first ?? "").length + 0.3)}s`);
-  $("ask").hidden = !req.ask;
-  $("ask").textContent = req.ask ?? "";
-  $("mine").textContent = req.ask ? t("convo.later") : t("convo.mine");
-  $("teko").textContent = req.ask ? t("convo.open_chat") : t("convo.teko");
-  $("reply").value = "";
-  $("send").disabled = true;
+  $("ask").hidden = !asked;
+  $("ask").textContent = req.draft ? t("convo.draft_ask") : (req.ask ?? "");
+  $("mine").textContent = asked ? t("convo.later") : t("convo.mine");
+  $("teko").textContent = asked ? t("convo.open_chat") : t("convo.teko");
+  // Draft mode (#145): Teko's reply sits in the box; Send sends it, or the person changes it first.
+  $("reply").value = req.draft ?? "";
+  $("send").disabled = !req.draft;
   card.hidden = false;
   card.classList.remove("in", "out");
   void card.offsetWidth;

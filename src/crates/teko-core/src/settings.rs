@@ -165,6 +165,10 @@ pub struct Settings {
     pub convo_always: Vec<String>,
     /// Chats Teko never knocks for.
     pub convo_never: Vec<String>,
+    /// Every reply Teko writes waits for the person's Send on the phone or the card (#145).
+    pub convo_draft: bool,
+    /// Only these chats get drafts, "app|folded name" (`convo::rule_key`).
+    pub convo_draft_for: Vec<String>,
     /// Quiet hours, "HH:MM" each (empty: off): every new chat is answered without asking.
     pub convo_auto_from: String,
     pub convo_auto_to: String,
@@ -257,6 +261,8 @@ impl Default for Settings {
             convo_tg_chat: 0,
             convo_always: Vec::new(),
             convo_never: Vec::new(),
+            convo_draft: false,
+            convo_draft_for: Vec::new(),
             convo_auto_from: String::new(),
             convo_auto_to: String::new(),
             convo_digest_at: "21:00".into(),
@@ -291,6 +297,7 @@ impl Settings {
                 &mut self.convo_digest_at,
             ],
         );
+        crate::convo::tidy_drafts(&mut self.convo_draft_for, &self.convo_never);
     }
 
     /// "What's new" shows on the first start of a new version for someone already set up; a

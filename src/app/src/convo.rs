@@ -83,6 +83,8 @@ struct Held {
     tg_msg: i64,
     /// The person's words from the phone, to send as they are.
     pending: Option<String>,
+    /// Teko's reply waiting for the person's Send (draft mode, #145).
+    draft: Option<String>,
     /// When the chat last changed, for SILENCE_DONE_S.
     moved: Instant,
     /// The lines seen last time, so the AI is asked only when something new came.
@@ -146,6 +148,8 @@ enum Outcome {
     NeedsYou(String),
     /// The person's own reply went out; Teko lets go without a word.
     Quiet,
+    /// Draft mode: Teko's reply, not sent, for the person to Send or change (#145).
+    Draft(String),
 }
 
 /// The AI for one turn: system, transcript, and `on_reply`, called once with the reply the
@@ -201,12 +205,17 @@ fn turn(
         )));
     }
     let first = h.sent.is_empty();
+    let draft = convo::drafts(s.convo_draft, &s.convo_draft_for, h.app, &h.name);
     let (mut early, mut failed): (Option<String>, Option<String>) = (None, None);
     let mut send_now = |reply: &str| {
         if early.is_some() || failed.is_some() || !alive() {
             return;
         }
         let words = convo::with_note(reply, first, s.convo_note, &s.convo_note_text);
+        if draft {
+            early = Some(words); // kept for the person's Send
+            return;
+        }
         match page.send(&words) {
             Ok(()) => {
                 log(&format!(
@@ -238,6 +247,9 @@ fn turn(
         )));
     };
     if let Some(words) = early {
+        if draft {
+            return Ok(Outcome::Draft(words));
+        }
         h.sent.push(words);
         h.seen = page.lines().unwrap_or(lines);
     }
@@ -401,6 +413,7 @@ fn hold_named(
         sent: Vec::new(),
         tg_msg: 0,
         pending: None,
+        draft: None,
         moved: Instant::now(),
         seen: Vec::new(),
     });
@@ -587,6 +600,7 @@ fn knocks(
             sent: Vec::new(),
             tg_msg: 0,
             pending: None,
+            draft: None,
             moved: Instant::now(),
             seen: Vec::new(),
         };
@@ -779,6 +793,22 @@ fn look(
             shown.ask = Some(q);
             card(app, &shown);
         }
+        Outcome::Draft(words) => {
+            if let Some(x) = engine().held.iter_mut().find(|x| x.id == h.id) {
+                x.phase = Phase::NeedsYou;
+                x.draft = Some(words.clone());
+            }
+            log("convo: a draft waits for the person's Send");
+            let text = format!(
+                "{} on {}. Teko would send:\n\u{201c}{words}\u{201d}\nTap Send, or reply to this message with your own words.",
+                h.name,
+                app_name(id)
+            );
+            phone_ask(app, h.id, text, vec![("Send", format!("send:{}", h.id))]);
+            let mut shown = h.clone();
+            shown.draft = Some(words);
+            card(app, &shown);
+        }
     }
     Ok(())
 }
@@ -826,29 +856,33 @@ fn ask_person(app: &AppHandle, h: &Held) {
         return;
     }
     card(app, h);
-    let (app2, id, words) = (
-        app.clone(),
-        h.id,
-        format!(
-            "{}: {} wrote to you.\n\u{201c}{}\u{201d}\nLet Teko reply, or reply to this message with what to send.",
-            app_name(h.app),
-            h.name,
-            h.first
-        ),
+    let words = format!(
+        "{}: {} wrote to you.\n\u{201c}{}\u{201d}\nLet Teko reply, or reply to this message with what to send.",
+        app_name(h.app),
+        h.name,
+        h.first
     );
+    let id = h.id;
+    phone_ask(
+        app,
+        id,
+        words,
+        vec![
+            ("Let Teko reply", format!("yes:{id}")),
+            ("I'll answer", format!("no:{id}")),
+        ],
+    );
+}
+
+/// A phone message about chat `id` with buttons; a typed answer to it finds the chat.
+fn phone_ask(app: &AppHandle, id: u64, words: String, buttons: Vec<(&'static str, String)>) {
+    let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let (yes, no) = (format!("yes:{id}"), format!("no:{id}"));
-        let buttons = [
-            Button {
-                label: "Let Teko reply",
-                data: &yes,
-            },
-            Button {
-                label: "I'll answer",
-                data: &no,
-            },
-        ];
-        if let Ok(m) = crate::telegram::notify(&app2, &words, &buttons).await {
+        let buttons: Vec<Button> = buttons
+            .iter()
+            .map(|(label, data)| Button { label, data })
+            .collect();
+        if let Ok(m) = crate::telegram::notify(&app, &words, &buttons).await {
             if let Some(h) = engine().held.iter_mut().find(|h| h.id == id) {
                 h.tg_msg = m;
             }
@@ -863,6 +897,7 @@ struct Ask<'a> {
     name: &'a str,
     first: &'a str,
     ask: Option<&'a str>,
+    draft: Option<&'a str>,
 }
 
 /// Shows the card window above Kumo with `h`'s request. Off the WebView2 callback.
@@ -873,6 +908,7 @@ fn card(app: &AppHandle, h: &Held) {
         name: &h.name,
         first: &h.first,
         ask: h.ask.as_deref(),
+        draft: h.draft.as_deref(),
     };
     let app2 = app.clone();
     let v = serde_json::to_value(&payload).unwrap_or(Value::Null);
@@ -1018,6 +1054,7 @@ fn reply_with(app: &AppHandle, id: u64, words: &str) -> bool {
     }
     h.pending = Some(words.chars().take(1000).collect());
     h.ask = None;
+    h.draft = None;
     drop(e);
     WAKE.store(true, SeqCst);
     let _ = app.emit_to(LABEL, "convo://settled", json!({"id": id}));
@@ -1058,8 +1095,11 @@ pub fn convo_scene() -> Scene {
     let ask = engine()
         .held
         .iter()
-        .find(|h| h.phase == Phase::Asking || h.ask.is_some() && h.phase == Phase::NeedsYou)
-        .map(|h| json!({"id": h.id, "app": h.app, "name": h.name, "first": h.first, "ask": h.ask}));
+        .find(|h| {
+            h.phase == Phase::Asking
+                || (h.ask.is_some() || h.draft.is_some()) && h.phase == Phase::NeedsYou
+        })
+        .map(|h| json!({"id": h.id, "app": h.app, "name": h.name, "first": h.first, "ask": h.ask, "draft": h.draft}));
     Scene {
         ask,
         active: active(),
@@ -1079,7 +1119,6 @@ fn stop_all(app: &AppHandle) -> usize {
         let n = e.held.iter().filter(|h| h.phase != Phase::Asking).count();
         e.held.retain(|h| h.phase == Phase::Asking);
         e.allowed.clear(); // Stop means stop: the next message knocks again
-
         n
     };
     log(&format!("convo: stopped {n} chats"));
@@ -1094,14 +1133,23 @@ pub fn heard(app: &AppHandle, h: Heard) {
         Heard::Button { data, .. } if data.starts_with("agent:") => {
             crate::agent::agent_decide(data == "agent:yes");
         }
-        Heard::Button { data, .. } => {
-            let (yes, id) = match data.split_once(':') {
-                Some(("yes", n)) => (true, n.parse().unwrap_or(0)),
-                Some(("no", n)) => (false, n.parse().unwrap_or(0)),
-                _ => return,
-            };
-            settle(app, id, yes);
-        }
+        Heard::Button { data, .. } => match data.split_once(':') {
+            Some(("yes", n)) => settle(app, n.parse().unwrap_or(0), true),
+            Some(("no", n)) => settle(app, n.parse().unwrap_or(0), false),
+            Some(("send", n)) => {
+                // The draft as Teko wrote it (#145); gone if the person already answered.
+                let id = n.parse().unwrap_or(0);
+                let draft = engine()
+                    .held
+                    .iter()
+                    .find(|h| h.id == id)
+                    .and_then(|h| h.draft.clone());
+                if let Some(d) = draft {
+                    reply_with(app, id, &d);
+                }
+            }
+            _ => {}
+        },
         Heard::Words { words, .. } if convo::is_stop(&words) => {
             let n = stop_all(app);
             phone(
@@ -1295,6 +1343,7 @@ mod tests {
             sent: Vec::new(),
             tg_msg: 0,
             pending: None,
+            draft: None,
             moved: Instant::now(),
             seen: Vec::new(),
         }
@@ -1449,6 +1498,33 @@ mod tests {
         let out = turn(&mut h, &page, &s, &mut |_, _, _| panic!("no AI"), &|| true).unwrap();
         assert_eq!(out, Outcome::Going);
         assert_eq!(page.sent.borrow().as_slice(), ["yes 9 is perfect"]);
+        assert_eq!(h.phase, Phase::Active);
+    }
+
+    #[test]
+    fn a_draft_waits_and_goes_out_on_send() {
+        let page = Fake::default();
+        page.lines.borrow_mut().push(said(false, "dinner at 8?"));
+        let s = teko_core::settings::Settings {
+            convo_note: false,
+            convo_draft_for: vec![convo::rule_key("whatsapp", "Sara")],
+            ..Default::default()
+        };
+        let mut h = held();
+        let mut think = |_: &str, _: &str, on_reply: &mut dyn FnMut(&str)| {
+            on_reply("sure, see you!");
+            turn_says("sure, see you!", false, "")
+        };
+        let out = turn(&mut h, &page, &s, &mut think, &|| true).unwrap();
+        assert_eq!(out, Outcome::Draft("sure, see you!".into()));
+        assert!(page.sent.borrow().is_empty(), "nothing sent before Send");
+        assert!(h.sent.is_empty());
+        // Send (or the person's edit) comes back as pending words.
+        h.phase = Phase::NeedsYou;
+        h.pending = Some("sure, see you at 8!".into());
+        let out = turn(&mut h, &page, &s, &mut |_, _, _| panic!("no AI"), &|| true).unwrap();
+        assert_eq!(out, Outcome::Going);
+        assert_eq!(page.sent.borrow().as_slice(), ["sure, see you at 8!"]);
         assert_eq!(h.phase, Phase::Active);
     }
 

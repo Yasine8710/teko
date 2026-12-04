@@ -96,6 +96,22 @@ def test_teko_needs_the_persons_word_mid_conversation(browser, base):
     assert [c.page.inner_text("#mine"), c.page.inner_text("#teko")] == ["Later", "Open the chat"]
 
 
+def test_a_draft_waits_in_the_box_for_send(browser, base):
+    c = Card(browser, base)
+    c.emit("convo://ask", {**ASK, "id": 7, "draft": "sure, see you at 8!"})
+    c.page.wait_for_selector("#card.in")
+    assert c.page.inner_text("#who-name") == "Sara"
+    assert c.page.inner_text("#ask") == "Teko would send this. Change it or tap Send."
+    assert c.page.input_value("#reply") == "sure, see you at 8!" and not c.page.is_disabled("#send")
+    c.page.wait_for_timeout(600)
+    c.page.screenshot(path=str(OUT / "92b-convo-draft.png"))
+    c.page.click("#reply")
+    c.page.keyboard.press("End")
+    c.page.keyboard.type(" :)")
+    c.page.keyboard.press("Enter")
+    assert c.calls("convo_reply") == [{"id": 7, "words": "sure, see you at 8! :)"}], "edited, then sent"
+
+
 def test_the_pill_names_the_chats_teko_holds_and_stops_them(browser, base):
     c = Card(browser, base, scene={"ask": None, "active": [{"name": "Sara"}]})
     assert c.page.inner_text("#pill") == "Teko is talking with Sara"

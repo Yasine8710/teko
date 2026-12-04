@@ -91,12 +91,15 @@ function fill() {
 
 const escHTML = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
-/** Per-contact rules (#123): "app|name" in convo_always / convo_never. */
+/** Per-contact rules (#123): "app|name" in convo_always / convo_never / convo_draft_for (#145). */
+const RULE_FIELD = { always: "convo_always", never: "convo_never", draft: "convo_draft_for" };
+const RULE_LABEL = { always: "set.convo.always", never: "set.convo.never", draft: "set.convo.draft_one" };
 function renderRules() {
   const box = $("rule-list");
   const rules = [
     ...(cur.convo_always ?? []).map((k) => [k, "always"]),
     ...(cur.convo_never ?? []).map((k) => [k, "never"]),
+    ...(cur.convo_draft_for ?? []).map((k) => [k, "draft"]),
   ];
   box.replaceChildren();
   if (!rules.length) {
@@ -119,7 +122,7 @@ function renderRules() {
     label.textContent = name;
     const help = document.createElement("div");
     help.className = "help";
-    help.textContent = `${CONVO_APPS.find(([id]) => id === app)?.[1] ?? app} \u00b7 ${t(kind === "always" ? "set.convo.always" : "set.convo.never")}`;
+    help.textContent = `${CONVO_APPS.find(([id]) => id === app)?.[1] ?? app} \u00b7 ${t(RULE_LABEL[kind])}`;
     text.append(label, help);
     const ctl = document.createElement("div");
     ctl.className = "ctl";
@@ -128,7 +131,7 @@ function renderRules() {
     del.textContent = t("memory.delete");
     del.setAttribute("aria-label", `${t("memory.delete")}: ${name}`);
     del.addEventListener("click", () => {
-      const field = kind === "always" ? "convo_always" : "convo_never";
+      const field = RULE_FIELD[kind];
       save({ [field]: (cur[field] ?? []).filter((k) => k !== key) });
     });
     ctl.append(del);
@@ -141,11 +144,11 @@ function addRule() {
   const name = $("rule-name").value.trim().toLowerCase().replace(/\s+/g, " ");
   if (!name) return;
   const key = `${$("rule-app").value}|${name}`;
-  const always = (cur.convo_always ?? []).filter((k) => k !== key);
-  const never = (cur.convo_never ?? []).filter((k) => k !== key);
-  ($("rule-kind").value === "always" ? always : never).push(key);
+  // One rule per person: adding one replaces the others.
+  const next = Object.fromEntries(Object.values(RULE_FIELD).map((f) => [f, (cur[f] ?? []).filter((k) => k !== key)]));
+  next[RULE_FIELD[$("rule-kind").value]].push(key);
   $("rule-name").value = "";
-  save({ convo_always: always, convo_never: never });
+  save(next);
 }
 
 /** The chat apps of Settings > Conversations, in teko_core::convo::APPS order. */
@@ -164,6 +167,7 @@ function fillConvo() {
   $("convo_note").checked = cur.convo_note ?? true;
   if (document.activeElement !== $("convo_note_text")) $("convo_note_text").value = cur.convo_note_text ?? "";
   $("convo_note_text").disabled = !$("convo_note").checked;
+  $("convo_draft").checked = cur.convo_draft ?? false;
   for (const k of ["convo_auto_from", "convo_auto_to", "convo_digest_at"]) {
     if (document.activeElement !== $(k)) $(k).value = cur[k] ?? "";
   }
@@ -1503,6 +1507,7 @@ async function main() {
   });
   $("convo_style").addEventListener("change", (e) => save({ convo_style: e.target.value.trim() }));
   $("convo_note").addEventListener("change", (e) => save({ convo_note: e.target.checked }));
+  $("convo_draft").addEventListener("change", (e) => save({ convo_draft: e.target.checked }));
   $("convo_note_text").addEventListener("change", (e) => save({ convo_note_text: e.target.value.trim() }));
   for (const k of ["convo_auto_from", "convo_auto_to", "convo_digest_at"]) {
     $(k).addEventListener("change", (e) => save({ [k]: e.target.value }));

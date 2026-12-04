@@ -64,6 +64,8 @@ pub struct Settings {
     pub brook_connections: u32,
     /// Brook: speed limit in KB/s for each download; 0 is none.
     pub brook_limit_kbps: u64,
+    /// When downloads put off with "Tonight" start, "HH:MM" local (#126).
+    pub brook_night_at: String,
     /// Brook: offer a download when a link to a file is copied.
     pub brook_watch_clipboard: bool,
     /// Brook: opens the card to type or paste a link.
@@ -200,6 +202,7 @@ impl Default for Settings {
             brook_folder: String::new(),
             brook_connections: 8,
             brook_limit_kbps: 0,
+            brook_night_at: "01:00".into(),
             brook_watch_clipboard: false,
             brook_shortcut: "Ctrl+Alt+J".into(),
             dictate_shortcut: "Ctrl+Alt+M".into(),

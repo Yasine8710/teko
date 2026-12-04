@@ -64,6 +64,7 @@ Teko lives in your system tray and appears only when you call it. Kumo, a small 
 
 - **Catches links for you:** copy a link to a file (zip, iso, exe, video…) and Brook offers to download it.
 - **1 to 16 parts per download** (8 by default), with an optional speed limit.
+- **Pages, tonight, checked:** paste a download page and Brook offers the files on it; Tonight puts a download off until night; a SHA-256 the site publishes is checked when the file is done.
 - **Pause and resume** at any time. Kumo's badge shows the live speed and progress.
 
 ### 3. Finder

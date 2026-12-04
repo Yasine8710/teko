@@ -205,6 +205,7 @@ fn main() {
             agent::agent_start,
             brook::brook_state,
             brook::brook_add,
+            brook::brook_later,
             brook::brook_accept,
             brook::brook_pause,
             brook::brook_resume,

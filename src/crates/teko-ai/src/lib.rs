@@ -247,6 +247,38 @@ pub async fn post_json(
     post_body(url, "application/json", body.to_string().into_bytes(), wait).await
 }
 
+/// GETs a small text resource (a download page, a `.sha256` file): (content type, text).
+/// Err on a failed request or a status other than 2xx; the text is cut at `max_bytes`.
+pub async fn get_text(
+    url: &str,
+    max_bytes: usize,
+    wait: Duration,
+) -> Result<(String, String), AiError> {
+    let never = CancellationToken::new();
+    let rb = client()?.get(url).timeout(wait);
+    let resp = guard(&never, wait, rb.send()).await?;
+    if !resp.status().is_success() {
+        return Err(AiError::Other(format!("status {}", resp.status().as_u16())));
+    }
+    let ct = resp
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    // A link may be a big file after all: read only up to the cap, then drop the connection.
+    let mut resp = resp;
+    let mut buf: Vec<u8> = Vec::new();
+    while buf.len() < max_bytes {
+        match guard(&never, wait, resp.chunk()).await? {
+            Some(c) => buf.extend_from_slice(&c),
+            None => break,
+        }
+    }
+    buf.truncate(max_bytes);
+    Ok((ct, String::from_utf8_lossy(&buf).into_owned()))
+}
+
 /// Like `post_json` with a body already built (a multipart file upload), answered in JSON.
 pub async fn post_body(
     url: &str,

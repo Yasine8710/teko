@@ -896,6 +896,8 @@
   "set.convo.pstyle.add": "Hinzufügen",
   "set.convo.draft": "Vor jeder Antwort fragen",
   "set.convo.draft.help": "Teko schreibt die Antwort, sendet sie aber erst, wenn du auf deinem Handy oder hier auf Senden tippst. Du kannst sie vorher ändern.",
+  "set.convo.media": "Sprachnachrichten und Fotos verstehen",
+  "set.convo.media.help": "Teko schreibt Sprachnachrichten mit und beschreibt Fotos (dein KI-Anbieter sieht sie), damit es darauf antworten kann.",
   "set.convo.cal": "Dein Kalender",
   "set.convo.cal.help": "Damit Teko „bist du Freitag frei?“ beantworten kann. Füge die private iCal-Adresse deines Kalenders ein (Google Kalender: Einstellungen > dein Kalender > Privatadresse im iCal-Format; Outlook: Einstellungen > Kalender > Freigegebene Kalender > Veröffentlichen). Teko liest nur belegte Zeiten, nie Titel, und sagt nie einen Termin für dich zu. Die Adresse bleibt in der Windows-Anmeldeinformationsverwaltung.",
   "set.convo.cal.ph": "https://…/basic.ics",

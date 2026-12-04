@@ -896,6 +896,8 @@
   "set.convo.pstyle.add": "Ajouter",
   "set.convo.draft": "Demander avant chaque réponse",
   "set.convo.draft.help": "Teko écrit la réponse mais ne l'envoie que lorsque vous appuyez sur Envoyer, sur votre téléphone ou ici. Vous pouvez la modifier avant.",
+  "set.convo.media": "Comprendre les messages vocaux et les photos",
+  "set.convo.media.help": "Teko retranscrit les messages vocaux et décrit les photos (votre fournisseur d'IA les voit) pour pouvoir y répondre.",
   "set.convo.cal": "Votre agenda",
   "set.convo.cal.help": "Pour que Teko puisse répondre à « tu es libre vendredi ? ». Collez l'adresse iCal privée de votre agenda (Google Agenda : Paramètres > votre agenda > Adresse secrète au format iCal ; Outlook : Paramètres > Calendrier > Calendriers partagés > Publier). Teko ne lit que les heures occupées, jamais les titres, et n'accepte jamais de rendez-vous pour vous. L'adresse reste dans le Gestionnaire d'identification Windows.",
   "set.convo.cal.ph": "https://…/basic.ics",

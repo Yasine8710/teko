@@ -49,9 +49,20 @@ pub trait Page {
     /// The open chat's last messages, oldest first.
     fn lines(&self) -> Result<Vec<Line>, String>;
     fn send(&self, words: &str) -> Result<(), String>;
+    /// A voice note or photo of the open chat, by its line `id` (#150).
+    fn media(&self, _id: &str) -> Result<Option<Media>, String> {
+        Ok(None)
+    }
     /// Back to the chat list: a chat left open shows no "unread", so new messages in it would
     /// be read without anyone noticing.
     fn home(&self) -> Result<(), String>;
+}
+
+/// A voice note (WAV) or photo (JPEG) read from the page, base64.
+pub struct Media {
+    pub kind: String,
+    pub mime: String,
+    pub b64: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,6 +96,8 @@ struct Held {
     pending: Option<String>,
     /// Teko's reply waiting for the person's Send (draft mode, #145).
     draft: Option<String>,
+    /// What Teko heard in voice notes and saw in photos, by line id (#150); None: it couldn't.
+    heard: Vec<(String, Option<String>)>,
     /// When the chat last changed, for SILENCE_DONE_S.
     moved: Instant,
     /// The lines seen last time, so the AI is asked only when something new came.
@@ -192,6 +205,24 @@ fn turn(
     }
     h.seen = lines.clone();
     h.moved = Instant::now();
+    // Voice notes and photos read as what Teko heard or saw in them (#150).
+    let lines: Vec<Line> = lines
+        .into_iter()
+        .map(|l| match &l.media {
+            Some(kind) => Line {
+                words: convo::media_words(
+                    kind,
+                    &l.words,
+                    h.heard
+                        .iter()
+                        .find(|(id, _)| *id == l.id)
+                        .and_then(|(_, t)| t.as_deref()),
+                ),
+                ..l
+            },
+            None => l,
+        })
+        .collect();
     let seen_at = Instant::now();
     let waiting = convo::unanswered(&lines);
     if waiting.is_empty() {
@@ -417,6 +448,7 @@ fn hold_named(
         tg_msg: 0,
         pending: None,
         draft: None,
+        heard: Vec::new(),
         moved: Instant::now(),
         seen: Vec::new(),
     });
@@ -604,6 +636,7 @@ fn knocks(
             tg_msg: 0,
             pending: None,
             draft: None,
+            heard: Vec::new(),
             moved: Instant::now(),
             seen: Vec::new(),
         };
@@ -705,6 +738,9 @@ fn look(
             .ok()?;
         convo::read_turn(&a.text)
     };
+    if s.convo_media {
+        understand(app, s, page, &mut h);
+    }
     let hid = h.id;
     // This turn owns the words it sends; words typed meanwhile stay queued for the next one.
     if let Some(x) = engine().held.iter_mut().find(|x| x.id == hid) {
@@ -820,6 +856,65 @@ fn look(
         }
     }
     Ok(())
+}
+
+/// Most voice notes and photos read in one look (the newest), so a flood can't stall it.
+const MEDIA_PER_LOOK: usize = 3;
+
+/// Writes out the voice notes and describes the photos the other person sent since Teko's last
+/// word, before the AI answers (#150). Each is read once; one Teko couldn't read stays marked.
+fn understand(app: &AppHandle, s: &teko_core::settings::Settings, page: &dyn Page, h: &mut Held) {
+    let Ok(lines) = page.lines() else {
+        return;
+    };
+    let from = lines.iter().rposition(|l| l.mine).map_or(0, |i| i + 1);
+    let todo: Vec<&Line> = lines[from..]
+        .iter()
+        .filter(|l| l.media.is_some() && !l.id.is_empty())
+        .filter(|l| !h.heard.iter().any(|(id, _)| *id == l.id))
+        .collect();
+    for l in todo.iter().rev().take(MEDIA_PER_LOOK) {
+        let got = page
+            .media(&l.id)
+            .map_err(|e| log(&format!("convo: {e}")))
+            .ok()
+            .flatten();
+        let text = got.and_then(|m| match m.kind.as_str() {
+            "voice" => {
+                let wav = teko_ai::from_base64(&m.b64)?;
+                tauri::async_runtime::block_on(crate::voice::transcribe(app, &wav))
+                    .map_err(|e| log(&format!("convo: voice note not heard: {e}")))
+                    .ok()
+            }
+            _ => describe(s, &m),
+        });
+        log(if text.is_some() {
+            "convo: a voice note or photo was understood"
+        } else {
+            "convo: a voice note or photo was not understood"
+        });
+        h.heard.push((l.id.clone(), text));
+    }
+}
+
+/// A short description of a photo, from the AI.
+fn describe(s: &teko_core::settings::Settings, m: &Media) -> Option<String> {
+    use teko_ai::{Message, Part, Role};
+    let cfg = crate::bubble::ai_config(s).ok()?;
+    let mut req = crate::bubble::ai_request(convo::PHOTO_SYSTEM.to_string(), String::new());
+    req.messages = vec![Message {
+        role: Role::User,
+        content: vec![Part::Image {
+            mime: m.mime.clone(),
+            data_b64: m.b64.clone(),
+        }],
+    }];
+    let token = teko_ai::CancellationToken::new();
+    tauri::async_runtime::block_on(teko_ai::stream_resilient(&cfg, &req, &token, |_| {}))
+        .map_err(|e| log(&format!("convo: photo not seen: {e:?}")))
+        .ok()
+        .map(|a| a.text.trim().to_string())
+        .filter(|t| !t.is_empty())
 }
 
 /// Removes a chat from what Teko holds, logs what Teko said in it, and updates the pill.
@@ -1311,6 +1406,8 @@ mod tests {
         fn send(&self, words: &str) -> Result<(), String> {
             self.sent.borrow_mut().push(words.to_string());
             self.lines.borrow_mut().push(Line {
+                media: None,
+                id: String::new(),
                 mine: true,
                 words: words.to_string(),
             });
@@ -1432,6 +1529,7 @@ mod tests {
             tg_msg: 0,
             pending: None,
             draft: None,
+            heard: Vec::new(),
             moved: Instant::now(),
             seen: Vec::new(),
         }
@@ -1441,6 +1539,7 @@ mod tests {
         Line {
             mine,
             words: w.into(),
+            ..Default::default()
         }
     }
 
@@ -1587,6 +1686,42 @@ mod tests {
         assert_eq!(out, Outcome::Going);
         assert_eq!(page.sent.borrow().as_slice(), ["yes 9 is perfect"]);
         assert_eq!(h.phase, Phase::Active);
+    }
+
+    #[test]
+    fn the_ai_reads_voice_notes_and_photos_as_what_teko_understood() {
+        let page = Fake::default();
+        page.lines.borrow_mut().extend([
+            Line {
+                media: Some("voice".into()),
+                id: "7".into(),
+                ..said(false, "")
+            },
+            Line {
+                media: Some("photo".into()),
+                id: "8".into(),
+                ..said(false, "the new place")
+            },
+        ]);
+        let s = teko_core::settings::Settings::default();
+        let mut h = held();
+        h.heard
+            .push(("7".into(), Some("call me when you land".into())));
+        h.heard.push(("8".into(), None));
+        let mut seen = String::new();
+        let mut think = |_: &str, chat: &str, _: &mut dyn FnMut(&str)| {
+            seen = chat.to_string();
+            None
+        };
+        let _ = turn(&mut h, &page, &s, &mut think, &|| true);
+        assert!(
+            seen.contains("[voice note] call me when you land"),
+            "{seen}"
+        );
+        assert!(
+            seen.contains("[a photo Teko could not see] the new place"),
+            "{seen}"
+        );
     }
 
     #[test]

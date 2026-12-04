@@ -494,11 +494,32 @@ pub fn paired_by(heard: &[Heard], code: &str) -> Option<i64> {
 
 /// One message of a chat as the app's page shows it. `mine`: sent from the person's account
 /// (by them or by Teko).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct Line {
     pub mine: bool,
     pub words: String,
+    /// "voice" or "photo" when the message holds one (#150); `words` is then its caption.
+    pub media: Option<String>,
+    /// The page's handle on a media message, for reading it.
+    pub id: String,
 }
+
+/// A media message as the AI reads it: what Teko heard or saw in it when it could (#150).
+pub fn media_words(kind: &str, caption: &str, understood: Option<&str>) -> String {
+    let what = match (kind, understood) {
+        ("voice", Some(t)) => format!("[voice note] {t}"),
+        ("voice", None) => "[a voice note Teko could not hear]".to_string(),
+        (_, Some(t)) => format!("[photo: {t}]"),
+        (_, None) => "[a photo Teko could not see]".to_string(),
+    };
+    match caption.trim() {
+        "" => what,
+        c => format!("{what} {c}"),
+    }
+}
+
+/// What the AI is asked about a photo someone sent.
+pub const PHOTO_SYSTEM: &str = "Someone sent this photo in a chat. Describe it in one or two short sentences for a person who cannot see it, including any text in it. Only the description.";
 
 /// Most replies Teko sends in one conversation before it hands it back.
 pub const MAX_REPLIES: usize = 40;
@@ -936,6 +957,26 @@ mod tests {
     }
 
     #[test]
+    fn media_reads_as_what_teko_heard_or_saw() {
+        assert_eq!(
+            media_words("voice", "", Some("call me at 5")),
+            "[voice note] call me at 5"
+        );
+        assert_eq!(
+            media_words("photo", "look!", Some("a cat on a sofa")),
+            "[photo: a cat on a sofa] look!"
+        );
+        assert_eq!(
+            media_words("photo", "", None),
+            "[a photo Teko could not see]"
+        );
+        assert_eq!(
+            media_words("voice", "", None),
+            "[a voice note Teko could not hear]"
+        );
+    }
+
+    #[test]
     fn the_log_is_newest_first_and_capped() {
         let one = |n: &str| Handled {
             id: 0,
@@ -1034,6 +1075,7 @@ mod tests {
         Line {
             mine,
             words: w.into(),
+            ..Default::default()
         }
     }
 

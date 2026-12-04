@@ -580,3 +580,7 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 
 ## Conversations: calendar (0.51.0, #149)
 - [ ] Link the Google or Outlook private iCal address in Settings > Conversations: the toast counts this week's busy times. Ask Teko (from another account) "are you free <a busy time>?" and "<a free time>?": it answers from the calendar and never accepts; the phone gets the question.
+
+## Conversations: voice notes and photos (0.52.0, #150)
+- [ ] In each app, while Teko holds a chat, receive a voice note: the log says it was understood and Teko answers what was said. Receive a photo with and without a caption: Teko answers about it. Turn the switch off: Teko no longer reads them.
+- [ ] The voice note play-button selector of each adapter (`S.voice`) matches the live page.

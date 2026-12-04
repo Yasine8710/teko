@@ -167,6 +167,8 @@ pub struct Settings {
     pub convo_never: Vec<String>,
     /// How the person writes to some contacts; wins over `convo_style` in their chat (#147).
     pub convo_person_styles: Vec<crate::convo::PersonStyle>,
+    /// Voice notes are written out and photos described (by the AI provider) so Teko can answer them (#150).
+    pub convo_media: bool,
     /// Every reply Teko writes waits for the person's Send on the phone or the card (#145).
     pub convo_draft: bool,
     /// Only these chats get drafts, "app|folded name" (`convo::rule_key`).
@@ -264,6 +266,7 @@ impl Default for Settings {
             convo_always: Vec::new(),
             convo_never: Vec::new(),
             convo_person_styles: Vec::new(),
+            convo_media: true,
             convo_draft: false,
             convo_draft_for: Vec::new(),
             convo_auto_from: String::new(),

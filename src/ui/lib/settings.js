@@ -207,6 +207,7 @@ function fillConvo() {
   if (document.activeElement !== $("convo_note_text")) $("convo_note_text").value = cur.convo_note_text ?? "";
   $("convo_note_text").disabled = !$("convo_note").checked;
   $("convo_draft").checked = cur.convo_draft ?? false;
+  $("convo_media").checked = cur.convo_media ?? true;
   for (const k of ["convo_auto_from", "convo_auto_to", "convo_digest_at"]) {
     if (document.activeElement !== $(k)) $(k).value = cur[k] ?? "";
   }
@@ -1618,6 +1619,7 @@ async function main() {
   $("convo_style").addEventListener("change", (e) => save({ convo_style: e.target.value.trim() }));
   $("convo_note").addEventListener("change", (e) => save({ convo_note: e.target.checked }));
   $("convo_draft").addEventListener("change", (e) => save({ convo_draft: e.target.checked }));
+  $("convo_media").addEventListener("change", (e) => save({ convo_media: e.target.checked }));
   $("convo_note_text").addEventListener("change", (e) => save({ convo_note_text: e.target.value.trim() }));
   for (const k of ["convo_auto_from", "convo_auto_to", "convo_digest_at"]) {
     $(k).addEventListener("change", (e) => save({ [k]: e.target.value }));

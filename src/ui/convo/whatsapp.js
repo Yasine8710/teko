@@ -10,6 +10,8 @@
     msg: "#main div[data-id]",
     msgWords: ".selectable-text",
     box: "#main footer div[contenteditable='true']",
+    // unverified (#150): the play button of a voice note.
+    voice: "span[data-icon='audio-play'], button[aria-label*='voice message' i]",
     send: "#main footer button[aria-label='Send'], #main footer span[data-icon='send'], #main footer span[data-icon='wds-ic-send-filled']",
   };
   const rows = () => K.qa(S.row).filter((r) => K.q(S.name, r));
@@ -31,9 +33,11 @@
       return K.qa(S.msg).slice(-40).map((m) => {
         const id = m.getAttribute("data-id") ?? "", t = K.q(S.msgWords, m), r = t?.getBoundingClientRect();
         const mine = /^(true|false)_/.test(id) ? id.startsWith("true_") : !!(r && pane && r.left - pane.left > pane.right - r.right);
-        return { mine, words: K.words(t) };
-      }).filter((l) => l.words);
+        return K.line(m, mine, K.words(t), S.voice);
+      }).filter((l) => l.words || l.media);
     },
+    mediaStart: (ref) => K.mediaStart(ref, S.voice),
+    mediaTake: (ref) => K.mediaTake(ref),
     send: (words) => K.type(K.q(S.box), words),
     submit: (press) => K.submit(K.q(S.box), K.q(S.send)?.closest("button") ?? K.q(S.send), press),
   };

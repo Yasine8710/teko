@@ -32,3 +32,9 @@ Owner asked for more ideas on conversation takeover, then: "don't do 12 (SMS, Si
 ## #148 Memory of past conversations (0.50.0)
 - No new store: the #146 log is the memory. Before each AI turn Teko adds the last 3 conversations with the same contact (same app and name): when, the summary and the last 4 messages it sent, with the order to stay consistent and not contradict them.
 - Deletable where the log is: Settings > Conversations > "What Teko said for you" says so; a deleted row is forgotten.
+
+## #149 Calendar check (0.51.0)
+- Windows has no calendar API for an unpackaged app, so the person pastes their calendar's private iCal address (Google: Secret address in iCal format; Outlook: Publish calendar). Kept in Credential Manager like the bot token; checked once on Link.
+- Only start and end times are parsed; titles, places and attendees never reach the AI. Free ("transparent") events such as holidays and cancelled ones are skipped. Repeats: daily, weekly with days, monthly, yearly, with count, until and excluded dates.
+- The AI gets the next 7 days of busy times and the rule: answer "are you free" from it, never accept or confirm (holding reply + ask_person).
+- Limits: a TZID time is read as local time (fine when the calendar and the PC share a zone); a moved single occurrence of a repeating event keeps its old time.

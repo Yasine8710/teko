@@ -1226,6 +1226,21 @@ def test_conversations_style_for_one_person(browser, base):
     assert last_save(s, 2)["convo_person_styles"] == [{"key": "whatsapp|mom", "style": "warm, short, Darija"}]
 
 
+def test_conversations_calendar_links_and_forgets(browser, base):
+    s = Settings(browser, base, {"convo_enabled": True}, tg_status={"linked": False, "bot": "", "paired": False, "code": "1"}, cal_status=False, cal_set=4, cal_forget=None)
+    s.tab("convo")
+    assert "Not linked" in s.text("label[for=cal-url]") and not s.page.is_visible("#cal-forget")
+    assert s.page.get_attribute("#cal-url", "type") == "password", "the address is a secret"
+    s.page.fill("#cal-url", "webcal://calendar.example.com/private/basic.ics")
+    s.page.click("#cal-save")
+    assert s.calls("cal_set") == [{"url": "webcal://calendar.example.com/private/basic.ics"}]
+    s.page.wait_for_function("document.body.innerText.includes('4 busy times')")
+    assert s.page.input_value("#cal-url") == ""
+    s.page.wait_for_timeout(900)  # the tab fades in
+    s.page.locator("#cal-url").scroll_into_view_if_needed()
+    s.shot("convo-calendar.png")
+
+
 def test_conversations_rules_say_teko_asks_without_any(browser, base):
     s = Settings(browser, base, {"convo_enabled": True}, tg_status={"linked": False, "bot": "", "paired": False, "code": "1"})
     s.tab("convo")

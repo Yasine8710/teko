@@ -217,6 +217,13 @@ function fillConvo() {
   renderPersonStyles();
 }
 
+/** The calendar (#149): linked or not; the address itself is never shown again. */
+async function calStatus() {
+  const on = await invoke("cal_status").catch(() => false);
+  $("cal-forget").hidden = !on;
+  $("cal-state").textContent = `\u00b7 ${t(on ? "set.convo.cal.linked" : "set.convo.cal.unlinked")}`;
+}
+
 /** The phone: whether a bot is linked and the person's chat paired. */
 async function tgStatus() {
   const st = (await invoke("tg_status").catch(() => null)) ?? { linked: false, bot: "", paired: false, code: "" };
@@ -1633,6 +1640,22 @@ async function main() {
     }
   });
   $("tg-forget").addEventListener("click", () => invoke("tg_forget").then(tgStatus, (e) => say(String(e), "oops")));
+  $("cal-save").addEventListener("click", async () => {
+    const url = $("cal-url").value.trim();
+    if (!url) return;
+    $("cal-save").disabled = true;
+    try {
+      const n = await invoke("cal_set", { url });
+      $("cal-url").value = "";
+      say(t("set.convo.cal.linked_n", { n }), "ok");
+    } catch (e) {
+      say(String(e), "oops");
+    }
+    $("cal-save").disabled = false;
+    calStatus();
+  });
+  $("cal-forget").addEventListener("click", () => invoke("cal_forget").then(calStatus, (e) => say(String(e), "oops")));
+  calStatus();
   $("tg-test").addEventListener("click", () =>
     invoke("tg_test").then(() => say(t("set.convo.tg.sent"), "ok"), (e) => say(String(e), "oops"))
   );

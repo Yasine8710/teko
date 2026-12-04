@@ -577,3 +577,6 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 
 ## Conversations: memory per contact (0.50.0, #148)
 - [ ] Let Teko agree something small with a contact (for example "I'll bring the charger"), end it, then have them ask about it later: Teko's reply stays consistent. Delete that row in the log and ask again: Teko no longer knows.
+
+## Conversations: calendar (0.51.0, #149)
+- [ ] Link the Google or Outlook private iCal address in Settings > Conversations: the toast counts this week's busy times. Ask Teko (from another account) "are you free <a busy time>?" and "<a free time>?": it answers from the calendar and never accepts; the phone gets the question.

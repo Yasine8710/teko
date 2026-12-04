@@ -574,3 +574,6 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 
 ## Conversations: style per person (0.49.0, #147)
 - [ ] Give one contact a style very unlike the global one (for example "formal, French"), let Teko answer them and someone else: each chat follows its own style.
+
+## Conversations: memory per contact (0.50.0, #148)
+- [ ] Let Teko agree something small with a contact (for example "I'll bring the charger"), end it, then have them ask about it later: Teko's reply stays consistent. Delete that row in the log and ask again: Teko no longer knows.

@@ -1069,6 +1069,11 @@ pub fn convo_scene() -> Scene {
 /// The pill's Stop: Teko lets go of every chat at once.
 #[tauri::command]
 pub fn convo_stop_all(app: AppHandle) {
+    stop_all(&app);
+}
+
+/// Stops every chat Teko holds (the pill's Stop, or /stop from the phone). Returns how many.
+fn stop_all(app: &AppHandle) -> usize {
     let n = {
         let mut e = engine();
         let n = e.held.iter().filter(|h| h.phase != Phase::Asking).count();
@@ -1078,7 +1083,8 @@ pub fn convo_stop_all(app: AppHandle) {
         n
     };
     log(&format!("convo: stopped {n} chats"));
-    pill(&app);
+    pill(app);
+    n
 }
 
 /// Something the person did on their phone: a Knock button, or words that answer one of Teko's
@@ -1095,6 +1101,18 @@ pub fn heard(app: &AppHandle, h: Heard) {
                 _ => return,
             };
             settle(app, id, yes);
+        }
+        Heard::Words { words, .. } if convo::is_stop(&words) => {
+            let n = stop_all(app);
+            phone(
+                app,
+                match n {
+                    0 => "Teko wasn't talking in any chat.".into(),
+                    1 => "Stopped. Teko let go of 1 chat.".into(),
+                    n => format!("Stopped. Teko let go of {n} chats."),
+                },
+                0,
+            );
         }
         Heard::Words {
             words, reply_to, ..

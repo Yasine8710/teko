@@ -562,3 +562,6 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 
 ## Conversations pace (0.45.0, #143)
 - [ ] (Developer, test account) Lower `hourly_cap` in a test build to 2, let Teko answer three messages on Instagram: the third waits and the phone says Teko reached its limit; a reply typed on the card still goes.
+
+## Conversations: /stop from the phone (0.46.0, #144)
+- [ ] While Teko holds one or more chats, send "/stop" to the Teko bot on Telegram: the pill goes away and the phone says "Stopped. Teko let go of N chats."; with none held it says Teko wasn't talking in any chat.

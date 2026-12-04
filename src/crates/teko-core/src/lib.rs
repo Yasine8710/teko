@@ -2,6 +2,7 @@
 pub mod actions;
 pub mod along;
 pub mod backup;
+pub mod brook;
 pub mod cheatsheet;
 pub mod cliphist;
 pub mod command;

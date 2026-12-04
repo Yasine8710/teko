@@ -76,7 +76,11 @@ function textButton(label, fn) {
 function line(j) {
   switch (j.state) {
     case "offer": return t("brook.offer");
-    case "done": return `${bytes(j.total)} · ${t("brook.done")}`;
+    case "done": {
+      const sum = j.checked === "ok" ? ` · ${t("brook.checked")}` : j.checked === "bad" ? ` · ${t("brook.bad_sum")}` : "";
+      return `${bytes(j.total)} · ${t("brook.done")}${sum}`;
+    }
+    case "queued": return t("brook.queued", { t: new Date(j.starts * 1000).toLocaleTimeString(document.documentElement.lang, { hour: "2-digit", minute: "2-digit" }) });
     case "paused": return `${bytes(j.done)} / ${bytes(j.total)} · ${t("brook.paused")}`;
     case "failed": return j.error || t("brook.failed");
     default: {
@@ -103,7 +107,9 @@ function row(j) {
   const bt = r.querySelector(".bt");
   const id = j.id;
   if (j.state === "offer") {
-    bt.append(textButton(t("brook.yes"), () => invoke("brook_accept", { id })), button("ico", ICON.x, t("brook.no"), () => invoke("brook_cancel", { id })));
+    bt.append(textButton(t("brook.yes"), () => invoke("brook_accept", { id })), textButton(t("brook.later"), () => invoke("brook_later", { id })), button("ico", ICON.x, t("brook.no"), () => invoke("brook_cancel", { id })));
+  } else if (j.state === "queued") {
+    bt.append(button("ico", ICON.play, t("brook.now"), () => invoke("brook_accept", { id })), button("ico", ICON.x, t("brook.cancel"), () => invoke("brook_cancel", { id })));
   } else if (j.state === "run") {
     bt.append(button("ico", ICON.pause, t("brook.pause"), () => invoke("brook_pause", { id })), button("ico", ICON.x, t("brook.cancel"), () => invoke("brook_cancel", { id })));
   } else if (j.state === "paused" || j.state === "failed") {

@@ -542,3 +542,8 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Save a Word file "notes-a.docx" containing "the boat leaves at noon" in Documents; wait a minute for Windows to index it. Ctrl+Alt+F, type "the document that says the boat leaves at noon", Enter: notes-a.docx is listed with Matched: inside: "the boat leaves at noon".
 - [ ] A PDF with a known sentence: found the same way if Windows indexes PDF contents on this PC (note which).
 - [ ] Typing plain words still shows results instantly (no pause from the content search).
+
+## Brook pages, Tonight, checksums (0.41.0, #126)
+- [ ] Paste a download page link (for example a project's releases page): Brook lists its files as offers; Download on one starts it.
+- [ ] Paste an Ubuntu ISO link (its folder has SHA256SUMS): when done the row says "checksum OK".
+- [ ] On an offer press Tonight: the row says "Starts at 01:00" (or your Settings > Brook time); set the time 2 minutes ahead before pressing it and it starts by itself then; Start now starts it at once.

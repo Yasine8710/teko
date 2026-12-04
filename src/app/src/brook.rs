@@ -27,6 +27,8 @@ const LINGER: Duration = Duration::from_secs(12);
 /// How often a running download writes its resume file, so a restart of Teko loses little.
 const CHECKPOINT: Duration = Duration::from_secs(3);
 /// Links to these kinds of file are offered when copied.
+/// At most this many files are offered from one page.
+const MAX_PAGE_FILES: usize = 20;
 const FILE_EXTS: &[&str] = &[
     "zip", "7z", "rar", "tar", "gz", "xz", "iso", "img", "exe", "msi", "msix", "dmg", "pkg", "deb",
     "rpm", "apk", "bin", "mp4", "mkv", "avi", "mov", "webm", "mp3", "flac", "wav", "pdf", "epub",
@@ -41,6 +43,8 @@ enum St {
     Failed(String),
     /// A copied link waiting for a yes.
     Offer,
+    /// Put off until this time (Unix seconds), "Tonight" (#126).
+    Queued(i64),
 }
 
 struct Job {
@@ -54,6 +58,10 @@ struct Job {
     before: (u64, u64),
     path: Option<PathBuf>,
     finished_at: Option<Instant>,
+    /// The SHA-256 the site publishes for this file, when Brook found one (#126).
+    sha256: Option<String>,
+    /// The finished file matched it (Some(true)) or not (Some(false)).
+    checked: Option<bool>,
 }
 
 static JOBS: Mutex<Vec<Job>> = Mutex::new(Vec::new());
@@ -80,6 +88,10 @@ pub struct JobView {
     speed: f64,
     conns: u32,
     note: String,
+    /// "ok" or "bad" once the file was checked against the site's SHA-256, else "".
+    checked: &'static str,
+    /// For a queued one: when it starts, Unix seconds (0 otherwise).
+    starts: i64,
 }
 
 fn views() -> Vec<JobView> {
@@ -105,6 +117,7 @@ fn views() -> Vec<JobView> {
                 St::Done => ("done", String::new()),
                 St::Failed(e) => ("failed", e.clone()),
                 St::Offer => ("offer", String::new()),
+                St::Queued(_) => ("queued", String::new()),
             };
             JobView {
                 id: j.id,
@@ -123,6 +136,15 @@ fn views() -> Vec<JobView> {
                 total,
                 done,
                 speed: if j.state == St::Run { speed } else { 0.0 },
+                checked: match j.checked {
+                    Some(true) => "ok",
+                    Some(false) => "bad",
+                    None => "",
+                },
+                starts: match j.state {
+                    St::Queued(t) => t,
+                    _ => 0,
+                },
                 conns,
                 note,
             }
@@ -297,10 +319,136 @@ fn add_job(app: &AppHandle, url: String, state: St) -> u32 {
         before: (0, 0),
         path: None,
         finished_at: None,
+        sha256: None,
+        checked: None,
     });
     show(app);
     ensure_ticker(app);
     id
+}
+
+/// Looks for the SHA-256 the site publishes next to the file (`<link>.sha256`, then
+/// `SHA256SUMS` in the same folder) and keeps it for the check after the download (#126).
+fn find_checksum(app: &AppHandle, id: u32) {
+    let Some(url) = jobs()
+        .iter()
+        .find(|j| j.id == id && j.sha256.is_none())
+        .map(|j| j.url.clone())
+    else {
+        return;
+    };
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let name = name_from_url(&url);
+        let base = url.split(['?', '#']).next().unwrap_or(&url).to_string();
+        let folder = base
+            .rsplit_once('/')
+            .map_or(base.clone(), |(f, _)| f.to_string());
+        for side in [format!("{base}.sha256"), format!("{folder}/SHA256SUMS")] {
+            let Ok((_, text)) = teko_ai::get_text(&side, 64 * 1024, Duration::from_secs(5)).await
+            else {
+                continue;
+            };
+            if let Some(h) = teko_core::brook::sha256_for(&text, &name) {
+                set_checksum(&app, id, h);
+                return;
+            }
+        }
+    });
+}
+
+fn set_checksum(app: &AppHandle, id: u32, hex: String) {
+    let done = {
+        let mut all = jobs();
+        let Some(j) = all.iter_mut().find(|j| j.id == id) else {
+            return;
+        };
+        j.sha256 = Some(hex);
+        j.state == St::Done
+    };
+    // Found only after the file was done: check it now.
+    if done {
+        verify(app, id);
+    }
+}
+
+/// Hashes the finished file and compares it with the site's SHA-256.
+fn verify(app: &AppHandle, id: u32) {
+    let Some((path, want)) = jobs()
+        .iter()
+        .find(|j| j.id == id)
+        .and_then(|j| Some((j.path.clone()?, j.sha256.clone()?)))
+    else {
+        return;
+    };
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let ok = sha256_file(&path).is_some_and(|got| got == want);
+        if !ok {
+            log("brook: a download did not match the site's checksum");
+        }
+        if let Some(j) = jobs().iter_mut().find(|j| j.id == id) {
+            j.checked = Some(ok);
+        }
+        push(&app);
+    });
+}
+
+fn sha256_file(path: &Path) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let mut f = std::fs::File::open(path).ok()?;
+    let mut h = Sha256::new();
+    let mut buf = vec![0u8; 1 << 20];
+    loop {
+        let n = f.read(&mut buf).ok()?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+    }
+    Some(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// A page link (no file extension Brook knows): its file links become offers, with the
+/// SHA-256 the page shows for each. None when it is not a page with file links.
+async fn page_offers(app: &AppHandle, url: &str) -> bool {
+    let Ok((ct, html)) = teko_ai::get_text(url, 2 * 1024 * 1024, Duration::from_secs(10)).await
+    else {
+        return false;
+    };
+    if !ct.contains("text/html") {
+        return false;
+    }
+    let Ok(base) = Url::parse(url) else {
+        return false;
+    };
+    let mut links: Vec<String> = Vec::new();
+    for h in teko_core::brook::hrefs(&html) {
+        let Ok(u) = base.join(&h) else { continue };
+        let s = u.to_string();
+        if matches!(u.scheme(), "http" | "https")
+            && FILE_EXTS.contains(&teko_core::brook::link_ext(&s).as_str())
+            && !links.contains(&s)
+        {
+            links.push(s);
+        }
+    }
+    if links.is_empty() {
+        return false;
+    }
+    log(&format!(
+        "brook: a page offered {} files",
+        links.len().min(MAX_PAGE_FILES)
+    ));
+    for s in links.into_iter().take(MAX_PAGE_FILES) {
+        let sum = teko_core::brook::sha256_for(&html, &name_from_url(&s));
+        let id = add_job(app, s, St::Offer);
+        if let Some(h) = sum {
+            set_checksum(app, id, h);
+        }
+    }
+    true
 }
 
 /// Starts (or resumes) job `id` on the async runtime.
@@ -335,6 +483,8 @@ fn launch(app: &AppHandle, id: u32) {
         (h, file)
     };
     push(app);
+    // Only once a download really starts: a copied link that is only offered asks nothing.
+    find_checksum(app, id);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let result = drive(&h, &file).await;
@@ -360,6 +510,12 @@ fn finish(app: &AppHandle, id: u32, h: &DownloadHandle, result: Result<Completed
                 all[i].state = St::Done;
                 all[i].path = Some(done.path);
                 all[i].finished_at = Some(Instant::now());
+                if all[i].sha256.is_some() {
+                    drop(all);
+                    verify(app, id);
+                    push(app);
+                    return;
+                }
             }
             Err(EngineError::Paused) => all[i].state = St::Paused,
             Err(EngineError::Cancelled) => {
@@ -395,11 +551,24 @@ fn ensure_ticker(app: &AppHandle) {
 
 /// Pushes the state, hides the badge when nothing is left. True when the ticker can stop.
 fn tick(app: &AppHandle) -> bool {
+    // Queued downloads whose time came start now.
+    let due: Vec<u32> = {
+        let now = unix_now();
+        jobs()
+            .iter()
+            .filter(|j| matches!(j.state, St::Queued(t) if t <= now))
+            .map(|j| j.id)
+            .collect()
+    };
+    for id in due {
+        log("brook: a queued download starts");
+        launch(app, id);
+    }
     let (empty, linger_over) = {
         let all = jobs();
         let live = all
             .iter()
-            .any(|j| matches!(j.state, St::Run | St::Paused | St::Offer));
+            .any(|j| matches!(j.state, St::Run | St::Paused | St::Offer | St::Queued(_)));
         let over = !live
             && all
                 .iter()
@@ -407,7 +576,7 @@ fn tick(app: &AppHandle) -> bool {
         (all.is_empty(), over)
     };
     if empty || (linger_over && !OPEN.load(Relaxed)) {
-        jobs().retain(|j| matches!(j.state, St::Run | St::Paused | St::Offer));
+        jobs().retain(|j| matches!(j.state, St::Run | St::Paused | St::Offer | St::Queued(_)));
         hide(app);
         return true;
     }
@@ -485,23 +654,65 @@ pub fn brook_state() -> Vec<JobView> {
 #[tauri::command]
 pub fn brook_add(app: AppHandle, url: String) -> Result<(), String> {
     let url = check_url(&url)?;
+    // A page (no file extension Brook knows) may list files: offer them instead (#126).
+    if !FILE_EXTS.contains(&teko_core::brook::link_ext(&url).as_str()) {
+        tauri::async_runtime::spawn(async move {
+            if !page_offers(&app, &url).await {
+                add_direct(&app, url);
+            }
+        });
+        return Ok(());
+    }
+    add_direct(&app, url);
+    Ok(())
+}
+
+fn add_direct(app: &AppHandle, url: String) {
     if jobs()
         .iter()
         .any(|j| j.url == url && matches!(j.state, St::Run | St::Paused))
     {
-        show(&app);
-        return Ok(());
+        show(app);
+        return;
     }
-    let id = add_job(&app, url, St::Run);
-    crate::sfx::play(&app, Sfx::Pick);
-    launch(&app, id);
-    Ok(())
+    let id = add_job(app, url, St::Run);
+    crate::sfx::play(app, Sfx::Pick);
+    launch(app, id);
+}
+
+/// "Tonight": an offered or paused download starts at Settings > Brook's night time (#126).
+#[tauri::command]
+pub fn brook_later(app: AppHandle, id: u32) {
+    let at = settings(&app).brook_night_at;
+    let when =
+        teko_core::remind::next_at(unix_now(), teko_win::control::local_seconds_of_day(), &at)
+            .or_else(|| {
+                teko_core::remind::next_at(
+                    unix_now(),
+                    teko_win::control::local_seconds_of_day(),
+                    "01:00",
+                )
+            })
+            .unwrap_or(unix_now());
+    if let Some(j) = jobs()
+        .iter_mut()
+        .find(|j| j.id == id && matches!(j.state, St::Offer | St::Paused))
+    {
+        j.state = St::Queued(when);
+    }
+    push(&app);
+}
+
+fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
 }
 
 /// Says yes to an offered link.
 #[tauri::command]
 pub fn brook_accept(app: AppHandle, id: u32) {
-    if jobs().iter().any(|j| j.id == id && j.state == St::Offer) {
+    if jobs().iter().any(|j| j.id == id && matches!(j.state, St::Offer | St::Queued(_))) {
         launch(&app, id);
     }
 }

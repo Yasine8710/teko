@@ -81,6 +81,7 @@ function fill() {
   $("brook_connections").value = cur.brook_connections ?? 8;
   $("brook-connections-value").textContent = String(cur.brook_connections ?? 8);
   $("brook_limit_kbps").value = String(cur.brook_limit_kbps ?? 0);
+  $("brook_night_at").value = cur.brook_night_at ?? "01:00";
   $("usage_daily_limit").value = String(cur.usage_daily_limit ?? 0);
   $("clip_history").checked = cur.clip_history ?? false;
   $("brook_watch_clipboard").checked = cur.brook_watch_clipboard ?? false;
@@ -1480,6 +1481,7 @@ async function main() {
   $("brook_connections").addEventListener("input", (e) => { $("brook-connections-value").textContent = e.target.value; });
   $("brook_connections").addEventListener("change", (e) => save({ brook_connections: Number(e.target.value) }));
   $("brook_limit_kbps").addEventListener("change", (e) => save({ brook_limit_kbps: Math.max(0, Math.floor(Number(e.target.value) || 0)) }));
+  $("brook_night_at").addEventListener("change", (e) => e.target.value && save({ brook_night_at: e.target.value }));
   $("usage_daily_limit").addEventListener("change", async (e) => {
     await save({ usage_daily_limit: Math.min(1000000, Math.max(0, Math.floor(Number(e.target.value) || 0))) });
     loadUsage();

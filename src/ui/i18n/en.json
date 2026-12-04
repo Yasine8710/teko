@@ -607,6 +607,7 @@
   "set.convo.rule_add.button": "Add",
   "set.convo.rule_none": "No rules yet: Teko asks you about everyone.",
   "set.convo.log": "What Teko said for you",
+  "set.convo.log_help": "Before answering someone, Teko reads its last conversations with them here so it doesn't contradict itself. Delete one to make Teko forget it.",
   "set.convo.log_empty": "No conversations yet. Each one Teko handles shows here, kept on this PC.",
   "set.convo.log_wipe": "Delete all",
   "set.convo.log_many": "{n} messages",

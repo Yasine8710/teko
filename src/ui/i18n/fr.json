@@ -607,6 +607,7 @@
   "set.convo.rule_add.button": "Ajouter",
   "set.convo.rule_none": "Aucune règle : Teko vous demande pour chacun.",
   "set.convo.log": "Ce que Teko a dit pour vous",
+  "set.convo.log_help": "Avant de répondre à quelqu'un, Teko relit ici ses dernières conversations avec cette personne pour ne pas se contredire. Supprimez-en une pour que Teko l'oublie.",
   "set.convo.log_empty": "Aucune conversation pour l'instant. Chacune de celles que Teko gère s'affiche ici, gardée sur ce PC.",
   "set.convo.log_wipe": "Tout supprimer",
   "set.convo.log_many": "{n} messages",

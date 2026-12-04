@@ -324,6 +324,49 @@ pub fn log_add(log: &mut Vec<Handled>, mut h: Handled) {
     log.truncate(LOG_MAX);
 }
 
+/// What the AI is told about earlier conversations with one contact (#148): the newest
+/// `PAST_CHATS` from the log, each with its summary and the last messages Teko sent. Empty
+/// when there are none.
+pub const PAST_CHATS: usize = 3;
+
+pub fn past(log: &[Handled], app: &str, name: &str, now: u64) -> String {
+    let k = rule_key(app, name);
+    let mine: Vec<&Handled> = log
+        .iter()
+        .filter(|h| rule_key(&h.app, &h.name) == k)
+        .take(PAST_CHATS)
+        .collect();
+    if mine.is_empty() {
+        return String::new();
+    }
+    let mut s = String::from(
+        "\nEarlier conversations Teko had with this person for the owner (newest first). Stay consistent with them, never contradict what was said or agreed, and do not repeat them unless it helps:",
+    );
+    for h in mine {
+        let days = now.saturating_sub(h.at) / 86_400;
+        let when = match days {
+            0 => "today".to_string(),
+            1 => "yesterday".to_string(),
+            d => format!("{d} days ago"),
+        };
+        let said: Vec<String> = h.sent[h.sent.len().saturating_sub(4)..]
+            .iter()
+            .map(|w| {
+                format!(
+                    "\u{201c}{}\u{201d}",
+                    w.chars().take(200).collect::<String>()
+                )
+            })
+            .collect();
+        s.push_str(&format!(
+            "\n- {when}: {} Teko said: {}",
+            h.summary.trim(),
+            said.join(" / ")
+        ));
+    }
+    s
+}
+
 // ---------------------------------------------------------------- Telegram bot (the phone)
 
 /// A bot token as BotFather gives it: digits, a colon, then 30+ of [A-Za-z0-9_-].
@@ -856,6 +899,40 @@ mod tests {
             digest(&["Sara (WhatsApp): she'll call tomorrow.".into()]).unwrap(),
             "Today Teko handled 1 conversation:\nSara (WhatsApp): she'll call tomorrow."
         );
+    }
+
+    #[test]
+    fn past_conversations_with_the_same_contact_are_recalled() {
+        let h = |name: &str, at: u64, summary: &str, sent: &[&str]| Handled {
+            id: 0,
+            at,
+            app: "whatsapp".into(),
+            name: name.into(),
+            summary: summary.into(),
+            sent: sent.iter().map(|s| s.to_string()).collect(),
+        };
+        let now = 10 * 86_400;
+        let log = vec![
+            h(
+                "Sara",
+                now - 100,
+                "She'll call tomorrow.",
+                &["hey!", "a", "b", "c", "tomorrow works"],
+            ),
+            h("Karim", now - 100, "Lunch Friday.", &["sure"]),
+            h(
+                "sara",
+                now - 86_400 * 3,
+                "Asked about the keys.",
+                &["they're with mom"],
+            ),
+        ];
+        let p = past(&log, "whatsapp", "SARA", now);
+        assert!(p.contains("today: She'll call tomorrow. Teko said: \u{201c}a\u{201d}"));
+        assert!(!p.contains("hey!"), "only the last four messages");
+        assert!(p.contains("3 days ago: Asked about the keys."));
+        assert!(!p.contains("Lunch"), "other contacts stay out");
+        assert_eq!(past(&log, "instagram", "Sara", now), "");
     }
 
     #[test]

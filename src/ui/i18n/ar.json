@@ -607,6 +607,7 @@
   "set.convo.rule_add.button": "إضافة",
   "set.convo.rule_none": "لا قواعد بعد: يسألك تيكو عن كل شخص.",
   "set.convo.log": "ما قاله Teko نيابةً عنك",
+  "set.convo.log_help": "قبل أن يرد Teko على أحد، يقرأ هنا آخر محادثاته معه حتى لا يناقض نفسه. احذف محادثة ليتركها Teko.",
   "set.convo.log_empty": "لا توجد محادثات بعد. كل محادثة يتولاها Teko تظهر هنا وتبقى على هذا الحاسوب.",
   "set.convo.log_wipe": "حذف الكل",
   "set.convo.log_many": "{n} رسائل",

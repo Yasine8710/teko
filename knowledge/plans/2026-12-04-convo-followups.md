@@ -28,3 +28,7 @@ Owner asked for more ideas on conversation takeover, then: "don't do 12 (SMS, Si
 
 ## #147 A writing style per person (0.49.0)
 - Settings > Conversations > "A style for one person": app, name, style ("warm, short, Darija"). In that chat the contact's style replaces the global one; other chats keep the global one. One style per contact (adding again replaces it), at most 100.
+
+## #148 Memory of past conversations (0.50.0)
+- No new store: the #146 log is the memory. Before each AI turn Teko adds the last 3 conversations with the same contact (same app and name): when, the summary and the last 4 messages it sent, with the order to stay consistent and not contradict them.
+- Deletable where the log is: Settings > Conversations > "What Teko said for you" says so; a deleted row is forgotten.

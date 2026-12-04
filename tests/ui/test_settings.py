@@ -20,6 +20,7 @@ DEFAULTS = {
     "pebble_mascot": "kumo", "pebble_life": {"personality": "playful", "custom": [], "energy": 6},
     "pebble_drop": False, "pebble_drop_catch": "mist", "pebble_drop_actions": ["chat", "shred", "tidy", "zip", "text"], "pebble_drop_undo": 5,
     "pebble_drop_own": [], "pebble_drop_names": {}, "pebble_drop_tidy_to": "",
+    "convo_enabled": False, "convo_apps": [], "convo_style": "", "convo_note": True, "convo_note_text": "", "convo_tg_chat": 0,
     "provider": "gemini", "model": "", "provider_fallback": True, "clip_history": False, "usage_daily_limit": 0, "ui_lang": "en", "mic": "", "voice_input": "provider", "crash_reports": False, "rewrite_tone": "default", "translate_target": "", "auto_close_secs": 0,
 }
 MODELS = {"default": "gemini-3.8-flash", "models": ["gemini-3.8-flash", "gemini-3.8-pro"], "error": None}
@@ -107,14 +108,14 @@ def no_raw_keys(s):
     assert not raw, f"untranslated keys: {raw}"
 
 
-def test_ten_tabs_and_general(browser, base):
+def test_eleven_tabs_and_general(browser, base):
     s = Settings(browser, base)
-    assert s.page.locator("[data-tab]").all_inner_texts() == ["General", "AI", "Voice", "Kumo", "Actions", "Brook", "Memory", "History", "Privacy", "About"]
+    assert s.page.locator("[data-tab]").all_inner_texts() == ["General", "AI", "Voice", "Kumo", "Actions", "Conversations", "Brook", "Memory", "History", "Privacy", "About"]
     assert s.text("#shortcut") == "Ctrl+Alt+Space"
     assert s.page.input_value("#lang") == "en"
     no_raw_keys(s)
     s.shot("20-settings-general.png")
-    for name in ["ai", "voice", "pebble", "actions", "brook", "memory", "history", "privacy", "about"]:
+    for name in ["ai", "voice", "pebble", "actions", "convo", "brook", "memory", "history", "privacy", "about"]:
         s.tab(name)
         assert s.visible(f"#{name}") and not s.visible("#general")
         no_raw_keys(s)
@@ -1108,6 +1109,50 @@ def test_theme_choice_saves_and_applies_to_the_page(browser, base):
     s.page.evaluate("window.__emit('theme://changed', 'light')")
     s.page.wait_for_timeout(100)
     assert s.page.evaluate("document.documentElement.dataset.theme") == "light", "a change from the tray or another window arrives live"
+
+
+def test_conversations_tab_apps_style_and_phone(browser, base):
+    s = Settings(browser, base, tg_status={"linked": False, "bot": "", "paired": False, "code": "4821"})
+    s.tab("convo")
+    assert s.page.is_checked("#convo_enabled") is False
+    assert not s.visible("#convo-apps"), "the rest waits for the switch"
+    s.page.click("#convo_enabled")
+    assert last_save(s, 1)["convo_enabled"] is True
+    s.page.evaluate("__responses.get_settings = {...__responses.get_settings, convo_enabled: true}")
+    s.page.wait_for_selector("#convo-apps [data-convo-app]")
+    names = s.page.locator("#convo-apps .label").all_inner_texts()
+    assert names == ["WhatsApp", "Instagram", "Messenger", "Telegram"]
+    assert "lock accounts" in s.text("#convo-apps")
+    s.page.check("#convo-app-telegram")
+    assert last_save(s, 2)["convo_apps"] == ["telegram"]
+    s.page.evaluate("__responses.get_settings = {...__responses.get_settings, convo_apps: ['telegram']}")
+    s.page.check("#convo-app-whatsapp")
+    assert last_save(s, 3)["convo_apps"] == ["whatsapp", "telegram"], "kept in app order"
+    s.page.fill("#convo_style", "short and warm")
+    s.page.press("#convo_style", "Tab")
+    assert last_save(s, 4)["convo_style"] == "short and warm"
+    s.page.uncheck("#convo_note")
+    assert last_save(s, 5)["convo_note"] is False
+    # The phone: no token yet, so no pairing row; an empty Link says what to do.
+    assert not s.visible("#tg-pair-row")
+    s.page.click("#tg-save")
+    assert not s.calls("tg_set_token")
+    s.page.evaluate("__responses.tg_set_token = 'teko_rafet_bot'; __responses.tg_status = {linked: true, bot: 'teko_rafet_bot', paired: false, code: '4821'}")
+    s.page.fill("#tg-token", "123:abc")
+    s.page.click("#tg-save")
+    s.page.wait_for_selector("#tg-pair-row:not([hidden])")
+    assert s.calls("tg_set_token") == [{"token": "123:abc"}]
+    assert s.page.input_value("#tg-token") == "", "the token never stays on screen"
+    assert "/start 4821" in s.text("#tg-pair") and "@teko_rafet_bot" in s.text("#tg-pair")
+    assert s.page.is_disabled("#tg-test")
+    s.page.evaluate("__responses.tg_status = {linked: true, bot: 'teko_rafet_bot', paired: true, code: '4821'}")
+    wait_for(s.page, "!document.getElementById('tg-test').disabled")
+    assert s.text("#tg-state") == "Your phone is linked"
+    s.page.click("#tg-test")
+    assert s.calls("tg_test") == [None]
+    no_raw_keys(s)
+    s.shot("20-settings-convo.png")
+    assert not s.errors, s.errors
 
 
 def main():

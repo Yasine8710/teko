@@ -42,7 +42,7 @@ def unnamed(page):
 def test_settings_every_tab_names_every_control(browser, base):
     s = Settings(browser, base)
     missing = []
-    for tab in ["general", "ai", "voice", "pebble", "actions", "brook", "memory", "history", "privacy", "about"]:
+    for tab in ["general", "ai", "voice", "pebble", "actions", "convo", "brook", "memory", "history", "privacy", "about"]:
         s.tab(tab)
         missing += [f"{tab}: {m}" for m in unnamed(s.page)]
     assert not missing, missing

@@ -615,10 +615,37 @@ fn app_paths_has(name: &str) -> bool {
         })
 }
 
+/// Windows sets Edge as the default browser and keeps it there: while Edge is still the default
+/// (or none is set) and Chrome is installed, web links open in Chrome. A default the person
+/// picked themselves (Firefox, Brave...) is kept.
+fn chrome_wins(url: &str, default_prog: &str, chrome: bool) -> bool {
+    let u = url.to_ascii_lowercase();
+    let web = u.starts_with("http://") || u.starts_with("https://");
+    web && chrome && (default_prog.is_empty() || default_prog.starts_with("MSEdge"))
+}
+
+fn open_address(url: &str) -> Plain<()> {
+    let default_prog = crate::autostart::get(
+        r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice",
+        "ProgId",
+    )
+    .ok()
+    .flatten()
+    .unwrap_or_default();
+    if chrome_wins(url, &default_prog, app_paths_has("chrome")) {
+        // Quoted as one argument; a quote inside a URL is always %22.
+        let arg = format!("\"{}\"", url.replace('"', "%22"));
+        if shell_open("chrome.exe", Some(&arg)).is_ok() {
+            return Ok(());
+        }
+    }
+    shell_open(url, None)
+}
+
 /// Opens an app, a web address or a settings page. Returns what was opened, in words.
 pub fn open(target: &str) -> Plain<String> {
     match classify(target)? {
-        Target::Address(a) => shell_open(&a, None).map(|_| format!("Opened {target}")),
+        Target::Address(a) => open_address(&a).map(|_| format!("Opened {target}")),
         Target::Alias(a) => shell_open(a, None).map(|_| format!("Opened {target}")),
         Target::App(name) => {
             let shortcuts = start_menu_shortcuts();
@@ -897,6 +924,23 @@ pub fn set_hidden(path: &Path, hidden: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn web_links_go_to_chrome_only_over_windows_own_edge_default() {
+        assert!(chrome_wins("https://youtube.com", "MSEdgeHTM", true));
+        assert!(chrome_wins("HTTP://x.org", "", true), "no default set");
+        assert!(!chrome_wins(
+            "https://x.org",
+            "FirefoxURL-308046B0AF4A39CB",
+            true
+        ));
+        assert!(
+            !chrome_wins("https://x.org", "MSEdgeHTM", false),
+            "no Chrome"
+        );
+        assert!(!chrome_wins("ms-settings:display", "MSEdgeHTM", true));
+        assert!(!chrome_wins("mailto:a@b.c", "MSEdgeHTM", true));
+    }
 
     #[test]
     fn programs_for_open_with_are_found_by_alias_path_or_not_at_all() {

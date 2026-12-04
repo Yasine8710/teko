@@ -146,6 +146,19 @@ pub struct Settings {
     pub pebble_drop_names: std::collections::BTreeMap<String, String>,
     /// One folder Tidy up moves everything to; empty sorts by file type.
     pub pebble_drop_tidy_to: String,
+    /// Conversation takeover: Teko may carry on chats for the person (Settings > Conversations).
+    pub convo_enabled: bool,
+    /// The apps (`convo::APPS` ids) Teko may hold a whole conversation in.
+    pub convo_apps: Vec<String>,
+    /// How the person writes, in their words ("short, friendly, French or Darija").
+    pub convo_style: String,
+    /// Teko's first message in a conversation ends with a note that an assistant replies.
+    pub convo_note: bool,
+    /// That note; empty means `convo::DEFAULT_NOTE`.
+    pub convo_note_text: String,
+    /// The person's Telegram chat with their own bot (0: not paired). The bot token itself
+    /// lives in Credential Manager.
+    pub convo_tg_chat: i64,
     /// 0 for a file written before Orbit's shortcuts were adopted; `load` migrates it once.
     #[serde(default = "no_keys_version")]
     pub keys_version: u32,
@@ -224,6 +237,12 @@ impl Default for Settings {
             pebble_drop_own: Vec::new(),
             pebble_drop_names: Default::default(),
             pebble_drop_tidy_to: String::new(),
+            convo_enabled: false,
+            convo_apps: Vec::new(),
+            convo_style: String::new(),
+            convo_note: true,
+            convo_note_text: String::new(),
+            convo_tg_chat: 0,
             keys_version: KEYS_VERSION,
         }
     }
@@ -241,6 +260,11 @@ impl Settings {
             &mut self.pebble_drop_names,
         );
         self.pebble_drop_tidy_to = self.pebble_drop_tidy_to.trim().to_string();
+        crate::convo::tidy(
+            &mut self.convo_apps,
+            &mut self.convo_note_text,
+            &mut self.convo_style,
+        );
     }
 
     /// "What's new" shows on the first start of a new version for someone already set up; a

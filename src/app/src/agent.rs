@@ -1076,6 +1076,9 @@ fn run_step(
             crate::guide::begin(app, target, goal.clone(), mode);
             Ok("Showing you how".into())
         }
+        Step::TakeOver { app: id, contact, goal } => {
+            crate::convo::take_over(app, id, contact, goal)
+        }
         Step::Heard(_) | Step::Refuse(_) => Ok(String::new()),
     }
 }

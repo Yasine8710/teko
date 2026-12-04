@@ -10,6 +10,8 @@ mod chat;
 mod cheatsheet;
 mod cliphist;
 mod commands;
+mod convo;
+mod convo_web;
 mod crash;
 mod dictate;
 mod drop;
@@ -28,6 +30,7 @@ mod serve;
 mod settings_win;
 mod sfx;
 mod shortcut;
+mod telegram;
 mod updater;
 mod usage;
 mod voice;
@@ -75,6 +78,9 @@ pub(crate) fn sync_tray(app: &tauri::AppHandle, s: &Settings) {
 
 /// Release builds have no console: errors go to %APPDATA%\Teko\teko.log.
 pub(crate) fn log(msg: &str) {
+    if cfg!(test) {
+        return; // unit tests must not fill the real log with made-up events
+    }
     let path = settings::default_path().with_file_name("teko.log");
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
@@ -152,6 +158,17 @@ fn main() {
             about::open_chat_thread,
             commands::actions_info,
             commands::set_key,
+            telegram::tg_status,
+            convo_web::convo_sign_in,
+            convo_web::convo_probe,
+            convo::convo_answer,
+            convo::convo_reply,
+            convo::convo_focus,
+            convo::convo_scene,
+            convo::convo_stop_all,
+            telegram::tg_set_token,
+            telegram::tg_forget,
+            telegram::tg_test,
             commands::has_key,
             commands::delete_key,
             commands::validate_key,
@@ -405,6 +422,10 @@ fn main() {
             crash::offer_if_pending(app.handle());
             usage::init(app.handle());
             cheatsheet::start(app.handle());
+            telegram::start(app.handle());
+            let h = app.handle().clone();
+            crate::lock::off_callback(move || convo_web::sync(&h));
+            convo::start(app.handle());
             cliphist::start(app.handle());
             brook::watch_clipboard(app.handle());
             pebble::watch(app.handle());

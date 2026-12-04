@@ -68,6 +68,7 @@ function fill() {
   fillLife();
   fillMascots();
   fillDrop();
+  fillConvo();
   $("voice_engine").value = cur.voice_engine ?? "provider";
   $("sfx_enabled").checked = cur.sfx_enabled ?? true;
   $("command_enabled").checked = cur.command_enabled ?? true;
@@ -88,6 +89,46 @@ function fill() {
 }
 
 const escHTML = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+/** The chat apps of Settings > Conversations, in teko_core::convo::APPS order. */
+const CONVO_APPS = [["whatsapp", "WhatsApp"], ["instagram", "Instagram"], ["messenger", "Messenger"], ["telegram", "Telegram"]];
+
+/** Settings > Conversations: the switch, the apps, how Teko writes. The phone part is tgStatus. */
+function fillConvo() {
+  const on = cur.convo_enabled ?? false;
+  $("convo_enabled").checked = on;
+  for (const e of document.querySelectorAll(".convo-more")) e.hidden = !on;
+  const apps = cur.convo_apps ?? [];
+  $("convo-apps").innerHTML = CONVO_APPS.map(([id, name]) =>
+    `<div class="row"><div><label class="label" for="convo-app-${id}">${name}</label>${id === "instagram" || id === "messenger" ? `<div class="help">${escHTML(t("set.convo.strict"))}</div>` : ""}</div><div class="ctl"><button class="btn" data-convo-sign="${id}"${apps.includes(id) ? "" : " hidden"}>${escHTML(t("set.convo.signin"))}</button><input type="checkbox" id="convo-app-${id}" data-convo-app="${id}"${apps.includes(id) ? " checked" : ""}></div></div>`
+  ).join("");
+  if (document.activeElement !== $("convo_style")) $("convo_style").value = cur.convo_style ?? "";
+  $("convo_note").checked = cur.convo_note ?? true;
+  if (document.activeElement !== $("convo_note_text")) $("convo_note_text").value = cur.convo_note_text ?? "";
+  $("convo_note_text").disabled = !$("convo_note").checked;
+}
+
+/** The phone: whether a bot is linked and the person's chat paired. */
+async function tgStatus() {
+  const st = (await invoke("tg_status").catch(() => null)) ?? { linked: false, bot: "", paired: false, code: "" };
+  $("tg-forget").hidden = !st.linked;
+  $("tg-pair-row").hidden = !st.linked;
+  $("tg-state").textContent = st.paired ? t("set.convo.tg.paired") : t("set.convo.tg.unpaired");
+  $("tg-pair").textContent = st.paired ? t("set.convo.tg.paired.help") : t("set.convo.tg.pair", { code: st.code, bot: st.bot ? `@${st.bot}` : t("set.convo.tg.yourbot") });
+  $("tg-test").disabled = !st.paired;
+  return st;
+}
+
+/** Waits for the /start on the phone while Conversations is open. */
+let tgWatch = null;
+function watchPairing() {
+  clearInterval(tgWatch);
+  tgWatch = setInterval(async () => {
+    if (tab !== "convo") return clearInterval(tgWatch);
+    const st = await tgStatus();
+    if (!st.linked || st.paired) clearInterval(tgWatch);
+  }, 2000);
+}
 
 /** Settings > Kumo > Drop files on Kumo: the switch, the catch and the ring's seats. */
 function fillDrop() {
@@ -371,7 +412,7 @@ async function relabel() {
   await loadVoices();
 }
 
-const TABS = ["general", "ai", "voice", "pebble", "actions", "brook", "memory", "history", "privacy", "about"];
+const TABS = ["general", "ai", "voice", "pebble", "actions", "convo", "brook", "memory", "history", "privacy", "about"];
 let tab = "general";
 
 function setHead(name) {
@@ -405,6 +446,7 @@ function showTab(name) {
   setHead(name);
   if (name === "history") loadHistory();
   if (name === "about") loadAbout();
+  if (name === "convo") tgStatus().then((st) => st.linked && !st.paired && watchPairing());
   rise($(name));
   $("pbody").scrollTop = 0;
   say("");
@@ -1330,6 +1372,39 @@ async function main() {
   });
   $("usage-refresh").addEventListener("click", loadUsage);
   $("clip_history").addEventListener("change", (e) => save({ clip_history: e.target.checked }));
+  $("convo_enabled").addEventListener("change", (e) => save({ convo_enabled: e.target.checked }));
+  $("convo-apps").addEventListener("change", (e) => {
+    const id = e.target.dataset.convoApp;
+    if (!id) return;
+    const apps = new Set(cur.convo_apps ?? []);
+    if (e.target.checked) apps.add(id);
+    else apps.delete(id);
+    save({ convo_apps: CONVO_APPS.map(([a]) => a).filter((a) => apps.has(a)) });
+  });
+  $("convo-apps").addEventListener("click", (e) => {
+    const id = e.target.closest("[data-convo-sign]")?.dataset.convoSign;
+    if (id) invoke("convo_sign_in", { id }).catch((err) => say(String(err), "oops"));
+  });
+  $("convo_style").addEventListener("change", (e) => save({ convo_style: e.target.value.trim() }));
+  $("convo_note").addEventListener("change", (e) => save({ convo_note: e.target.checked }));
+  $("convo_note_text").addEventListener("change", (e) => save({ convo_note_text: e.target.value.trim() }));
+  $("tg-save").addEventListener("click", async () => {
+    const token = $("tg-token").value.trim();
+    if (!token) return say(t("set.convo.tg.none"), "oops");
+    try {
+      const bot = await invoke("tg_set_token", { token });
+      $("tg-token").value = "";
+      say(t("set.convo.tg.linked", { bot: `@${bot}` }), "ok");
+      await tgStatus();
+      watchPairing();
+    } catch (e) {
+      say(String(e), "oops");
+    }
+  });
+  $("tg-forget").addEventListener("click", () => invoke("tg_forget").then(tgStatus, (e) => say(String(e), "oops")));
+  $("tg-test").addEventListener("click", () =>
+    invoke("tg_test").then(() => say(t("set.convo.tg.sent"), "ok"), (e) => say(String(e), "oops"))
+  );
   $("clip-wipe").addEventListener("click", () =>
     invoke("clip_wipe").then(() => say(t("set.clip.wiped"), "ok"), (e) => say(String(e), "oops"))
   );

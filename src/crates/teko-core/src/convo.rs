@@ -1,0 +1,624 @@
+//! Conversation takeover: Teko carries on a chat for the person in WhatsApp, Instagram,
+//! Messenger or Telegram (their web versions, in Teko's own hidden windows), and reaches the
+//! person's phone through their own Telegram bot. This module is the pure part: the apps, the
+//! settings clean-up, and the Telegram Bot API messages. Plan:
+//! knowledge/plans/2026-12-03-conversation-takeover.md.
+
+use serde_json::{json, Value};
+
+/// A chat app Teko can take a conversation over in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct App {
+    pub id: &'static str,
+    pub name: &'static str,
+    /// The web version Teko opens in its own window.
+    pub url: &'static str,
+}
+
+pub const APPS: [App; 4] = [
+    App {
+        id: "whatsapp",
+        name: "WhatsApp",
+        url: "https://web.whatsapp.com/",
+    },
+    App {
+        id: "instagram",
+        name: "Instagram",
+        url: "https://www.instagram.com/direct/inbox/",
+    },
+    App {
+        id: "messenger",
+        name: "Messenger",
+        url: "https://www.facebook.com/messages/",
+    },
+    App {
+        id: "telegram",
+        name: "Telegram",
+        url: "https://web.telegram.org/k/",
+    },
+];
+
+pub fn app(id: &str) -> Option<&'static App> {
+    APPS.iter().find(|a| a.id == id)
+}
+
+/// The app a spoken or typed name means ("whatsapp", "insta", "facebook", "tg").
+pub fn app_named(name: &str) -> Option<&'static App> {
+    let n = name.trim().to_lowercase();
+    let id = match n.as_str() {
+        "whatsapp" | "whats app" | "wa" | "واتساب" => "whatsapp",
+        "instagram" | "insta" | "ig" | "انستغرام" | "انستقرام" => "instagram",
+        "messenger" | "facebook" | "fb" | "facebook messenger" | "ماسنجر" | "فيسبوك" => {
+            "messenger"
+        }
+        "telegram" | "tg" | "تيليجرام" | "تلغرام" => "telegram",
+        _ => return None,
+    };
+    app(id)
+}
+
+/// The note on Teko's first message in a conversation, when the person left it empty.
+pub const DEFAULT_NOTE: &str = "(my assistant Teko is replying for me)";
+/// Longest note and style text kept (characters).
+const MAX_NOTE: usize = 120;
+const MAX_STYLE: usize = 600;
+
+/// Keeps only known apps, once each, in `APPS` order; trims the note and the style.
+pub fn tidy(apps: &mut Vec<String>, note: &mut String, style: &mut String) {
+    let want: Vec<String> = APPS
+        .iter()
+        .filter(|a| apps.iter().any(|x| x == a.id))
+        .map(|a| a.id.to_string())
+        .collect();
+    *apps = want;
+    *note = note.trim().chars().take(MAX_NOTE).collect();
+    *style = style.trim().chars().take(MAX_STYLE).collect();
+}
+
+// ---------------------------------------------------------------- Telegram bot (the phone)
+
+/// A bot token as BotFather gives it: digits, a colon, then 30+ of [A-Za-z0-9_-].
+pub fn token_ok(token: &str) -> bool {
+    let Some((id, secret)) = token.trim().split_once(':') else {
+        return false;
+    };
+    !id.is_empty()
+        && id.chars().all(|c| c.is_ascii_digit())
+        && secret.len() >= 30
+        && secret
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+/// The Bot API address of `method`. Holds the token: never log it.
+pub fn api_url(token: &str, method: &str) -> String {
+    format!("https://api.telegram.org/bot{}/{method}", token.trim())
+}
+
+/// A 4-digit pairing code from `seed`: only the person who sees Settings can link their chat,
+/// so a stranger who finds the bot and sends /start gets nothing.
+pub fn pairing_code(seed: u64) -> String {
+    format!(
+        "{:04}",
+        (seed.wrapping_mul(6_364_136_223_846_793_005) >> 33) % 10_000
+    )
+}
+
+/// One button under a phone notification: its label and what it sends back to Teko.
+pub struct Button<'a> {
+    pub label: &'a str,
+    pub data: &'a str,
+}
+
+/// The `sendMessage` body: plain text (no markup, so names can hold any character), with a
+/// row of buttons when given.
+pub fn send_body(chat: i64, text: &str, buttons: &[Button]) -> Value {
+    let mut body = json!({"chat_id": chat, "text": text, "disable_web_page_preview": true});
+    if !buttons.is_empty() {
+        let row: Vec<Value> = buttons
+            .iter()
+            .map(|b| json!({"text": b.label, "callback_data": b.data}))
+            .collect();
+        body["reply_markup"] = json!({"inline_keyboard": [row]});
+    }
+    body
+}
+
+/// What the bot heard from someone.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Heard {
+    /// "/start 1234": a pairing try with that code.
+    Start { chat: i64, code: String },
+    /// A button pressed under one of Teko's notifications.
+    Button {
+        chat: i64,
+        data: String,
+        /// Answered with `answerCallbackQuery` so the phone stops spinning.
+        query: String,
+    },
+    /// Anything typed to the bot; `reply_to` is the Teko message it answers, when it does.
+    Words {
+        chat: i64,
+        words: String,
+        reply_to: Option<i64>,
+    },
+}
+
+/// Reads a `getUpdates` answer: what was heard, and the offset to ask from next time.
+pub fn read_updates(v: &Value, offset: i64) -> (Vec<Heard>, i64) {
+    let mut next = offset;
+    let mut out = Vec::new();
+    for u in v["result"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+    {
+        if let Some(id) = u["update_id"].as_i64() {
+            next = next.max(id + 1);
+        }
+        if let Some(q) = u.get("callback_query") {
+            if let (Some(chat), Some(data), Some(query)) = (
+                q["message"]["chat"]["id"].as_i64(),
+                q["data"].as_str(),
+                q["id"].as_str(),
+            ) {
+                out.push(Heard::Button {
+                    chat,
+                    data: data.to_string(),
+                    query: query.to_string(),
+                });
+            }
+            continue;
+        }
+        let m = &u["message"];
+        let (Some(chat), Some(words)) = (m["chat"]["id"].as_i64(), m["text"].as_str()) else {
+            continue;
+        };
+        if let Some(rest) = words.strip_prefix("/start") {
+            out.push(Heard::Start {
+                chat,
+                code: rest.trim().to_string(),
+            });
+        } else {
+            out.push(Heard::Words {
+                chat,
+                words: words.to_string(),
+                reply_to: m["reply_to_message"]["message_id"].as_i64(),
+            });
+        }
+    }
+    (out, next)
+}
+
+/// The chat that may pair: a /start with the right code. Every other chat is ignored.
+pub fn paired_by(heard: &[Heard], code: &str) -> Option<i64> {
+    heard.iter().find_map(|h| match h {
+        Heard::Start { chat, code: c } if c == code => Some(*chat),
+        _ => None,
+    })
+}
+
+// ---------------------------------------------------------------- the conversation itself
+
+/// One message of a chat as the app's page shows it. `mine`: sent from the person's account
+/// (by them or by Teko).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Line {
+    pub mine: bool,
+    pub words: String,
+}
+
+/// Most replies Teko sends in one conversation before it hands it back.
+pub const MAX_REPLIES: usize = 40;
+/// A conversation with no new message for this long is done (seconds).
+pub const SILENCE_DONE_S: u64 = 15 * 60;
+/// Messages of the chat the AI sees.
+pub const CONTEXT_LINES: usize = 30;
+
+/// The reply inside an AI answer that is still arriving, once its closing quote is there, so
+/// Teko sends it at once (the owner: "immediately"), before the AI writes the rest. `None`
+/// while it is still being written, or when the reply is empty.
+pub fn reply_ready(so_far: &str) -> Option<String> {
+    let key = so_far.find("\"reply\"")?;
+    let rest = &so_far[key + "\"reply\"".len()..];
+    let open = rest.find('"')?;
+    if !rest[..open]
+        .trim()
+        .trim_start_matches(':')
+        .trim()
+        .is_empty()
+    {
+        return None; // not `"reply": "`
+    }
+    let body = &rest[open + 1..];
+    let mut esc = false;
+    for (i, c) in body.char_indices() {
+        match (esc, c) {
+            (true, _) => esc = false,
+            (false, '\\') => esc = true,
+            (false, '"') => {
+                let quoted = &rest[open..=open + 1 + i];
+                let words: String = serde_json::from_str(quoted).ok()?;
+                let words = words.trim();
+                return (!words.is_empty()).then(|| words.chars().take(1000).collect());
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The person wrote in the chat themselves: an outgoing message Teko did not send. Teko then
+/// hands the chat back at once. `sent`: everything Teko sent in it, in order.
+pub fn person_wrote(lines: &[Line], sent: &[String]) -> bool {
+    let Some(first) = sent.first() else {
+        return false;
+    };
+    // Only what came after Teko's first message counts: the chat had the person's own history.
+    let Some(start) = lines.iter().position(|l| l.mine && same(&l.words, first)) else {
+        return false;
+    };
+    lines[start..]
+        .iter()
+        .filter(|l| l.mine)
+        .any(|l| !sent.iter().any(|s| same(&l.words, s)))
+}
+
+/// The page may show a sent message slightly differently (spaces, a trailing note).
+fn same(shown: &str, sent: &str) -> bool {
+    let norm = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ");
+    let (a, b) = (norm(shown), norm(sent));
+    a == b || a.starts_with(&b) || b.starts_with(&a)
+}
+
+/// The last messages from the other person that Teko has not answered yet (after the last
+/// outgoing one), oldest first.
+pub fn unanswered(lines: &[Line]) -> Vec<&str> {
+    let from = lines.iter().rposition(|l| l.mine).map_or(0, |i| i + 1);
+    lines[from..].iter().map(|l| l.words.as_str()).collect()
+}
+
+/// Teko's first message in a conversation carries the note, when the person keeps it on.
+pub fn with_note(reply: &str, first: bool, note_on: bool, note: &str) -> String {
+    if !(first && note_on) {
+        return reply.to_string();
+    }
+    let note = if note.trim().is_empty() {
+        DEFAULT_NOTE
+    } else {
+        note.trim()
+    };
+    // A space, not a new line: Instagram and Messenger drop line breaks typed into their box.
+    format!("{reply} {note}")
+}
+
+/// The AI's instructions for one turn of a conversation Teko holds for the person.
+pub fn system(style: &str, goal: &str) -> String {
+    let mut s = String::from(
+        "You write chat messages AS the person who owns this account, to someone they know, because they asked you to keep the conversation going for them. \
+Sound like them: short chat messages, their language and tone (match how they wrote before in this chat), no assistant phrasing, never say you are an AI unless asked directly and honestly. \
+Answer with ONLY one JSON object: {\"reply\": \"the message to send, or empty to send nothing\", \"done\": true|false, \"ask_person\": \"a question for the person, or empty\", \"summary\": \"when done: one sentence on what was said and anything they must do\"}. \
+Never agree to, promise or share for them: money, payments, meetings or times, places, addresses, phone numbers, passwords, codes, photos, or anything personal you do not know from this chat. For those, send a short holding reply (\"let me check and get back to you\") and put the question in ask_person. \
+If the other person seems upset, in danger, or the topic is serious (health, legal, a breakup, a death), do not handle it: reply empty and put it in ask_person. \
+Set done when the conversation has naturally ended (goodbyes, a thank-you with nothing open) and write the summary. Never send more than one message per turn.",
+    );
+    if !style.trim().is_empty() {
+        s.push_str(&format!("\nHow the person writes: {}", style.trim()));
+    }
+    if !goal.trim().is_empty() {
+        s.push_str(&format!(
+            "\nWhat the person wants from this conversation: {}",
+            goal.trim()
+        ));
+    }
+    s
+}
+
+/// The chat so far for the AI: who said what, the newest last.
+pub fn transcript(name: &str, lines: &[Line]) -> String {
+    let skip = lines.len().saturating_sub(CONTEXT_LINES);
+    let mut t = format!("Chat with {name}:\n");
+    for l in &lines[skip..] {
+        let who = if l.mine { "Me" } else { name };
+        t.push_str(&format!("{who}: {}\n", l.words.trim()));
+    }
+    t
+}
+
+/// What the AI decided for one turn.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Turn {
+    pub reply: Option<String>,
+    pub done: bool,
+    pub ask_person: Option<String>,
+    pub summary: Option<String>,
+}
+
+/// Reads the AI's turn. Tolerates code fences and chatter around the object; a reply that is
+/// not JSON at all is not sent (Teko asks the person instead of guessing).
+pub fn read_turn(text: &str) -> Option<Turn> {
+    let (start, end) = (text.find('{')?, text.rfind('}')?);
+    let v: Value = serde_json::from_str(text.get(start..=end)?).ok()?;
+    let field = |k: &str| {
+        v[k].as_str()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .map(str::to_string)
+    };
+    Some(Turn {
+        reply: field("reply").map(|r| r.chars().take(1000).collect()),
+        done: v["done"].as_bool().unwrap_or(false),
+        ask_person: field("ask_person"),
+        summary: field("summary"),
+    })
+}
+
+/// Which listed chat a spoken or typed contact means (voice command and Ask hand a chat over).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Found {
+    One(usize),
+    /// Several chats fit: their indexes, at most five, for "which one?".
+    Many(Vec<usize>),
+    None,
+}
+
+/// Lower case, common Latin accents folded, only letters, digits and single spaces.
+fn fold(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.to_lowercase().chars() {
+        let c = match c {
+            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' => 'a',
+            'ç' => 'c',
+            'è' | 'é' | 'ê' | 'ë' => 'e',
+            'ì' | 'í' | 'î' | 'ï' => 'i',
+            'ñ' => 'n',
+            'ò' | 'ó' | 'ô' | 'õ' | 'ö' => 'o',
+            'ù' | 'ú' | 'û' | 'ü' => 'u',
+            'ý' | 'ÿ' => 'y',
+            c if c.is_alphanumeric() => c,
+            _ => ' ',
+        };
+        if c != ' ' || !out.ends_with(' ') {
+            out.push(c);
+        }
+    }
+    out.trim().to_string()
+}
+
+/// The chat `contact` means among `names` (as the app lists them). The whole name wins; else
+/// every word said must start a word of the name ("sara" fits "Sara Ben Ali", "ben" too).
+pub fn find_chat(names: &[&str], contact: &str) -> Found {
+    let want = fold(contact);
+    if want.is_empty() {
+        return Found::None;
+    }
+    let folded: Vec<String> = names.iter().map(|n| fold(n)).collect();
+    let exact: Vec<usize> = (0..names.len()).filter(|&i| folded[i] == want).collect();
+    let fits: Vec<usize> = if exact.is_empty() {
+        (0..names.len())
+            .filter(|&i| {
+                let words: Vec<&str> = folded[i].split(' ').collect();
+                want.split(' ').all(|w| words.iter().any(|n| n.starts_with(w)))
+            })
+            .collect()
+    } else {
+        exact
+    };
+    match fits.len() {
+        0 => Found::None,
+        1 => Found::One(fits[0]),
+        _ => Found::Many(fits.into_iter().take(5).collect()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_spoken_contact_finds_its_chat() {
+        let names = ["Sara Ben Ali", "Sami", "Léa Martin", "Lea M", "Mom ❤️"];
+        assert_eq!(find_chat(&names, "sara"), Found::One(0));
+        assert_eq!(find_chat(&names, "Ben"), Found::One(0));
+        assert_eq!(find_chat(&names, "lea martin"), Found::One(2));
+        assert_eq!(find_chat(&names, "Lea"), Found::Many(vec![2, 3]));
+        assert_eq!(find_chat(&names, "mom"), Found::One(4));
+        assert_eq!(find_chat(&names, "sa"), Found::Many(vec![0, 1]));
+        assert_eq!(find_chat(&names, "Sami"), Found::One(1));
+        assert_eq!(find_chat(&names, "Karim"), Found::None);
+        assert_eq!(find_chat(&names, "  "), Found::None);
+        assert_eq!(find_chat(&[], "sara"), Found::None);
+    }
+
+    fn line(mine: bool, w: &str) -> Line {
+        Line {
+            mine,
+            words: w.into(),
+        }
+    }
+
+    #[test]
+    fn the_reply_is_ready_the_moment_its_quote_closes() {
+        let full = r#"{"reply": "hey! \"cinema\" at 9?", "done": false, "summary": ""}"#;
+        let cut = full.find(", \"done\"").unwrap();
+        assert_eq!(reply_ready(&full[..cut - 3]), None, "still being written");
+        assert_eq!(
+            reply_ready(&full[..cut]).as_deref(),
+            Some("hey! \"cinema\" at 9?")
+        );
+        assert_eq!(reply_ready(full).as_deref(), Some("hey! \"cinema\" at 9?"));
+        assert_eq!(reply_ready(r#"{"reply": "  ", "done": true"#), None);
+        assert_eq!(reply_ready(r#"{"reply": null, "#), None);
+        assert_eq!(reply_ready("```json\n{\"reply\":\"ok\""), Some("ok".into()));
+        assert_eq!(reply_ready("{\"done\": true"), None);
+    }
+
+    #[test]
+    fn the_person_writing_themselves_takes_the_chat_back() {
+        let sent = vec!["sure, 9 works".to_string()];
+        let mut lines = vec![
+            line(true, "old message from me"),
+            line(false, "tonight?"),
+            line(
+                true,
+                "sure,  9 works\n(my assistant Teko is replying for me)",
+            ),
+            line(false, "great"),
+        ];
+        assert!(
+            !person_wrote(&lines, &sent),
+            "history before Teko does not count"
+        );
+        lines.push(line(true, "actually make it 10"));
+        assert!(person_wrote(&lines, &sent));
+        assert!(!person_wrote(&lines, &[]), "nothing sent yet");
+    }
+
+    #[test]
+    fn unanswered_is_what_came_after_the_last_outgoing() {
+        let lines = [
+            line(false, "a"),
+            line(true, "b"),
+            line(false, "c"),
+            line(false, "d"),
+        ];
+        assert_eq!(unanswered(&lines), ["c", "d"]);
+        assert_eq!(unanswered(&[line(false, "hi")]), ["hi"]);
+        assert!(unanswered(&[line(true, "x")]).is_empty());
+    }
+
+    #[test]
+    fn the_note_goes_on_the_first_message_only() {
+        assert_eq!(
+            with_note("hey", true, true, ""),
+            format!("hey {DEFAULT_NOTE}")
+        );
+        assert_eq!(with_note("hey", true, true, " (Teko) "), "hey (Teko)");
+        assert_eq!(with_note("hey", false, true, ""), "hey");
+        assert_eq!(with_note("hey", true, false, ""), "hey");
+    }
+
+    #[test]
+    fn turns_are_read_safely() {
+        let t = read_turn("```json\n{\"reply\": \" let me check \", \"done\": false, \"ask_person\": \"Can you come Friday at 8?\", \"summary\": \"\"}\n```").unwrap();
+        assert_eq!(t.reply.as_deref(), Some("let me check"));
+        assert_eq!(t.ask_person.as_deref(), Some("Can you come Friday at 8?"));
+        assert_eq!(t.summary, None);
+        assert!(!t.done);
+        assert_eq!(read_turn("sure!"), None);
+        let done = read_turn(
+            "{\"reply\": \"bye!\", \"done\": true, \"summary\": \"She'll call tomorrow.\"}",
+        )
+        .unwrap();
+        assert!(done.done && done.summary.is_some());
+    }
+
+    #[test]
+    fn the_ai_sees_the_last_messages_and_the_rules() {
+        let lines: Vec<Line> = (0..40)
+            .map(|i| line(i % 2 == 0, &format!("m{i}")))
+            .collect();
+        let t = transcript("Sara", &lines);
+        assert!(!t.contains("m9\n") && t.contains("Me: m10\n") && t.contains("Sara: m39\n"));
+        let s = system("short, Darija", "find out if she has the notes");
+        assert!(s.contains("Darija") && s.contains("notes") && s.contains("ask_person"));
+        assert!(s.contains("money") && s.contains("passwords"));
+    }
+
+    #[test]
+    fn apps_are_known_by_their_everyday_names() {
+        assert_eq!(app_named("Insta").unwrap().id, "instagram");
+        assert_eq!(app_named(" facebook ").unwrap().id, "messenger");
+        assert_eq!(app_named("واتساب").unwrap().id, "whatsapp");
+        assert!(app_named("snapchat").is_none());
+        assert!(APPS.iter().all(|a| a.url.starts_with("https://")));
+    }
+
+    #[test]
+    fn settings_keep_known_apps_once_in_order() {
+        let mut apps = vec![
+            "telegram".to_string(),
+            "tiktok".into(),
+            "whatsapp".into(),
+            "telegram".into(),
+        ];
+        let (mut note, mut style) = ("  hi  ".to_string(), "x".repeat(700));
+        tidy(&mut apps, &mut note, &mut style);
+        assert_eq!(apps, ["whatsapp", "telegram"]);
+        assert_eq!(note, "hi");
+        assert_eq!(style.chars().count(), 600);
+    }
+
+    #[test]
+    fn bot_tokens_and_pairing() {
+        assert!(token_ok("123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw"));
+        assert!(!token_ok("AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw"));
+        assert!(!token_ok("12a:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw"));
+        assert!(!token_ok("123:short"));
+        assert_eq!(
+            api_url(" 1:abc ", "getMe"),
+            "https://api.telegram.org/bot1:abc/getMe"
+        );
+        let code = pairing_code(42);
+        assert_eq!(code.len(), 4);
+        assert_eq!(code, pairing_code(42));
+        assert_ne!(code, pairing_code(43));
+    }
+
+    #[test]
+    fn notifications_carry_buttons() {
+        let b = send_body(
+            7,
+            "Sara wrote to you",
+            &[
+                Button {
+                    label: "Let Teko reply",
+                    data: "yes:1",
+                },
+                Button {
+                    label: "I'll answer",
+                    data: "no:1",
+                },
+            ],
+        );
+        assert_eq!(b["chat_id"], 7);
+        assert_eq!(
+            b["reply_markup"]["inline_keyboard"][0][1]["callback_data"],
+            "no:1"
+        );
+        assert!(send_body(7, "x", &[]).get("reply_markup").is_none());
+    }
+
+    #[test]
+    fn updates_read_starts_buttons_and_replies() {
+        let v = json!({"ok": true, "result": [
+            {"update_id": 10, "message": {"chat": {"id": 5}, "text": "/start 0042"}},
+            {"update_id": 11, "message": {"chat": {"id": 9}, "text": "/start 1111"}},
+            {"update_id": 12, "callback_query": {"id": "q1", "data": "yes:3", "message": {"chat": {"id": 5}}}},
+            {"update_id": 13, "message": {"chat": {"id": 5}, "text": "tell her friday works", "reply_to_message": {"message_id": 77}}},
+            {"update_id": 14, "message": {"chat": {"id": 5}, "photo": []}}
+        ]});
+        let (heard, next) = read_updates(&v, 3);
+        assert_eq!(next, 15);
+        assert_eq!(heard.len(), 4);
+        assert_eq!(paired_by(&heard, "0042"), Some(5));
+        assert_eq!(paired_by(&heard, "9999"), None);
+        assert_eq!(
+            heard[2],
+            Heard::Button {
+                chat: 5,
+                data: "yes:3".into(),
+                query: "q1".into()
+            }
+        );
+        assert_eq!(
+            heard[3],
+            Heard::Words {
+                chat: 5,
+                words: "tell her friday works".into(),
+                reply_to: Some(77)
+            }
+        );
+        assert_eq!(read_updates(&json!({"ok": false}), 4), (vec![], 4));
+    }
+}

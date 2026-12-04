@@ -107,6 +107,13 @@ pub enum Step {
     OpenFolder(Opener),
     /// Show a page of the command's folder as a website on this PC only (127.0.0.1).
     Serve(String),
+    /// Hand one chat to Teko: it carries the conversation as the person, in the background
+    /// (conversation takeover). `app` is a `convo::APPS` id; `goal` may be empty.
+    TakeOver {
+        app: &'static str,
+        contact: String,
+        goal: String,
+    },
     Refuse(String),
 }
 
@@ -400,6 +407,17 @@ impl Step {
                 }
                 Step::Serve(page)
             }
+            "take_over" => Step::TakeOver {
+                app: match a["app"].as_str().and_then(crate::convo::app_named) {
+                    Some(x) => x.id,
+                    None => return invalid("take_over app"),
+                },
+                contact: text_arg(a, "contact", 80)?,
+                goal: a["goal"]
+                    .as_str()
+                    .map(|g| g.trim().chars().take(200).collect())
+                    .unwrap_or_default(),
+            },
             "refuse" => Step::Refuse(text_arg(a, "reason", 300)?),
             other => return Err(PlanError::Invalid(format!("unknown function {other}"))),
         })
@@ -444,6 +462,8 @@ impl Step {
             // Typed text goes wherever the cursor is, possibly to another person.
             Step::TypeText(t) if t.chars().count() > 200 => Risk::Ask,
             Step::Keys(k) if k.ends_with("enter") || k.contains("delete") => Risk::Ask,
+            // Teko writes to another person as the person.
+            Step::TakeOver { .. } => Risk::Ask,
             _ => Risk::Safe,
         }
     }
@@ -504,6 +524,14 @@ impl Step {
             ),
             Step::Lock => "Lock the PC".into(),
             Step::Highlight => "Mark something on screen".into(),
+            Step::TakeOver { app, contact, goal } => {
+                let on = crate::convo::app(app).map_or("the app", |a| a.name);
+                if goal.is_empty() {
+                    format!("Let Teko talk with {contact} on {on}")
+                } else {
+                    format!("Let Teko talk with {contact} on {on}: {goal}")
+                }
+            }
             Step::Guide { goal, teko: false } => format!("Show you how: {goal}"),
             Step::Guide { goal, teko: true } => format!("Do it for you: {goal}"),
             Step::Folder { place, name } => format!(
@@ -857,6 +885,9 @@ pub fn prepare(
 
 fn risk_detail(step: &Step) -> String {
     match step {
+        Step::TakeOver { contact, .. } => format!(
+            "Teko writes to {contact} as you until the conversation ends, you write in it yourself, or you press Stop."
+        ),
         Step::Window(WindowAction::Close) => {
             "Anything not saved in that window may be lost.".into()
         }
@@ -894,6 +925,7 @@ pub fn declarations() -> Value {
         {"name": "open_folder", "description": "Open the folder in VS Code (a code editor) or in File Explorer.", "parameters": {"type": "object", "properties": {"app": {"type": "string", "enum": ["vscode", "explorer"]}}, "required": ["app"]}},
         {"name": "serve", "description": "Run the folder as a local website on this PC and open a page of it in the browser (\"open it in a local website\", \"run it on localhost\", \"preview it\").", "parameters": {"type": "object", "properties": {"page": s("the page to open, default index.html")}}},
         {"name": "guide", "description": "Use when the person asks HOW to do something, WHERE something is, or asks to be shown, guided or taught a program or setting (\"show me how to\", \"where do I find\", \"teach me\", \"guide me\"). Teko then points at the controls on their screen step by step. Also use it with by=teko when they want something done FOR them in the window in front that takes several clicks or typing and no other function does it (\"export this as a PDF for me\", \"turn on dark mode in this app for me\", \"fill in this form\", \"do the lab 1\", \"answer these questions\"): Teko then moves their pointer, clicks, types and scrolls itself.", "parameters": {"type": "object", "properties": {"goal": s("what they want to learn or get done, in their words"), "by": {"type": "string", "enum": ["show", "teko"], "description": "show: point and let the person click (how, where, show me). teko: Teko clicks it for them (do it for me)."}}, "required": ["goal"]}},
+        {"name": "take_over", "description": "Hand a chat to Teko: Teko carries the conversation with one contact on WhatsApp, Instagram, Messenger or Telegram as the person, in the background (\"handle my chat with Sara on WhatsApp\", \"reply to Sam on Instagram for me\", \"tell Lina on Telegram I'm late and handle it\").", "parameters": {"type": "object", "properties": {"app": {"type": "string", "enum": ["whatsapp", "instagram", "messenger", "telegram"]}, "contact": s("the contact's name as the person said it"), "goal": s("what Teko should get done or say, only if the person said it")}, "required": ["app", "contact"]}},
         {"name": "refuse", "description": "Use when the request is unsafe or impossible: payments, banking, passwords, administrator windows, running programs by path.", "parameters": {"type": "object", "properties": {"reason": s("one plain sentence for the person")}, "required": ["reason"]}}
     ]}])
 }
@@ -918,6 +950,46 @@ mod tests {
     }
     fn heard() -> Call {
         call("heard", json!({"text": "do it"}))
+    }
+
+    #[test]
+    fn handing_a_chat_to_teko_needs_a_yes_and_a_known_app() {
+        let p = Plan::from_calls(&[
+            heard(),
+            call(
+                "take_over",
+                json!({"app": "insta", "contact": "Sara", "goal": "say I'm late"}),
+            ),
+        ])
+        .unwrap();
+        let step = Step::TakeOver {
+            app: "instagram",
+            contact: "Sara".into(),
+            goal: "say I'm late".into(),
+        };
+        assert_eq!(p.actions().cloned().collect::<Vec<_>>(), vec![step.clone()]);
+        assert_eq!(step.risk(), Risk::Ask);
+        assert_eq!(p.needs_ok().len(), 1);
+        assert_eq!(
+            step.describe(),
+            "Let Teko talk with Sara on Instagram: say I'm late"
+        );
+        let bare = Plan::from_calls(&[
+            heard(),
+            call("take_over", json!({"app": "whatsapp", "contact": "Sam"})),
+        ])
+        .unwrap();
+        assert_eq!(
+            bare.actions().next().unwrap().describe(),
+            "Let Teko talk with Sam on WhatsApp"
+        );
+        for bad in [
+            json!({"app": "signal", "contact": "Sam"}),
+            json!({"app": "whatsapp"}),
+            json!({"contact": "Sam"}),
+        ] {
+            assert!(Plan::from_calls(&[heard(), call("take_over", bad)]).is_err());
+        }
     }
 
     #[test]
@@ -1399,6 +1471,7 @@ mod tests {
                 "open_folder",
                 "serve",
                 "guide",
+                "take_over",
                 "refuse"
             ]
         );

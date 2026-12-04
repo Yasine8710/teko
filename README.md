@@ -96,6 +96,7 @@ Teko lives in your system tray and appears only when you call it. Kumo, a small 
 | **Dictation** | Hold <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>M</kbd>, speak, and clean text is typed into the app you are in. |
 | **Screen tools** | Copy the text of any area (OCR), or highlight something on screen and ask about it (<kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>P</kbd>). |
 | **Read aloud** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>R</kbd> reads the selection with a read-along card. <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>T</kbd> translates it first. |
+| **Conversations** | Hand a WhatsApp, Instagram, Messenger or Telegram chat to Teko ("let Teko talk with Sara on WhatsApp"). It asks before taking a new chat, answers as you, and hands back the moment you write or press Stop. Off by default (Settings > Conversations). |
 | **Memory** | Teach Kumo short lines, like your tone or how you sign emails. Only the ones that fit go into a request. |
 | **Mascots** | Kumo (default), Pebble, Sprout, Nova and Mochi, each with moods, blinks and gestures. |
 | **Themes and languages** | Light, Dark or follow Windows. English, French, Arabic (right to left), Spanish and German. |
@@ -147,6 +148,7 @@ Every shortcut can be changed in **Settings > General**.
 - **Local history.** Chats, history and memory stay on your PC. Chat history has a one-click wipe, and memories can be deleted one by one.
 - **Screen access only on request.** The screen is read only when you start a screen action, and the image goes only to your provider.
 - **Your OK for risky actions.** Voice commands never delete or change files without asking.
+- **Chats only on your yes.** Teko writes in a WhatsApp, Instagram, Messenger or Telegram chat only after you hand it over or say yes on its card or by phone. Message text is never logged.
 - **No analytics.** Crash reports are opt-in and never sent without a click.
 
 ## Development

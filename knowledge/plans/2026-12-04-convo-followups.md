@@ -12,3 +12,6 @@ Owner asked for more ideas on conversation takeover, then: "don't do 12 (SMS, Si
 ## #143 Pace: messages per app and hour (0.45.0)
 - At most 20 messages an hour on Instagram and Messenger (strict about automation), 40 on WhatsApp and Telegram, counted over the last hour per app (`Engine.sent_at`).
 - At the cap, held chats in that app wait (no AI call, nothing sent) until the hour frees room; the phone is told once an hour. Words the person typed on the card or the phone still go.
+
+## #144 /stop from the phone (0.46.0)
+- "/stop" sent to the Telegram bot (any case, or "/stop@<bot>") lets go of every chat Teko holds, the same as Stop on the pill, and the phone answers how many. Chats still asking keep asking. Any other words keep their old meaning (a reply to a held chat, or an order).

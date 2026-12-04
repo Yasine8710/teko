@@ -75,6 +75,12 @@ pub fn tidy(apps: &mut Vec<String>, note: &mut String, style: &mut String) {
     *style = style.trim().chars().take(MAX_STYLE).collect();
 }
 
+/// "/stop" (any case, "/stop@MyBot" too) from the phone: stop every chat Teko holds (#144).
+pub fn is_stop(words: &str) -> bool {
+    let w = words.trim().to_ascii_lowercase();
+    w == "/stop" || w.starts_with("/stop@")
+}
+
 // ---------------------------------------------------------------- pace (#143)
 
 /// The most messages Teko sends in one app in an hour. Instagram and Messenger are strict about
@@ -693,6 +699,12 @@ mod tests {
         ));
         assert!(text.contains("filename=\"CV _final_.pdf\"\r\n"));
         assert!(text.ends_with("\r\n\r\n%PDF\r\n--XyZ--\r\n"));
+    }
+
+    #[test]
+    fn stop_from_the_phone_is_only_the_command() {
+        assert!(is_stop("/stop") && is_stop(" /STOP ") && is_stop("/stop@teko_bot"));
+        assert!(!is_stop("stop") && !is_stop("/stopwatch") && !is_stop("please /stop"));
     }
 
     #[test]

@@ -353,9 +353,82 @@ pub fn read_turn(text: &str) -> Option<Turn> {
     })
 }
 
+/// Which listed chat a spoken or typed contact means (voice command and Ask hand a chat over).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Found {
+    One(usize),
+    /// Several chats fit: their indexes, at most five, for "which one?".
+    Many(Vec<usize>),
+    None,
+}
+
+/// Lower case, common Latin accents folded, only letters, digits and single spaces.
+fn fold(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.to_lowercase().chars() {
+        let c = match c {
+            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' => 'a',
+            'ç' => 'c',
+            'è' | 'é' | 'ê' | 'ë' => 'e',
+            'ì' | 'í' | 'î' | 'ï' => 'i',
+            'ñ' => 'n',
+            'ò' | 'ó' | 'ô' | 'õ' | 'ö' => 'o',
+            'ù' | 'ú' | 'û' | 'ü' => 'u',
+            'ý' | 'ÿ' => 'y',
+            c if c.is_alphanumeric() => c,
+            _ => ' ',
+        };
+        if c != ' ' || !out.ends_with(' ') {
+            out.push(c);
+        }
+    }
+    out.trim().to_string()
+}
+
+/// The chat `contact` means among `names` (as the app lists them). The whole name wins; else
+/// every word said must start a word of the name ("sara" fits "Sara Ben Ali", "ben" too).
+pub fn find_chat(names: &[&str], contact: &str) -> Found {
+    let want = fold(contact);
+    if want.is_empty() {
+        return Found::None;
+    }
+    let folded: Vec<String> = names.iter().map(|n| fold(n)).collect();
+    let exact: Vec<usize> = (0..names.len()).filter(|&i| folded[i] == want).collect();
+    let fits: Vec<usize> = if exact.is_empty() {
+        (0..names.len())
+            .filter(|&i| {
+                let words: Vec<&str> = folded[i].split(' ').collect();
+                want.split(' ').all(|w| words.iter().any(|n| n.starts_with(w)))
+            })
+            .collect()
+    } else {
+        exact
+    };
+    match fits.len() {
+        0 => Found::None,
+        1 => Found::One(fits[0]),
+        _ => Found::Many(fits.into_iter().take(5).collect()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_spoken_contact_finds_its_chat() {
+        let names = ["Sara Ben Ali", "Sami", "Léa Martin", "Lea M", "Mom ❤️"];
+        assert_eq!(find_chat(&names, "sara"), Found::One(0));
+        assert_eq!(find_chat(&names, "Ben"), Found::One(0));
+        assert_eq!(find_chat(&names, "lea martin"), Found::One(2));
+        assert_eq!(find_chat(&names, "Lea"), Found::Many(vec![2, 3]));
+        assert_eq!(find_chat(&names, "mom"), Found::One(4));
+        assert_eq!(find_chat(&names, "sa"), Found::Many(vec![0, 1]));
+        assert_eq!(find_chat(&names, "Sami"), Found::One(1));
+        assert_eq!(find_chat(&names, "Karim"), Found::None);
+        assert_eq!(find_chat(&names, "  "), Found::None);
+        assert_eq!(find_chat(&[], "sara"), Found::None);
+    }
 
     fn line(mine: bool, w: &str) -> Line {
         Line {

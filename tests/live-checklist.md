@@ -490,3 +490,15 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Between steps on the same screen there is no visible pause (pointer jumps, text appears at once); a page or app that opens is used as soon as it shows.
 - [ ] Moving the mouse or Esc stops Teko at once. A bank, PayPal or sign-in page stays yours: Teko points and waits.
 - [ ] 0.31.1: after you press Enter in Ask, Teko's first move comes in about 1 s ("Looking at your screen" barely shows). Ask "summarize this page" on a web page: Teko takes one extra look with a picture (a few seconds) and answers.
+
+## Conversations (0.32.0-0.33.0, #110)
+- [ ] Settings > Conversations: the switch is off by default; turned on, each of WhatsApp, Instagram, Messenger and Telegram has its own switch and a Sign in button that opens the app's own page; signed in, the row says so.
+- [ ] Telegram phone link: paste a bot token, Teko checks it, send /start <code> to the bot, the row says "Your phone is linked"; Send a test reaches the phone.
+- [ ] A new message from someone in a chat Teko has never held: the card asks (I'll answer, Let Teko reply, Later) and the phone gets the same question with buttons; nothing is sent before a yes.
+- [ ] After Let Teko reply, Teko answers in about a second, the first message carries the note, and the next messages come without a new knock.
+- [ ] You type in that chat yourself (in the app or on the phone): Teko hands it back and stops writing there. Stop on the pill stops every chat at once.
+- [ ] Answer the Telegram notification with words: Teko sends exactly those words, once, then lets go of the chat.
+- [ ] Voice command: "let Teko talk with <a contact> on WhatsApp": the card asks for a yes, then Teko holds that chat and answers new messages. A name two chats share asks "Which one"; an unknown name says to open the chat once first.
+- [ ] Ask with nothing selected, "take over my chat with <a contact> on Instagram": handed to the voice command card, same as above.
+- [ ] Telegram Web K and Messenger, signed in: the open chat's name and lines are read right, mine on my side, and a sent reply leaves the box (these selectors were only checked on test pages).
+- [ ] No app window shows in the taskbar or on screen while Teko watches; message text never appears in the log.

@@ -20,6 +20,7 @@
       const titled = K.qa(S.name, r);
       return { key: nameOf(r), name: nameOf(r), preview: titled.length > 1 ? titled[titled.length - 1].getAttribute("title") ?? "" : K.words(r).split("\n").slice(-2, -1)[0] ?? "" };
     }),
+    chats: () => rows().map((r) => ({ key: nameOf(r), name: nameOf(r) })),
     current: () => K.words(K.q(S.head)) || null,
     open: (key) => K.press(rows().find((r) => nameOf(r) === key)?.querySelector(S.name)),
     home: () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true })),

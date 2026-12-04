@@ -17,6 +17,7 @@
   window.__teko = {
     signedIn: () => !!K.q(S.list),
     unread: () => K.qa(S.row).filter((r) => K.q(S.unread, r)).map((r) => ({ key: key(r), name: K.words(K.q(S.name, r)), preview: K.words(K.q(S.preview, r)) })),
+    chats: () => K.qa(S.row).map((r) => ({ key: key(r), name: K.words(K.q(S.name, r)) })),
     current: () => K.q(".chat.active")?.getAttribute("data-peer-id") ?? (K.q(".chatlist-chat.active") ? key(K.q(".chatlist-chat.active")) : null),
     open: (k) => K.press(K.qa(S.row).find((r) => key(r) === k)),
     home: () => { location.hash = ""; return true; },

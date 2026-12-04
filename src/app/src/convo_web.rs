@@ -212,6 +212,22 @@ impl crate::convo::Page for WebPage<'_> {
             })
             .collect())
     }
+    fn chats(&self) -> Result<Vec<crate::convo::Unread>, String> {
+        let v = self.call("chats()")?;
+        Ok(v.as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|u| {
+                let key = u["key"].as_str().filter(|k| !k.is_empty())?;
+                Some(crate::convo::Unread {
+                    key: key.to_string(),
+                    name: u["name"].as_str().unwrap_or(key).chars().take(80).collect(),
+                    preview: String::new(),
+                })
+            })
+            .collect())
+    }
     fn current(&self) -> Result<Option<String>, String> {
         Ok(self.call("current()")?.as_str().map(str::to_string))
     }

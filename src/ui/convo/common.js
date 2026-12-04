@@ -1,6 +1,6 @@
 // Shared by every chat app adapter (conversation takeover). Rust sends this file and one app
 // file in front of each call (WebView2 ExecuteScript); together they define window.__teko:
-// signedIn(), unread() [{key, name, preview}], current() key|null, open(key) bool,
+// signedIn(), unread() [{key, name, preview}], chats() [{key, name}] (every listed chat), current() key|null, open(key) bool,
 // lines() [{mine, words}], send(words) bool (types only), submit(press) (see K.submit). Selectors live in each app file's S table, so a
 // site change is a one-line fix. Nothing here reads anything but the chat list and the open chat.
 window.__tekoKit = {

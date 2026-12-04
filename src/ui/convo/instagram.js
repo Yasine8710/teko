@@ -32,6 +32,7 @@
   window.__teko = {
     signedIn: () => location.pathname.startsWith("/direct") && !document.querySelector("input[name='username']") && rows().length > 0,
     unread: () => rows().filter((r) => linesOf(r).some((l) => S.unreadWord.test(l))).map((r) => ({ key: nameOf(r), name: nameOf(r), preview: linesOf(r)[1] ?? "" })),
+    chats: () => rows().map((r) => ({ key: nameOf(r), name: nameOf(r) })),
     current() {
       const col = column();
       if (!col) return null;

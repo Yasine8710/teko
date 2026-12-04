@@ -41,6 +41,8 @@ pub struct Unread {
 pub trait Page {
     fn signed_in(&self) -> Result<bool, String>;
     fn unread(&self) -> Result<Vec<Unread>, String>;
+    /// Every chat the app lists now (read or not), for "handle my chat with Sara".
+    fn chats(&self) -> Result<Vec<Unread>, String>;
     /// The chat open now (its key), if any.
     fn current(&self) -> Result<Option<String>, String>;
     fn open(&self, key: &str) -> Result<bool, String>;
@@ -241,6 +243,92 @@ fn turn(
         })));
     }
     Ok(Outcome::Going)
+}
+
+// ---------------------------------------------------------------- handing a chat over
+
+/// Hands one chat to Teko (voice command `take_over`, or Ask through it). The feature and the
+/// app must be on and signed in; `contact` is matched against the chats the app lists. Returns
+/// what to tell the person, or why it could not.
+pub fn take_over(app: &AppHandle, id: &str, contact: &str, goal: &str) -> Result<String, String> {
+    let s = settings(app);
+    let a = convo::app(id).ok_or("Teko can't talk in that app.")?;
+    if !s.convo_enabled {
+        return Err("Conversations are off. Turn them on in Settings > Conversations.".into());
+    }
+    if !s.convo_apps.iter().any(|x| x == a.id) {
+        return Err(format!(
+            "{} is off for Teko. Turn it on in Settings > Conversations.",
+            a.name
+        ));
+    }
+    start(app);
+    let page = crate::convo_web::WebPage { app, id: a.id };
+    if !page.signed_in()? {
+        return Err(format!(
+            "Sign in to {} first, in Settings > Conversations.",
+            a.name
+        ));
+    }
+    let chats = page.chats()?;
+    let (hid, name) = hold_named(&mut engine(), a.id, &chats, contact, goal)?;
+    log(&format!("convo: a chat on {} was handed to Teko", a.id));
+    WAKE.store(true, SeqCst);
+    show_pill(app);
+    let said = format!("Teko is talking with {name} on {}.", a.name);
+    phone(app, said.clone(), hid);
+    Ok(said)
+}
+
+/// Picks the chat `contact` means and holds it (Active, given: its next messages are answered
+/// without a knock). Returns the held id and the chat's name.
+fn hold_named(
+    e: &mut Engine,
+    id: &'static str,
+    chats: &[Unread],
+    contact: &str,
+    goal: &str,
+) -> Result<(u64, String), String> {
+    let names: Vec<&str> = chats.iter().map(|c| c.name.as_str()).collect();
+    let c = match convo::find_chat(&names, contact) {
+        convo::Found::One(i) => &chats[i],
+        convo::Found::Many(i) => {
+            let list: Vec<&str> = i.iter().map(|&i| names[i]).collect();
+            return Err(format!("Which one: {}?", list.join(", ")));
+        }
+        convo::Found::None => {
+            return Err(format!(
+                "I can't find {contact} in your {} chats. Open that chat once in the app, then ask again.",
+                app_name(id)
+            ))
+        }
+    };
+    if !e.allowed.iter().any(|(a, k)| *a == id && *k == c.key) {
+        e.allowed.push((id, c.key.clone()));
+    }
+    if let Some(h) = e.held.iter_mut().find(|h| h.app == id && h.key == c.key) {
+        h.phase = Phase::Active;
+        h.goal = goal.to_string();
+        h.moved = Instant::now();
+        return Ok((h.id, h.name.clone()));
+    }
+    e.next += 1;
+    e.held.push(Held {
+        id: e.next,
+        app: id,
+        key: c.key.clone(),
+        name: c.name.clone(),
+        phase: Phase::Active,
+        first: String::new(),
+        ask: None,
+        goal: goal.to_string(),
+        sent: Vec::new(),
+        tg_msg: 0,
+        pending: None,
+        moved: Instant::now(),
+        seen: Vec::new(),
+    });
+    Ok((e.next, c.name.clone()))
 }
 
 // ---------------------------------------------------------------- the loop
@@ -800,6 +888,9 @@ mod tests {
         fn unread(&self) -> Result<Vec<Unread>, String> {
             Ok(vec![])
         }
+        fn chats(&self) -> Result<Vec<Unread>, String> {
+            Ok(vec![])
+        }
         fn current(&self) -> Result<Option<String>, String> {
             Ok(Some("sara".into()))
         }
@@ -820,6 +911,40 @@ mod tests {
             });
             Ok(())
         }
+    }
+
+    #[test]
+    fn a_chat_handed_over_by_name_is_held_and_given() {
+        let chat = |k: &str, n: &str| Unread {
+            key: k.into(),
+            name: n.into(),
+            preview: String::new(),
+        };
+        let chats = [chat("k1", "Sara Ben Ali"), chat("k2", "Sami"), chat("k3", "Samir")];
+        let mut e = Engine::default();
+        let (id, name) = hold_named(&mut e, "whatsapp", &chats, "sara", "say I'm late").unwrap();
+        assert_eq!(name, "Sara Ben Ali");
+        assert_eq!(e.held.len(), 1);
+        assert_eq!(e.held[0].phase, Phase::Active);
+        assert_eq!(e.held[0].goal, "say I'm late");
+        assert_eq!(e.held[0].id, id);
+        assert_eq!(e.allowed, vec![("whatsapp", "k1".to_string())]);
+        // Asking again holds the same chat once, with the new goal.
+        hold_named(&mut e, "whatsapp", &chats, "Sara Ben Ali", "").unwrap();
+        assert_eq!((e.held.len(), e.allowed.len()), (1, 1));
+        assert_eq!(e.held[0].goal, "");
+        // A knock waiting for a yes becomes held at once.
+        e.held[0].phase = Phase::Asking;
+        hold_named(&mut e, "whatsapp", &chats, "sara", "").unwrap();
+        assert_eq!(e.held[0].phase, Phase::Active);
+        assert_eq!(
+            hold_named(&mut e, "whatsapp", &chats, "sam", ""),
+            Err("Which one: Sami, Samir?".into())
+        );
+        assert!(hold_named(&mut e, "whatsapp", &chats, "Karim", "")
+            .unwrap_err()
+            .starts_with("I can't find Karim in your WhatsApp chats"));
+        assert_eq!(e.held.len(), 1);
     }
 
     fn held() -> Held {

@@ -163,6 +163,44 @@ pub async fn notify(app: &AppHandle, words: &str, buttons: &[Button<'_>]) -> Res
     Ok(sent["message_id"].as_i64().unwrap_or(0))
 }
 
+/// Sends a file from this PC to the paired phone (voice/phone command "send me my CV").
+pub async fn send_document(app: &AppHandle, path: &std::path::Path) -> Result<(), String> {
+    let token = token().ok_or("Link your Telegram bot in Settings > Conversations first.")?;
+    let to = chat(app);
+    if to == 0 {
+        return Err("Link your phone in Settings > Conversations first.".into());
+    }
+    let size = std::fs::metadata(path)
+        .map_err(|_| "I couldn't read that file.")?
+        .len();
+    if size > convo::MAX_DOCUMENT {
+        return Err("That file is over 45 MB, too big for Telegram.".into());
+    }
+    let bytes = std::fs::read(path).map_err(|_| "I couldn't read that file.")?;
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let boundary = format!("teko-{nanos:x}");
+    let (ct, body) = convo::document_form(to, name, &bytes, &boundary);
+    let v = teko_ai::post_body(
+        &convo::api_url(&token, "sendDocument"),
+        &ct,
+        body,
+        Duration::from_secs(120),
+    )
+    .await
+    .map_err(|_| "I couldn't reach Telegram. Check your connection.".to_string())?;
+    if v["ok"].as_bool() == Some(true) {
+        Ok(())
+    } else {
+        Err(v["description"]
+            .as_str()
+            .unwrap_or("Telegram refused the file.")
+            .to_string())
+    }
+}
+
 /// Starts (or restarts) listening to the bot when a token is saved. Returns at once.
 pub fn start(app: &AppHandle) {
     let Some(token) = token() else {
@@ -212,7 +250,7 @@ async fn listen(app: AppHandle, gen: u64, token: String) {
         if let Some(id) = convo::paired_by(&heard, code()) {
             set_chat(&app, id);
             log("telegram: phone paired");
-            let _ = notify(&app, "Linked. Teko will tell you here when someone writes to you and when a conversation it handles is done.", &[]).await;
+            let _ = notify(&app, "Linked. Teko will tell you here when someone writes to you and when a conversation it handles is done. You can also write orders here, like \"lock the PC\" or \"send me my CV\".", &[]).await;
         }
         let mine = chat(&app);
         for h in heard {

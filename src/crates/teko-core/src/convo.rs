@@ -385,6 +385,30 @@ fn fold(s: &str) -> String {
     out.trim().to_string()
 }
 
+/// Telegram takes bot uploads up to 50 MB; a little room for the form around the file.
+pub const MAX_DOCUMENT: u64 = 45 * 1024 * 1024;
+
+/// A multipart/form-data body for sendDocument: (content type, body).
+pub fn document_form(
+    chat: i64,
+    file_name: &str,
+    bytes: &[u8],
+    boundary: &str,
+) -> (String, Vec<u8>) {
+    // A quote or line break in the name would end the header early.
+    let name: String = file_name
+        .chars()
+        .map(|c| if c == '"' || c.is_control() { '_' } else { c })
+        .collect();
+    let mut b = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"chat_id\"\r\n\r\n{chat}\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"document\"; filename=\"{name}\"\r\nContent-Type: application/octet-stream\r\n\r\n"
+    )
+    .into_bytes();
+    b.extend_from_slice(bytes);
+    b.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    (format!("multipart/form-data; boundary={boundary}"), b)
+}
+
 /// The chat `contact` means among `names` (as the app lists them). The whole name wins; else
 /// every word said must start a word of the name ("sara" fits "Sara Ben Ali", "ben" too).
 pub fn find_chat(names: &[&str], contact: &str) -> Found {
@@ -486,6 +510,18 @@ mod tests {
             catch_up_list(&missed[..1]),
             "Sara on WhatsApp: are you free tonight?"
         );
+    }
+
+    #[test]
+    fn a_file_goes_to_the_phone_as_one_form_part() {
+        let (ct, body) = document_form(42, "CV \"final\".pdf", b"%PDF", "XyZ");
+        assert_eq!(ct, "multipart/form-data; boundary=XyZ");
+        let text = String::from_utf8(body).unwrap();
+        assert!(text.starts_with(
+            "--XyZ\r\nContent-Disposition: form-data; name=\"chat_id\"\r\n\r\n42\r\n"
+        ));
+        assert!(text.contains("filename=\"CV _final_.pdf\"\r\n"));
+        assert!(text.ends_with("\r\n\r\n%PDF\r\n--XyZ--\r\n"));
     }
 
     #[test]

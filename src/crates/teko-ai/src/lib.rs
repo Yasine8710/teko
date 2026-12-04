@@ -244,11 +244,21 @@ pub async fn post_json(
     body: &serde_json::Value,
     wait: Duration,
 ) -> Result<serde_json::Value, AiError> {
+    post_body(url, "application/json", body.to_string().into_bytes(), wait).await
+}
+
+/// Like `post_json` with a body already built (a multipart file upload), answered in JSON.
+pub async fn post_body(
+    url: &str,
+    content_type: &str,
+    body: Vec<u8>,
+    wait: Duration,
+) -> Result<serde_json::Value, AiError> {
     let never = CancellationToken::new();
     let rb = client()?
         .post(url)
-        .header(reqwest::header::CONTENT_TYPE, "application/json")
-        .body(body.to_string())
+        .header(reqwest::header::CONTENT_TYPE, content_type)
+        .body(body)
         .timeout(wait);
     let resp = guard(&never, wait, rb.send()).await?;
     let text = guard(&never, wait, resp.text()).await?;

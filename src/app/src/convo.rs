@@ -98,6 +98,9 @@ struct Engine {
     /// Chats the person gave to Teko: their next messages are answered without a new knock,
     /// until the person stops Teko or writes in the chat themselves.
     allowed: Vec<(&'static str, String)>,
+    /// Conversations Teko finished today, one line each, for the daily digest (#123).
+    /// shortcut: kept in memory, so a restart before the digest time drops them; persist if missed.
+    done_today: Vec<String>,
 }
 
 static ENGINE: Mutex<Engine> = Mutex::new(Engine {
@@ -105,6 +108,7 @@ static ENGINE: Mutex<Engine> = Mutex::new(Engine {
     next: 0,
     declined: Vec::new(),
     allowed: Vec::new(),
+    done_today: Vec::new(),
 });
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
@@ -420,6 +424,7 @@ pub fn start(app: &AppHandle) {
             if !s.convo_enabled {
                 continue;
             }
+            digest_if_due(&app, &s);
             if warmed.elapsed() >= KEEP_WARM {
                 crate::guide::warm(&app);
                 warmed = Instant::now();
@@ -438,9 +443,40 @@ pub fn start(app: &AppHandle) {
     });
 }
 
+/// The daily digest (#123): once a day after `convo_digest_at`, what Teko said for the person.
+fn digest_if_due(app: &AppHandle, s: &teko_core::settings::Settings) {
+    static SENT_ON: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(-1);
+    let of_day = teko_win::control::local_seconds_of_day();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64);
+    // Local midnight, rounded so the few seconds between the two clocks do not split a day.
+    let today = (now - of_day + 30) / 60;
+    // Started after today's time: today counts as sent (nothing was handled yet), so the next
+    // digest is tomorrow's; started before it, today's goes out at its time.
+    let past = convo::digest_due(of_day, &s.convo_digest_at, today, today - 1);
+    let _ = SENT_ON.compare_exchange(-1, if past { today } else { today - 1 }, SeqCst, SeqCst);
+    if !convo::digest_due(of_day, &s.convo_digest_at, today, SENT_ON.load(SeqCst)) {
+        return;
+    }
+    SENT_ON.store(today, SeqCst);
+    let done = std::mem::take(&mut engine().done_today);
+    if let Some(text) = convo::digest(&done) {
+        log(&format!("convo: digest of {} conversations", done.len()));
+        phone(app, text, 0);
+    }
+}
+
 /// New knocks for `id`'s unread chats, and the knocks whose chat is no longer unread (the person
 /// read or answered it in the app): those cards go away. Declined chats wait until read too.
-fn knocks(e: &mut Engine, id: &'static str, unread: &[Unread]) -> (Vec<Held>, Vec<u64>) {
+/// `rule` gives the person's rule for a chat by its name (#123): Never declines it without a
+/// knock, Always holds it at once.
+fn knocks(
+    e: &mut Engine,
+    id: &'static str,
+    unread: &[Unread],
+    rule: &dyn Fn(&str) -> convo::Rule,
+) -> (Vec<Held>, Vec<u64>) {
     let still = |k: &str| unread.iter().any(|u| u.key == k);
     e.declined.retain(|(a, k)| *a != id || still(k));
     let gone: Vec<u64> = e
@@ -457,7 +493,13 @@ fn knocks(e: &mut Engine, id: &'static str, unread: &[Unread]) -> (Vec<Held>, Ve
         if known {
             continue;
         }
-        let given = e.allowed.iter().any(|(a, k)| *a == id && *k == u.key);
+        let r = rule(&u.name);
+        if r == convo::Rule::Never {
+            e.declined.push((id, u.key.clone()));
+            continue;
+        }
+        let given =
+            r == convo::Rule::Always || e.allowed.iter().any(|(a, k)| *a == id && *k == u.key);
         e.next += 1;
         let h = Held {
             id: e.next,
@@ -492,7 +534,13 @@ fn look(
     // Signed in: the window goes back off screen, out of the taskbar.
     crate::convo_web::park(app, id);
     let unread = page.unread()?;
-    let (new, gone) = knocks(&mut engine(), id, &unread);
+    let quiet = convo::in_window(
+        teko_win::control::local_seconds_of_day(),
+        &s.convo_auto_from,
+        &s.convo_auto_to,
+    );
+    let rule = |name: &str| convo::rule_for(&s.convo_always, &s.convo_never, quiet, id, name);
+    let (new, gone) = knocks(&mut engine(), id, &unread, &rule);
     for g in gone {
         log(&format!("convo: a knock on {id} was answered in the app"));
         finish(app, g);
@@ -599,6 +647,9 @@ fn look(
             // Still given to Teko: a new message picks the chat up again without a knock.
             log("convo: conversation over, Teko waits for the next message");
             finish(app, h.id);
+            engine()
+                .done_today
+                .push(format!("{} ({}): {summary}", h.name, app_name(id)));
             phone(
                 app,
                 format!(
@@ -1129,6 +1180,7 @@ mod tests {
 
     #[test]
     fn a_knock_goes_away_once_the_chat_is_read_in_the_app() {
+        let ask = |_: &str| convo::Rule::Ask;
         let u = |k: &str| Unread {
             key: k.into(),
             name: k.into(),
@@ -1139,19 +1191,50 @@ mod tests {
             ..Engine::default()
         };
         e.held.push(held()); // whatsapp "sara", held by Teko: never a knock
-        let (new, gone) = knocks(&mut e, "instagram", &[u("nour"), u("sara")]);
+        let (new, gone) = knocks(&mut e, "instagram", &[u("nour"), u("sara")], &ask);
         assert_eq!((new.len(), gone.len()), (2, 0));
-        let (new, gone) = knocks(&mut e, "instagram", &[u("nour"), u("sara")]);
+        let (new, gone) = knocks(&mut e, "instagram", &[u("nour"), u("sara")], &ask);
         assert!(new.is_empty() && gone.is_empty(), "one knock per chat");
         // The person answered Nour in Instagram: her card goes, Sara's stays.
-        let (new, gone) = knocks(&mut e, "instagram", &[u("sara")]);
+        let (new, gone) = knocks(&mut e, "instagram", &[u("sara")], &ask);
         assert!(new.is_empty());
         assert_eq!(gone, [11]);
         assert!(e.held.iter().all(|h| h.key != "nour"));
         // Other apps and held chats are untouched.
-        let _ = knocks(&mut e, "instagram", &[]);
+        let _ = knocks(&mut e, "instagram", &[], &ask);
         assert_eq!(e.held.len(), 1);
         assert_eq!(e.held[0].app, "whatsapp");
+    }
+
+    #[test]
+    fn rules_decline_or_hold_without_a_knock() {
+        let u = |n: &str| Unread {
+            key: n.into(),
+            name: n.into(),
+            preview: "hi".into(),
+        };
+        let rule = |name: &str| match name {
+            "Mom" => convo::Rule::Always,
+            "Karim" => convo::Rule::Never,
+            _ => convo::Rule::Ask,
+        };
+        let mut e = Engine::default();
+        let (new, _) = knocks(
+            &mut e,
+            "whatsapp",
+            &[u("Mom"), u("Karim"), u("Lina")],
+            &rule,
+        );
+        assert_eq!(
+            new.iter()
+                .map(|h| (h.name.as_str(), h.phase))
+                .collect::<Vec<_>>(),
+            [("Mom", Phase::Active), ("Lina", Phase::Asking)]
+        );
+        assert_eq!(e.declined, [("whatsapp", "Karim".to_string())]);
+        // Karim stays declined while unread: still no knock.
+        let (new, _) = knocks(&mut e, "whatsapp", &[u("Karim")], &rule);
+        assert!(new.is_empty());
     }
 
     #[test]
@@ -1161,9 +1244,10 @@ mod tests {
             name: "Ysn".into(),
             preview: "aloo?".into(),
         };
+        let ask = |_: &str| convo::Rule::Ask;
         let mut e = Engine::default();
         e.allowed.push(("whatsapp", "ysn".into()));
-        let (new, gone) = knocks(&mut e, "whatsapp", std::slice::from_ref(&u));
+        let (new, gone) = knocks(&mut e, "whatsapp", std::slice::from_ref(&u), &ask);
         assert!(gone.is_empty());
         assert_eq!(new.len(), 1);
         assert_eq!(
@@ -1173,10 +1257,10 @@ mod tests {
         );
         assert_eq!(e.held[0].phase, Phase::Active);
         // Once held, it is not picked up twice; other apps' chats by that name still knock.
-        let (new, _) = knocks(&mut e, "whatsapp", std::slice::from_ref(&u));
+        let (new, _) = knocks(&mut e, "whatsapp", std::slice::from_ref(&u), &ask);
         assert!(new.is_empty());
         assert_eq!(e.held.len(), 1);
-        let (new, _) = knocks(&mut e, "instagram", &[u]);
+        let (new, _) = knocks(&mut e, "instagram", &[u], &ask);
         assert_eq!(new[0].phase, Phase::Asking);
     }
 

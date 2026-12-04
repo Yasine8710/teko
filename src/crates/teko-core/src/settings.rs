@@ -159,6 +159,15 @@ pub struct Settings {
     /// The person's Telegram chat with their own bot (0: not paired). The bot token itself
     /// lives in Credential Manager.
     pub convo_tg_chat: i64,
+    /// Chats Teko answers without asking, "app|folded name" (`convo::rule_key`).
+    pub convo_always: Vec<String>,
+    /// Chats Teko never knocks for.
+    pub convo_never: Vec<String>,
+    /// Quiet hours, "HH:MM" each (empty: off): every new chat is answered without asking.
+    pub convo_auto_from: String,
+    pub convo_auto_to: String,
+    /// When the daily digest of handled conversations goes out, "HH:MM" (empty: off).
+    pub convo_digest_at: String,
     /// 0 for a file written before Orbit's shortcuts were adopted; `load` migrates it once.
     #[serde(default = "no_keys_version")]
     pub keys_version: u32,
@@ -243,6 +252,11 @@ impl Default for Settings {
             convo_note: true,
             convo_note_text: String::new(),
             convo_tg_chat: 0,
+            convo_always: Vec::new(),
+            convo_never: Vec::new(),
+            convo_auto_from: String::new(),
+            convo_auto_to: String::new(),
+            convo_digest_at: "21:00".into(),
             keys_version: KEYS_VERSION,
         }
     }
@@ -264,6 +278,15 @@ impl Settings {
             &mut self.convo_apps,
             &mut self.convo_note_text,
             &mut self.convo_style,
+        );
+        crate::convo::tidy_rule_settings(
+            &mut self.convo_always,
+            &mut self.convo_never,
+            &mut [
+                &mut self.convo_auto_from,
+                &mut self.convo_auto_to,
+                &mut self.convo_digest_at,
+            ],
         );
     }
 

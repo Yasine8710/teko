@@ -659,6 +659,21 @@
       <div class="ctl"><input type="checkbox" id="convo_note"></div>
     </div>
     </div></div>
+    <div class="grp convo-more"><h2 data-i18n="set.convo.rules"></h2><div class="gcard">
+    <div class="row">
+      <div><div class="label" id="quiet-label" data-i18n="set.convo.quiet"></div><div class="help" data-i18n="set.convo.quiet.help"></div></div>
+      <div class="ctl"><input type="time" id="convo_auto_from" aria-labelledby="quiet-label"><span aria-hidden="true">&ndash;</span><input type="time" id="convo_auto_to" aria-labelledby="quiet-label"></div>
+    </div>
+    <div class="row">
+      <div><label class="label" for="convo_digest_at" data-i18n="set.convo.digest"></label><div class="help" data-i18n="set.convo.digest.help"></div></div>
+      <div class="ctl"><input type="time" id="convo_digest_at"></div>
+    </div>
+    <div class="row">
+      <div><label class="label" for="rule-name" data-i18n="set.convo.rule_add"></label><div class="help" data-i18n="set.convo.rule_add.help"></div></div>
+      <div class="ctl"><select id="rule-app" aria-label="App"></select><input type="text" id="rule-name" maxlength="80" autocomplete="off" data-i18n-placeholder="set.convo.rule_ph"><select id="rule-kind" aria-label="Rule"><option value="always" data-i18n="set.convo.always"></option><option value="never" data-i18n="set.convo.never"></option></select><button class="btn primary" id="rule-add" data-i18n="set.convo.rule_add.button"></button></div>
+    </div>
+    </div></div>
+    <div class="grp convo-more"><div class="gcard" id="rule-list"></div></div>
     <div class="grp convo-more"><h2 data-i18n="set.convo.phone"></h2><div class="gcard">
     <div class="row">
       <div><label class="label" for="tg-token" data-i18n="set.convo.tg"></label><div class="help" data-i18n="set.convo.tg.help"></div>

@@ -1132,6 +1132,32 @@ def test_theme_choice_saves_and_applies_to_the_page(browser, base):
     assert s.page.evaluate("document.documentElement.dataset.theme") == "light", "a change from the tray or another window arrives live"
 
 
+def test_conversations_rules_quiet_hours_and_digest(browser, base):
+    s = Settings(browser, base, {"convo_enabled": True, "convo_always": ["whatsapp|mom"], "convo_never": [], "convo_auto_from": "", "convo_auto_to": "", "convo_digest_at": "21:00"}, tg_status={"linked": False, "bot": "", "paired": False, "code": "1"})
+    s.tab("convo")
+    rows = s.page.locator("#rule-list .rule")
+    assert rows.count() == 1
+    assert "mom" in rows.nth(0).inner_text() and "WhatsApp \u00b7 Always answer" in rows.nth(0).inner_text()
+    assert s.page.input_value("#convo_digest_at") == "21:00"
+    s.page.select_option("#rule-app", "telegram")
+    s.page.fill("#rule-name", "  Karim   B ")
+    s.page.select_option("#rule-kind", "never")
+    s.page.click("#rule-add")
+    saved = last_save(s, 1)
+    assert saved["convo_never"] == ["telegram|karim b"] and saved["convo_always"] == ["whatsapp|mom"]
+    s.page.fill("#convo_auto_from", "23:00")
+    s.page.dispatch_event("#convo_auto_from", "change")
+    assert last_save(s, 2)["convo_auto_from"] == "23:00"
+    s.page.locator("#rule-list .rule-delete").nth(0).click()
+    assert last_save(s, 3)["convo_always"] == []
+
+
+def test_conversations_rules_say_teko_asks_without_any(browser, base):
+    s = Settings(browser, base, {"convo_enabled": True}, tg_status={"linked": False, "bot": "", "paired": False, "code": "1"})
+    s.tab("convo")
+    assert "asks you about everyone" in s.text("#rule-list")
+
+
 def test_conversations_tab_apps_style_and_phone(browser, base):
     s = Settings(browser, base, tg_status={"linked": False, "bot": "", "paired": False, "code": "4821"})
     s.tab("convo")

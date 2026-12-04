@@ -264,6 +264,31 @@ pub fn tidy_drafts(draft_for: &mut Vec<String>, never: &[String]) {
     draft_for.retain(|k| !never.contains(k));
 }
 
+// ---------------------------------------------------------------- log (#146)
+
+/// One conversation Teko handled, for Settings > Conversations. Kept on the PC only.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Handled {
+    pub id: u64,
+    /// Unix seconds, when Teko let go of the chat.
+    pub at: u64,
+    pub app: String,
+    pub name: String,
+    pub summary: String,
+    /// What Teko sent, in order.
+    pub sent: Vec<String>,
+}
+
+/// The log keeps this many conversations; the oldest go first.
+pub const LOG_MAX: usize = 200;
+
+/// Adds a conversation at the top of the log with a fresh id.
+pub fn log_add(log: &mut Vec<Handled>, mut h: Handled) {
+    h.id = log.iter().map(|x| x.id).max().unwrap_or(0) + 1;
+    log.insert(0, h);
+    log.truncate(LOG_MAX);
+}
+
 // ---------------------------------------------------------------- Telegram bot (the phone)
 
 /// A bot token as BotFather gives it: digits, a colon, then 30+ of [A-Za-z0-9_-].
@@ -796,6 +821,28 @@ mod tests {
             digest(&["Sara (WhatsApp): she'll call tomorrow.".into()]).unwrap(),
             "Today Teko handled 1 conversation:\nSara (WhatsApp): she'll call tomorrow."
         );
+    }
+
+    #[test]
+    fn the_log_is_newest_first_and_capped() {
+        let one = |n: &str| Handled {
+            id: 0,
+            at: 5,
+            app: "whatsapp".into(),
+            name: n.into(),
+            summary: String::new(),
+            sent: vec!["hi".into()],
+        };
+        let mut log = Vec::new();
+        log_add(&mut log, one("Sara"));
+        log_add(&mut log, one("Karim"));
+        assert_eq!((log[0].name.as_str(), log[0].id), ("Karim", 2));
+        assert_eq!(log[1].id, 1);
+        for _ in 0..LOG_MAX {
+            log_add(&mut log, one("x"));
+        }
+        assert_eq!(log.len(), LOG_MAX);
+        assert!(log.iter().all(|h| h.name == "x"), "the oldest went first");
     }
 
     #[test]

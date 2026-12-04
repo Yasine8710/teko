@@ -170,6 +170,8 @@ fn main() {
             convo::convo_focus,
             convo::convo_scene,
             convo::convo_stop_all,
+            convo::convo_log,
+            convo::convo_log_delete,
             telegram::tg_set_token,
             telegram::tg_forget,
             telegram::tg_test,

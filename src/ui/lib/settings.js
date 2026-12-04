@@ -1132,6 +1132,67 @@ function renderMemory(items) {
   for (const it of memoryItems) box.append(memoryRow(it));
 }
 
+/** Settings > Conversations: what Teko said, one row per conversation (#146). */
+function renderConvoLog(list) {
+  const box = $("convo-log");
+  box.replaceChildren();
+  $("convo-log-wipe").hidden = !list?.length;
+  if (!list?.length) {
+    const row = document.createElement("div");
+    row.className = "row";
+    const help = document.createElement("div");
+    help.className = "help";
+    help.textContent = t("set.convo.log_empty");
+    row.append(help);
+    box.append(row);
+    return;
+  }
+  for (const h of list) {
+    const row = document.createElement("div");
+    row.className = "row convo-log-row";
+    const text = document.createElement("div");
+    text.style.flex = "1";
+    text.style.minWidth = "0";
+    const label = document.createElement("div");
+    label.className = "label";
+    const app = CONVO_APPS.find(([id]) => id === h.app)?.[1] ?? h.app;
+    const when = new Date(h.at * 1000).toLocaleString(cur.ui_lang, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    label.textContent = `${h.name} \u00b7 ${app} \u00b7 ${when}`;
+    const help = document.createElement("div");
+    help.className = "help";
+    help.textContent = h.summary;
+    const more = document.createElement("details");
+    const sum = document.createElement("summary");
+    sum.textContent = h.sent.length === 1 ? t("set.convo.log_one") : t("set.convo.log_many", { n: h.sent.length });
+    const said = document.createElement("ol");
+    for (const w of h.sent) {
+      const li = document.createElement("li");
+      li.textContent = w;
+      said.append(li);
+    }
+    more.append(sum, said);
+    text.append(label, help, more);
+    const ctl = document.createElement("div");
+    ctl.className = "ctl";
+    const del = document.createElement("button");
+    del.className = "btn convo-log-delete";
+    del.textContent = t("memory.delete");
+    del.setAttribute("aria-label", `${t("memory.delete")}: ${h.name}`);
+    del.addEventListener("click", () => convoLogCall("convo_log_delete", { id: h.id }));
+    ctl.append(del);
+    row.append(text, ctl);
+    box.append(row);
+  }
+}
+
+async function convoLogCall(cmd, args) {
+  try {
+    renderConvoLog(await invoke(cmd, args));
+  } catch (e) {
+    say(String(e), "oops");
+  }
+}
+
 function renderReminders(list) {
   const box = $("remind-list");
   box.replaceChildren();
@@ -1480,6 +1541,8 @@ async function main() {
   $("memory-wipe").addEventListener("click", wipeMemory);
   memoryCall("memory_list");
   remindCall("remind_list");
+  convoLogCall("convo_log");
+  $("convo-log-wipe").addEventListener("click", () => convoLogCall("convo_log_delete", { id: null }));
   $("screenshot_save").addEventListener("change", (e) => save({ screenshot_save: e.target.checked }));
   $("brook_folder").addEventListener("change", (e) => save({ brook_folder: e.target.value.trim() }));
   $("brook_connections").addEventListener("input", (e) => { $("brook-connections-value").textContent = e.target.value; });

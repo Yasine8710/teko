@@ -20,3 +20,8 @@ Owner asked for more ideas on conversation takeover, then: "don't do 12 (SMS, Si
 - Settings > Conversations: "Ask before each reply" (every chat) and the rule kind "Draft first" per person. A person has one rule: adding one replaces the others; "never" wins in the saved file.
 - Teko writes the reply but does not send it: the phone shows it with a Send button (or reply to that message with other words), the card shows it in its reply box to send as is or change.
 - Limit: a draft is not rewritten when more messages come before Send; the person sees the chat and can type their own words.
+
+## #146 Log of what Teko said (0.48.0)
+- Each conversation Teko let go of after sending at least one message is logged on the PC (`conversations.json` next to the settings): who, app, when, the summary (the AI's, "You wrote in the chat yourself." or "You stopped Teko.") and every message Teko sent. Newest first, at most 200.
+- Settings > Conversations > "What Teko said for you": one row each, the messages behind a disclosure, Delete per row and Delete all.
+- Also fixed: the "A rule for one person" row squeezed its help to one word a line; it now wraps its controls under the label.

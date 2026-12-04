@@ -1162,12 +1162,51 @@ def test_conversations_drafts_for_everyone_or_one_person(browser, base):
     s.page.select_option("#rule-app", "whatsapp")
     s.page.fill("#rule-name", "Sara")
     s.page.select_option("#rule-kind", "draft")
+    s.page.wait_for_timeout(900)  # the tab fades in
+    s.page.locator(".rule-add").scroll_into_view_if_needed()
+    s.shot("convo-rule-add.png")
+    assert s.page.locator(".rule-add .help").bounding_box()["height"] < 40, "the help is not squeezed"
+    add, card = s.page.locator("#rule-add").bounding_box(), s.page.locator(".rule-add").bounding_box()
+    assert add["x"] + add["width"] <= card["x"] + card["width"], "Add stays inside the card"
     s.page.click("#rule-add")
     saved = last_save(s, 2)
     assert saved["convo_draft_for"] == ["whatsapp|sara"] and saved["convo_always"] == []
     assert "WhatsApp \u00b7 Draft first" in s.text("#rule-list")
     s.page.locator("#rule-list .rule-delete").nth(0).click()
     assert last_save(s, 3)["convo_draft_for"] == []
+
+
+CONVO_LOG = [
+    {"id": 2, "at": 1767290400, "app": "whatsapp", "name": "Sara", "summary": "She'll call tomorrow.", "sent": ["hey!", "sure, tomorrow works"]},
+    {"id": 1, "at": 1767200400, "app": "telegram", "name": "Karim", "summary": "You stopped Teko.", "sent": ["one sec"]},
+]
+
+
+def test_conversations_log_shows_what_teko_said_and_deletes(browser, base):
+    s = Settings(browser, base, {"convo_enabled": True}, tg_status={"linked": False, "bot": "", "paired": False, "code": "1"}, convo_log=CONVO_LOG, convo_log_delete=CONVO_LOG[1:])
+    s.tab("convo")
+    rows = s.page.locator("#convo-log .convo-log-row")
+    assert rows.count() == 2
+    first = rows.nth(0).inner_text()
+    assert "Sara \u00b7 WhatsApp" in first and "She'll call tomorrow." in first and "2 messages" in first
+    assert "1 message" in rows.nth(1).inner_text()
+    rows.nth(0).locator("summary").click()
+    assert rows.nth(0).locator("li").all_inner_texts() == ["hey!", "sure, tomorrow works"]
+    s.page.wait_for_timeout(900)  # the tab fades in
+    rows.nth(0).scroll_into_view_if_needed()
+    s.shot("convo-log.png")
+    s.page.locator("#convo-log .convo-log-delete").nth(0).click()
+    assert s.calls("convo_log_delete")[-1] == {"id": 2}
+    assert s.page.locator("#convo-log .convo-log-row").count() == 1
+    s.page.click("#convo-log-wipe")
+    assert s.calls("convo_log_delete")[-1] == {"id": None}
+
+
+def test_conversations_log_says_it_is_empty(browser, base):
+    s = Settings(browser, base, {"convo_enabled": True}, tg_status={"linked": False, "bot": "", "paired": False, "code": "1"})
+    s.tab("convo")
+    assert "No conversations yet" in s.text("#convo-log")
+    assert not s.page.is_visible("#convo-log-wipe")
 
 
 def test_conversations_rules_say_teko_asks_without_any(browser, base):

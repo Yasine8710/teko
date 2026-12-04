@@ -559,3 +559,6 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 
 ## Conversations: broken page detection (0.44.0, #142)
 - [ ] With a Conversations app on, break its page for Teko (for a developer: change a selector in its adapter in a test build): after about a minute a notification and the phone say "<App> changed and Teko can't read it any more"; restore it and "<App> works again for Teko" follows.
+
+## Conversations pace (0.45.0, #143)
+- [ ] (Developer, test account) Lower `hourly_cap` in a test build to 2, let Teko answer three messages on Instagram: the third waits and the phone says Teko reached its limit; a reply typed on the card still goes.

@@ -75,6 +75,26 @@ pub fn tidy(apps: &mut Vec<String>, note: &mut String, style: &mut String) {
     *style = style.trim().chars().take(MAX_STYLE).collect();
 }
 
+// ---------------------------------------------------------------- pace (#143)
+
+/// The most messages Teko sends in one app in an hour. Instagram and Messenger are strict about
+/// automation (they may lock an account), so they get less.
+pub fn hourly_cap(app: &str) -> usize {
+    match app {
+        "instagram" | "messenger" => 20,
+        _ => 40,
+    }
+}
+
+/// Whether one more message fits: fewer than `cap` sent in the hour before `now` (seconds).
+pub fn room(sent_at: &[u64], now: u64, cap: usize) -> bool {
+    sent_at
+        .iter()
+        .filter(|&&t| now.saturating_sub(t) < 3600)
+        .count()
+        < cap
+}
+
 // ---------------------------------------------------------------- health (#142)
 
 /// An app's page that keeps failing this long (seconds) is taken for changed: takeover pauses.
@@ -673,6 +693,17 @@ mod tests {
         ));
         assert!(text.contains("filename=\"CV _final_.pdf\"\r\n"));
         assert!(text.ends_with("\r\n\r\n%PDF\r\n--XyZ--\r\n"));
+    }
+
+    #[test]
+    fn replies_are_capped_per_app_and_hour() {
+        assert_eq!(hourly_cap("instagram"), 20);
+        assert_eq!(hourly_cap("whatsapp"), 40);
+        let sent: Vec<u64> = (0..20).map(|i| 1000 + i).collect();
+        assert!(!room(&sent, 2000, 20));
+        assert!(room(&sent, 2000, 21));
+        assert!(room(&sent, 1000 + 3600, 20), "the first one left the hour");
+        assert!(room(&[], 0, 20));
     }
 
     #[test]

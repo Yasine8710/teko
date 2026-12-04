@@ -556,3 +556,6 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 ## First-run tour (0.43.0, #130)
 - [ ] Settings > About > Tutorial, go through the practice: four tour cards follow, each with your shortcut as keys; Try it on the Finder card opens Finder; Skip the tour jumps to "You're all set".
 - [ ] Arabic and dark theme: the cards read right to left and stay readable.
+
+## Conversations: broken page detection (0.44.0, #142)
+- [ ] With a Conversations app on, break its page for Teko (for a developer: change a selector in its adapter in a test build): after about a minute a notification and the phone say "<App> changed and Teko can't read it any more"; restore it and "<App> works again for Teko" follows.

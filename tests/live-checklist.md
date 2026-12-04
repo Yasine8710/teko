@@ -537,3 +537,8 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Close Notepad, say "do my shopping list": Ask opens Notepad and writes a list again.
 - [ ] "list my routines" names it; "run shopping list every day at <2 minutes from now>": it runs at that minute and shows in Settings > Voice > Reminders for the next day; Delete there stops it.
 - [ ] "delete the routine shopping list": gone; "do my shopping list" now says there is no such routine.
+
+## Finder inside files (0.40.0, #125)
+- [ ] Save a Word file "notes-a.docx" containing "the boat leaves at noon" in Documents; wait a minute for Windows to index it. Ctrl+Alt+F, type "the document that says the boat leaves at noon", Enter: notes-a.docx is listed with Matched: inside: "the boat leaves at noon".
+- [ ] A PDF with a known sentence: found the same way if Windows indexes PDF contents on this PC (note which).
+- [ ] Typing plain words still shows results instantly (no pause from the content search).

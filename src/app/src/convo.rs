@@ -280,6 +280,75 @@ pub fn take_over(app: &AppHandle, id: &str, contact: &str, goal: &str) -> Result
     Ok(said)
 }
 
+/// "What did I miss": the unread chats of every app that is on and signed in, read from each
+/// chat list (no chat is opened, so nothing is marked read), summed up by the AI; the list as it
+/// is without one. Goes to the phone too when it is linked.
+pub fn catch_up(app: &AppHandle) -> Result<String, String> {
+    let s = settings(app);
+    if !s.convo_enabled || s.convo_apps.is_empty() {
+        return Err("Turn on Conversations in Settings first, so Teko can see your chats.".into());
+    }
+    start(app);
+    let pages: Vec<_> = s
+        .convo_apps
+        .iter()
+        .filter_map(|id| convo::app(id))
+        .map(|a| (a.name, crate::convo_web::WebPage { app, id: a.id }))
+        .collect();
+    let Some(missed) = gather(pages.iter().map(|(n, p)| (*n, p as &dyn Page))) else {
+        return Err(
+            "Your chat apps are still opening or signed out. Ask again in a few seconds.".into(),
+        );
+    };
+    if missed.is_empty() {
+        return Ok(convo::catch_up_plain(&missed));
+    }
+    log(&format!("convo: catch-up over {} chats", missed.len()));
+    let summary = crate::bubble::ai_config(&s)
+        .ok()
+        .and_then(|cfg| {
+            let req = crate::bubble::ai_request(
+                convo::CATCH_UP_SYSTEM.to_string(),
+                convo::catch_up_list(&missed),
+            );
+            let token = teko_ai::CancellationToken::new();
+            tauri::async_runtime::block_on(teko_ai::stream_resilient(&cfg, &req, &token, |_| {}))
+                .map_err(|e| log(&format!("convo: catch-up ai error: {e:?}")))
+                .ok()
+        })
+        .map(|a| a.text.trim().to_string())
+        .filter(|t| !t.is_empty())
+        .unwrap_or_else(|| convo::catch_up_plain(&missed));
+    phone(app, summary.clone(), 0);
+    Ok(summary)
+}
+
+/// The unread chats of each signed-in page; a page that fails or is signed out is skipped.
+/// None when no page could be read at all (still loading, or every app signed out).
+fn gather<'a>(
+    pages: impl Iterator<Item = (&'static str, &'a dyn Page)>,
+) -> Option<Vec<convo::Missed>> {
+    let (mut out, mut read) = (Vec::new(), false);
+    for (name, page) in pages {
+        if !page.signed_in().unwrap_or(false) {
+            continue;
+        }
+        match page.unread() {
+            Ok(u) => out.extend(u.into_iter().map(|u| convo::Missed {
+                app: name,
+                name: u.name,
+                preview: u.preview,
+            })),
+            Err(e) => {
+                log(&format!("convo: catch-up skipped {name}: {e}"));
+                continue;
+            }
+        }
+        read = true;
+    }
+    read.then_some(out)
+}
+
 /// Picks the chat `contact` means and holds it (Active, given: its next messages are answered
 /// without a knock). Returns the held id and the chat's name.
 fn hold_named(
@@ -913,6 +982,68 @@ mod tests {
         }
     }
 
+    /// A chat list only: what "what did I miss" reads.
+    struct Inbox(Result<bool, String>, Vec<Unread>);
+
+    impl Page for Inbox {
+        fn signed_in(&self) -> Result<bool, String> {
+            self.0.clone()
+        }
+        fn unread(&self) -> Result<Vec<Unread>, String> {
+            Ok(self.1.clone())
+        }
+        fn chats(&self) -> Result<Vec<Unread>, String> {
+            Ok(self.1.clone())
+        }
+        fn current(&self) -> Result<Option<String>, String> {
+            panic!("catch-up never looks at the open chat")
+        }
+        fn open(&self, _: &str) -> Result<bool, String> {
+            panic!("catch-up never opens a chat")
+        }
+        fn lines(&self) -> Result<Vec<Line>, String> {
+            panic!("catch-up never reads a chat")
+        }
+        fn send(&self, _: &str) -> Result<(), String> {
+            panic!("catch-up never sends")
+        }
+        fn home(&self) -> Result<(), String> {
+            panic!("catch-up never moves the page")
+        }
+    }
+
+    #[test]
+    fn catch_up_reads_only_the_chat_lists_of_signed_in_apps() {
+        let u = |name: &str, preview: &str| Unread {
+            key: name.into(),
+            name: name.into(),
+            preview: preview.into(),
+        };
+        let wa = Inbox(
+            Ok(true),
+            vec![u("Sara", "free tonight?"), u("Mom", "call me")],
+        );
+        let ig = Inbox(Ok(false), vec![u("Ghost", "never read")]);
+        let tg = Inbox(Err("still loading".into()), vec![]);
+        let all: [(&'static str, &dyn Page); 3] =
+            [("WhatsApp", &wa), ("Instagram", &ig), ("Telegram", &tg)];
+        let missed = gather(all.into_iter()).unwrap();
+        assert_eq!(
+            missed
+                .iter()
+                .map(|m| (m.app, m.name.as_str()))
+                .collect::<Vec<_>>(),
+            [("WhatsApp", "Sara"), ("WhatsApp", "Mom")]
+        );
+        // Nothing could be read: not "nothing new".
+        assert!(gather([("Telegram", &tg as &dyn Page)].into_iter()).is_none());
+        let quiet = Inbox(Ok(true), vec![]);
+        assert_eq!(
+            gather([("WhatsApp", &quiet as &dyn Page)].into_iter()),
+            Some(vec![])
+        );
+    }
+
     #[test]
     fn a_chat_handed_over_by_name_is_held_and_given() {
         let chat = |k: &str, n: &str| Unread {
@@ -920,7 +1051,11 @@ mod tests {
             name: n.into(),
             preview: String::new(),
         };
-        let chats = [chat("k1", "Sara Ben Ali"), chat("k2", "Sami"), chat("k3", "Samir")];
+        let chats = [
+            chat("k1", "Sara Ben Ali"),
+            chat("k2", "Sami"),
+            chat("k3", "Samir"),
+        ];
         let mut e = Engine::default();
         let (id, name) = hold_named(&mut e, "whatsapp", &chats, "sara", "say I'm late").unwrap();
         assert_eq!(name, "Sara Ben Ali");

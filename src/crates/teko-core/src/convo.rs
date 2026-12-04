@@ -398,7 +398,8 @@ pub fn find_chat(names: &[&str], contact: &str) -> Found {
         (0..names.len())
             .filter(|&i| {
                 let words: Vec<&str> = folded[i].split(' ').collect();
-                want.split(' ').all(|w| words.iter().any(|n| n.starts_with(w)))
+                want.split(' ')
+                    .all(|w| words.iter().any(|n| n.starts_with(w)))
             })
             .collect()
     } else {
@@ -411,9 +412,81 @@ pub fn find_chat(names: &[&str], contact: &str) -> Found {
     }
 }
 
+/// One unread chat for "what did I miss": the app's name, who, and the last words the chat
+/// list shows (the chat is never opened, so nothing is marked read).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Missed {
+    pub app: &'static str,
+    pub name: String,
+    pub preview: String,
+}
+
+/// The AI's instructions for the catch-up summary.
+pub const CATCH_UP_SYSTEM: &str = "You tell the person, in a few short lines, what they missed in their chats. One line per person, most important first: who, in which app, and what they want (\"Sara (WhatsApp) asks if you are free tonight\"). Merge several chats from the same person. Plain text, no markdown, no greeting, at most 8 lines. Write in the language of the messages. Do not invent anything the previews do not say.";
+
+/// The unread chats as the AI reads them.
+pub fn catch_up_list(missed: &[Missed]) -> String {
+    missed
+        .iter()
+        .map(|m| format!("{} on {}: {}", m.name, m.app, m.preview))
+        .collect::<Vec<_>>()
+        .join(
+            "
+",
+        )
+}
+
+/// Without an AI (no key, or it failed): who wrote, per app, newest previews as they are.
+pub fn catch_up_plain(missed: &[Missed]) -> String {
+    if missed.is_empty() {
+        return "Nothing new in your chats.".into();
+    }
+    let mut lines = Vec::new();
+    for m in missed {
+        let p = m.preview.trim();
+        lines.push(if p.is_empty() {
+            format!("{} ({}) wrote to you", m.name, m.app)
+        } else {
+            let short: String = p.chars().take(80).collect();
+            format!("{} ({}): {short}", m.name, m.app)
+        });
+    }
+    lines.join(
+        "
+",
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn catch_up_lists_every_unread_chat_without_an_ai() {
+        let m = |app, name: &str, preview: &str| Missed {
+            app,
+            name: name.into(),
+            preview: preview.into(),
+        };
+        assert_eq!(catch_up_plain(&[]), "Nothing new in your chats.");
+        let missed = [
+            m("WhatsApp", "Sara", "are you free tonight?"),
+            m("Instagram", "Adam", ""),
+            m("Telegram", "Lina", &"x".repeat(100)),
+        ];
+        let plain = catch_up_plain(&missed);
+        assert_eq!(plain.lines().count(), 3);
+        assert!(plain.starts_with("Sara (WhatsApp): are you free tonight?"));
+        assert!(plain.contains("Adam (Instagram) wrote to you"));
+        assert_eq!(
+            plain.lines().nth(2).unwrap().chars().count(),
+            "Lina (Telegram): ".len() + 80
+        );
+        assert_eq!(
+            catch_up_list(&missed[..1]),
+            "Sara on WhatsApp: are you free tonight?"
+        );
+    }
 
     #[test]
     fn a_spoken_contact_finds_its_chat() {

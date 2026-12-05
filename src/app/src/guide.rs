@@ -90,6 +90,8 @@ enum End {
     Answer(String),
     /// Ask (Free): an order for the voice command system (volume, timer, files...).
     Command(String),
+    /// Ask (Free): the person wants to be shown or taught: the guide takes over.
+    Guide(String),
 }
 
 /// Starts showing the way to `goal` in the window the person is using. Returns at once.
@@ -121,7 +123,7 @@ fn start(app: &AppHandle, target: isize, goal: String, mode: Option<Mode>, reply
             End::Answer(t) => Some((goal.clone(), t.clone())),
             _ => None,
         };
-        if matches!(end, End::Answer(_) | End::Command(_))
+        if matches!(end, End::Answer(_) | End::Command(_) | End::Guide(_))
             && RUN.compare_exchange(id, 0, SeqCst, SeqCst).is_ok()
         {
             hide(&app);
@@ -133,6 +135,8 @@ fn start(app: &AppHandle, target: isize, goal: String, mode: Option<Mode>, reply
             End::Command(order) => {
                 return crate::agent::from_text(&app, order, foreground::get());
             }
+            // Show me or Do it for me (choice screen or the guide_mode setting), with its tour.
+            End::Guide(what) => return begin(&app, foreground::get(), what, None),
             End::Stopped => None,
             End::Done => Some((true, "That's it. You're done.".to_string())),
             End::Notice(t) => Some((false, t)),
@@ -517,6 +521,7 @@ fn drive(
                 (Act::Answer(t), _) => return End::Answer(t.clone()),
                 (Act::Look, _) => look = true,
                 (Act::Command(t), _) => return End::Command(t.clone()),
+                (Act::Guide(t), _) => return End::Guide(t.clone()),
                 (Act::Combo(keys), _) => {
                     d.show(n, step, el.as_ref(), frame, anchor.unwrap_or((0, 0)));
                     sfx::play(app, Sfx::Key);

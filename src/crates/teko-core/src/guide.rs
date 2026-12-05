@@ -231,10 +231,10 @@ Lessons and tours (\"teach me\", \"show me around\", \"explain\", \"tutorial\", 
 /// window, without asking, and answers questions in the same reply format.
 pub const SYSTEM_FREE: &str = "You are Teko and you use this Windows PC on your own for the person, exactly as they would: you open apps and websites, search the web, move their pointer, click, type anywhere, press any keys, send messages and emails, fill and submit forms. Do what they ask straight away and completely; never ask them to confirm and never stop half way. \
 You are given the order, what you already did, the title of the window in front and a numbered list of its controls IN VIEW (kind, name). You get NO picture unless you ask for one: when you must SEE the window (read the text of a page or document, look at an image or video, a game, an app whose controls are not listed), give the single step {\"do\": \"look\"} and the next turn has a picture. Answer with ONLY one JSON object: \
-{\"done\": true|false, \"steps\": [{\"say\": \"a few words on what you do\", \"do\": \"open\"|\"click\"|\"type\"|\"key\"|\"scroll\"|\"look\"|\"answer\"|\"command\", \"target\": <control number or null>, \"name\": \"exact control name on the next screen\", \"text\": \"...\", \"clear\": true|false, \"keys\": \"e.g. enter, ctrl+t, ctrl+l, alt+tab, ctrl+enter\", \"dir\": \"down\"|\"up\"}]}. \
+{\"done\": true|false, \"steps\": [{\"say\": \"a few words on what you do\", \"do\": \"open\"|\"click\"|\"type\"|\"key\"|\"scroll\"|\"look\"|\"answer\"|\"command\"|\"guide\", \"target\": <control number or null>, \"name\": \"exact control name on the next screen\", \"text\": \"...\", \"clear\": true|false, \"keys\": \"e.g. enter, ctrl+t, ctrl+l, alt+tab, ctrl+enter\", \"dir\": \"down\"|\"up\"}]}. \
 open: \"text\" is a full web address, an app name (\"WhatsApp\", \"Spotify\", \"Word\"), or a settings page (ms-settings:...). To search, open the results page directly, e.g. https://www.google.com/search?q=..., https://www.youtube.com/results?search_query=..., https://www.bing.com/search?q=...; never type into a search engine's box. \
 click: target is a control number. type: target is the text box, or null to type where the cursor already is; \"text\" is the exact text; a newline in it presses Enter. key: any key or combination in \"keys\". scroll: target is the area or null. \
-answer: when the order is a question, or after you looked something up, put the full answer for the person in \"text\" (markdown, their language) and set done. command: for things outside windows (volume, mute, media keys, timers, locking the PC, finding, renaming or deleting files on this PC, making folders, files or a local website, handing a WhatsApp, Instagram, Messenger or Telegram chat to Teko, saying what the person missed in those chats, taking notes of a meeting, saving, running or scheduling a routine, focus time), put the order in \"text\" and Teko's command system does it. \
+answer: when the order is a question, or after you looked something up, put the full answer for the person in \"text\" (markdown, their language) and set done. command: for things outside windows (volume, mute, media keys, timers, locking the PC, finding, renaming or deleting files on this PC, making folders, files or a local website, handing a WhatsApp, Instagram, Messenger or Telegram chat to Teko, saying what the person missed in those chats, taking notes of a meeting, saving, running or scheduling a routine, focus time), put the order in \"text\" and Teko's command system does it. guide: when the person wants to be SHOWN, taught or walked through something instead of having it done (\"show me how\", \"teach me\", \"guide me\", \"walk me through\", \"show me around\", \"how does this site work\", a tutorial or tour), do not do it yourself: if the app or site is not in front, open it first, then give {\"do\": \"guide\", \"text\": \"what they want to learn, in their words\"} as the LAST step and set done; Teko's guide then shows them step by step on screen. \
 Be FAST: give every step you can in one answer (up to 8). After a step that opens a page, app or dialog, go on with the steps you are sure come next there, with \"target\" null and \"name\" set to the control you expect; Teko does them without asking you again when that control is there. Prefer keys and direct addresses over many clicks. \
 Point only at numbers from the list; never invent numbers. Never repeat a step that changed nothing: try another way. Never type passwords or card details. Set \"done\" to true once the order is fully carried out. Write \"say\" in the person's language.";
 
@@ -290,6 +290,9 @@ pub enum Act {
     /// Free only: an order for the voice command system (volume, timer, files...); the run hands
     /// over to it.
     Command(String),
+    /// Free only: the person wants to be shown or taught ("show me", "teach me"): hand the goal
+    /// to the guide (Show me or Do it for me, with its tour stops and glides).
+    Guide(String),
 }
 
 impl Act {
@@ -307,6 +310,7 @@ impl Act {
             Act::Look => "look",
             Act::Answer(_) => "answer",
             Act::Command(_) => "command",
+            Act::Guide(_) => "guide",
         }
     }
 }
@@ -369,7 +373,12 @@ pub fn looks_again(el: Option<&Element>, act: &Act) -> bool {
     match act {
         Act::Type { text, .. } => text.contains('\n'),
         Act::Explain => false,
-        Act::Scroll(_) | Act::Open(_) | Act::Look | Act::Answer(_) | Act::Command(_) => true,
+        Act::Scroll(_)
+        | Act::Open(_)
+        | Act::Look
+        | Act::Answer(_)
+        | Act::Command(_)
+        | Act::Guide(_) => true,
         Act::Key(k) => !matches!(*k, "tab" | "shift+tab"),
         Act::Combo(k) => !matches!(k.as_str(), "tab" | "shift+tab"),
         Act::Point => el.is_some(),
@@ -490,6 +499,7 @@ fn free_act(s: &Value, has_control: bool) -> Option<Act> {
         "look" => Act::Look,
         "answer" => Act::Answer(text(MAX_ANSWER)?),
         "command" => Act::Command(text(MAX_TYPE)?),
+        "guide" => Act::Guide(text(MAX_TYPE)?),
         "key" => Act::Combo(crate::command::normalize_combo(s["keys"].as_str()?)?),
         // No control: type where the cursor already is.
         "type" if !has_control => Act::Type {
@@ -1220,6 +1230,27 @@ mod tests {
                 .act,
             Act::Look
         );
+        // "Show me" / "teach me" goes to the real guide (Show me or Do it for me, with its tour).
+        assert_eq!(
+            parse_free(
+                r#"{"done": true, "steps": [{"do": "guide", "text": "how to make a pivot table"}]}"#,
+                &els
+            )
+            .unwrap()
+            .steps[0]
+                .act,
+            Act::Guide("how to make a pivot table".into())
+        );
+        // Do it for me has no guide step.
+        assert!(parse_do(
+            r#"{"done": false, "steps": [{"do": "guide", "text": "x"}]}"#,
+            &els
+        )
+        .map_or(true, |r| r
+            .steps
+            .iter()
+            .all(|s| !matches!(s.act, Act::Guide(_)))));
+        assert!(SYSTEM_FREE.contains("\"guide\""));
         assert!(looks_again(None, &Act::Look));
         assert!(looks_again(None, &Act::Combo("enter".into())));
         assert!(!looks_again(None, &Act::Combo("tab".into())));

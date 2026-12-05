@@ -344,7 +344,7 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 
 ## Send feedback (#80)
 - [ ] Settings > About > Send feedback and tray > Send feedback… open a GitHub new-issue page titled Feedback with Teko version, Windows version and the last 50 log lines; your home folder shows as %USERPROFILE%. Nothing is filed until you press Submit.
-- [ ] Needs the public issue repo Yasine8710/teko-releases (same as crash reports); until it exists GitHub shows 404.
+- [ ] Opens a new issue on the public Yasine8710/teko-releases (same as crash reports), not a 404.
 
 ## Export and import (#83)
 - [ ] Settings > Privacy > Export: Explorer opens on Documents with "Teko backup <date>.json"; open it in Notepad: no API key, no microphone id.

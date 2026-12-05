@@ -9,7 +9,7 @@ import json
 import pathlib
 import sys
 
-REPO = "Yasine8710/teko"
+REPO = "Yasine8710/teko-releases"
 NSIS = pathlib.Path("src/target/release/bundle/nsis")
 
 

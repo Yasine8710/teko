@@ -259,6 +259,7 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 
 ## Guide: Show me, or Do it for me (2026-11-27)
 - [ ] Ask "show me how to change the wallpaper": the screen dims, Pebble flies above the middle, two cards slide out. Click "Show me": it runs as before, you click each step.
+- [ ] Ctrl+Alt+Space > Ask with nothing selected, type "show me around this site" or "teach me how to make a pivot table in Excel" (0.54.1): Teko opens the app or site if needed, then the guide tour runs (glides, tour stops with text beside each part) in your Show me or Do it for me mode; it does not just answer in the bubble.
 - [ ] Ask again and click "Do it for me": each step shows a "Teko clicks" badge with a filling bar, then the ring taps and the control is pressed. Your mouse does not move.
 - [ ] The cards answer real mouse clicks (the overlay never takes focus). Keys 1 and 2 pick too; Esc cancels.
 - [ ] In "Do it for me", a text box, a Send/Delete/Pay button, or a bank or sign-in window gets a green "Your turn" badge and waits for your click.

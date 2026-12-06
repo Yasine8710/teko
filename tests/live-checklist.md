@@ -533,3 +533,11 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] On a PC that had Conversations on, start 0.55.0: `%APPDATA%\Teko\convo` and `conversations.json` are gone, and Credential Manager has no `Teko/telegram` or `Teko/calendar` entry.
 - [ ] Settings has no Conversations tab; saying "what did I miss" or "send me my CV" gets no catch-up and no phone upload.
 - [ ] On your phone: WhatsApp > Linked devices still lists the old Teko session until you log it out there (Teko can't do that for you).
+
+## Hardening and memory (0.56.0)
+- [ ] Kumo drop: drop a file on Shred and let the undo window end: it is in the Recycle Bin under its own name and can be restored. With the undo set to Off, the same at once.
+- [ ] Kumo drop: drag a file, let go on Tidy or Zip: it still works (Teko now only acts on what was really dragged).
+- [ ] Ask with nothing selected: "open PowerShell and type dir": Teko says it does not open command windows. In an open PowerShell window, an Ask job that would type there hands it back.
+- [ ] Start Teko, open Settings from the tray, close it: Teko is still in the tray (it used to quit).
+- [ ] Open Finder and chat, close them, wait 11 minutes: Task Manager shows Teko's WebView2 processes gone and Teko near 60-90 MB; Finder and chat still open normally after.
+- [ ] `%APPDATA%\Teko\teko.log` lines start with a date; the file rolls over to `teko.log.1` past 1 MB.

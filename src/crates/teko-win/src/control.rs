@@ -20,7 +20,7 @@ use windows::Win32::System::Shutdown::LockWorkStation;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Shell::{
     SHFileOperationW, ShellExecuteW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT,
-    FO_DELETE, SHFILEOPSTRUCTW,
+    FOF_WANTNUKEWARNING, FO_DELETE, SHFILEOPSTRUCTW,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -648,19 +648,28 @@ fn open_address(url: &str) -> Plain<()> {
     shell_open(url, None)
 }
 
+const SHELL_REFUSED: &str = "I don't open command windows: typed words run as commands there.";
+
 /// Opens an app, a web address or a settings page. Returns what was opened, in words.
 pub fn open(target: &str) -> Plain<String> {
     match classify(target)? {
         Target::Address(a) => open_address(&a).map(|_| format!("Opened {target}")),
         Target::Alias(a) => shell_open(a, None).map(|_| format!("Opened {target}")),
         Target::App(name) => {
+            if teko_core::command::is_shell(&name) {
+                return Err(SHELL_REFUSED.into());
+            }
             let shortcuts = start_menu_shortcuts();
             let best = shortcuts
                 .iter()
-                .map(|(n, p)| (match_score(n, &name), n.len(), p))
-                .filter(|(s, _, _)| *s > 0)
-                .max_by_key(|(s, len, _)| (*s, std::cmp::Reverse(*len)));
-            if let Some((_, _, path)) = best {
+                .map(|(n, p)| (match_score(n, &name), n.len(), n, p))
+                .filter(|(s, _, _, _)| *s > 0)
+                .max_by_key(|(s, len, _, _)| (*s, std::cmp::Reverse(*len)));
+            if let Some((_, _, found, path)) = best {
+                // A loose name ("shell") can match "Windows PowerShell": check what was found too.
+                if teko_core::command::is_shell(found) {
+                    return Err(SHELL_REFUSED.into());
+                }
                 return shell_open(&path.to_string_lossy(), None).map(|_| format!("Opened {name}"));
             }
             let exe = name.to_lowercase().replace(' ', "");
@@ -895,7 +904,14 @@ pub fn recycle(paths: &[PathBuf]) -> Plain<()> {
     let mut op = SHFILEOPSTRUCTW {
         wFunc: FO_DELETE,
         pFrom: PCWSTR(wide.as_ptr()),
-        fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT).0 as u16,
+        // WANTNUKEWARNING: with NOCONFIRMATION alone, something the Recycle Bin can't take (a
+        // network drive, a file too big) would be deleted for good without a word.
+        fFlags: (FOF_ALLOWUNDO
+            | FOF_NOCONFIRMATION
+            | FOF_NOERRORUI
+            | FOF_SILENT
+            | FOF_WANTNUKEWARNING)
+            .0 as u16,
         ..Default::default()
     };
     let code = unsafe { SHFileOperationW(&mut op) };

@@ -208,8 +208,9 @@ pub fn protected_title(title: &str) -> bool {
     PROTECTED_TITLES.iter().any(|w| t.contains(w))
 }
 
-/// Page or window titles that mean money or credentials are involved: nothing is typed or pressed there.
-const PROTECTED_TITLES: [&str; 14] = [
+/// Page or window titles that mean money or credentials are involved, or a shell where typed
+/// words run as commands: nothing is typed or pressed there.
+const PROTECTED_TITLES: [&str; 22] = [
     "bank",
     "paypal",
     "checkout",
@@ -224,7 +225,48 @@ const PROTECTED_TITLES: [&str; 14] = [
     "sign in",
     "log in",
     "login",
+    "powershell",
+    "command prompt",
+    "cmd.exe",
+    "terminal",
+    "registry editor",
+    "wsl",
+    "bash",
+    "ubuntu",
 ];
+
+/// Shells and system tools, where typed words run as commands. Teko never opens them by name
+/// (voice, Ask): a page or a document could talk the AI into it.
+pub fn is_shell(name: &str) -> bool {
+    let n = name.to_lowercase();
+    let words: Vec<&str> = n
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    const WORDS: [&str; 17] = [
+        "powershell",
+        "pwsh",
+        "cmd",
+        "terminal",
+        "wt",
+        "regedit",
+        "wsl",
+        "bash",
+        "ubuntu",
+        "debian",
+        "wscript",
+        "cscript",
+        "mshta",
+        "python",
+        "pythonw",
+        "node",
+        "conhost",
+    ];
+    words.iter().any(|w| WORDS.contains(w))
+        || n.contains("command prompt")
+        || n.contains("registry editor")
+        || n.contains("windows powershell")
+}
 
 /// Programs where typing is the same as running something: never typed into or pressed.
 const SHELLS: [&str; 11] = [
@@ -1106,6 +1148,44 @@ mod tests {
         assert_eq!(p.steps[1].risk(), Risk::Ask);
         assert_eq!(p.steps[2].risk(), Risk::Safe);
         assert!(Plan::from_calls(&[heard(), call("meeting", json!({"action": "pause"}))]).is_err());
+    }
+
+    #[test]
+    fn shells_are_never_opened_and_their_windows_stay_the_persons() {
+        for n in [
+            "PowerShell",
+            "Windows PowerShell ISE",
+            "pwsh",
+            "cmd",
+            "Command Prompt",
+            "Terminal",
+            "wt.exe",
+            "Registry Editor",
+            "regedit",
+            "Ubuntu",
+            "Git Bash",
+            "Python 3.12",
+        ] {
+            assert!(is_shell(n), "{n}");
+        }
+        for n in [
+            "Word",
+            "Spotify",
+            "Calculator",
+            "Notepad",
+            "WhatsApp",
+            "Visual Studio Code",
+        ] {
+            assert!(!is_shell(n), "{n}");
+        }
+        for t in [
+            "Windows PowerShell",
+            "Administrator: Command Prompt",
+            r"C:\WINDOWS\system32\cmd.exe",
+            "Terminal",
+        ] {
+            assert!(protected_title(t), "{t}");
+        }
     }
 
     #[test]

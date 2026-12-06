@@ -523,6 +523,9 @@ fn drive(
                 (Act::Command(t), _) => return End::Command(t.clone()),
                 (Act::Guide(t), _) => return End::Guide(t.clone()),
                 (Act::Combo(keys), _) => {
+                    if yours_now(h) {
+                        return End::Notice(YOURS.into());
+                    }
                     d.show(n, step, el.as_ref(), frame, anchor.unwrap_or((0, 0)));
                     sfx::play(app, Sfx::Key);
                     if let Err(e) = control::press_keys(h, keys) {
@@ -537,12 +540,18 @@ fn drive(
                 }
                 (Act::Type { text, .. }, None) if free => {
                     // No box named: type where the cursor already is.
+                    if yours_now(h) {
+                        return End::Notice(YOURS.into());
+                    }
                     d.show(n, step, None, frame, anchor.unwrap_or((0, 0)));
                     if let Err(e) = control::type_text(h, text) {
                         return End::Notice(e);
                     }
                 }
                 (Act::Key(keys), _) => {
+                    if yours_now(h) {
+                        return End::Notice(YOURS.into());
+                    }
                     d.show(n, step, el.as_ref(), frame, anchor.unwrap_or((0, 0)));
                     sfx::play(app, Sfx::Key);
                     if let Err(e) = control::press_keys(h, keys) {
@@ -991,6 +1000,17 @@ fn perch(app: &AppHandle, style: Style, frame: Option<(i32, i32, i32, i32)>) {
     });
     pebble::fly(app, at);
 }
+
+/// Keys and typing with no named box land in whatever window is in front now, which may not be
+/// the one Teko read: a bank, sign-in or command window there stays the person's.
+fn yours_now(h: isize) -> bool {
+    [foreground::get(), h]
+        .into_iter()
+        .any(|w| w != 0 && teko_core::command::protected_title(&foreground::title(w)))
+}
+
+const YOURS: &str =
+    "This window is yours: I don't type or press keys in it. Carry on there yourself.";
 
 /// What one look at the window found: the window, its title, its rectangle (x, y, w, h), the
 /// controls the AI may name, and the AI's reply.

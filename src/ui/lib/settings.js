@@ -39,7 +39,7 @@ function fill() {
   $("tts-speed-value").textContent = t("set.tts_speed.value", { speed: cur.tts_speed ?? 1 });
   $("read_answers").checked = cur.read_answers ?? false;
   $("provider_fallback").checked = cur.provider_fallback ?? true;
-  $("read_along").checked = cur.read_along ?? true;
+  $("read_along").checked = cur.read_along ?? false;
   $("guide_enabled").checked = cur.guide_enabled ?? true;
   $("guide_voice").checked = cur.guide_voice ?? false;
   for (const b of document.querySelectorAll("#guide_mode [data-mode]")) {

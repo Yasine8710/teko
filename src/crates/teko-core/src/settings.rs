@@ -201,7 +201,7 @@ impl Default for Settings {
             tts_voice: String::new(),
             tts_speed: 1.0,
             read_answers: false,
-            read_along: true,
+            read_along: false,
             guide_enabled: true,
             guide_voice: false,
             guide_mode: "ask".into(),

@@ -159,6 +159,11 @@ pub fn downloads_folder() -> Option<PathBuf> {
     known_folder(&FOLDERID_Downloads)
 }
 
+/// The Documents folder, where Windows really keeps it (OneDrive backup moves it).
+pub fn documents_folder() -> Option<PathBuf> {
+    known_folder(&FOLDERID_Documents)
+}
+
 pub(crate) fn known_folder(id: &GUID) -> Option<PathBuf> {
     unsafe {
         let p = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok()?;

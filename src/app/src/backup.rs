@@ -31,10 +31,7 @@ fn read(text: &str) -> Result<backup::Backup, String> {
 pub fn backup_export(app: AppHandle) -> Result<String, String> {
     let lines = crate::memory::lines()?;
     let text = backup::export(&current(&app), &lines, env!("CARGO_PKG_VERSION"));
-    // shortcut: plain %USERPROFILE%\Documents; a Documents folder moved elsewhere (OneDrive) is
-    // not followed. Upgrade to SHGetKnownFolderPath if people report it.
-    let dir = std::env::var_os("USERPROFILE")
-        .map(|h| std::path::PathBuf::from(h).join("Documents"))
+    let dir = teko_win::search::documents_folder()
         .filter(|d| d.is_dir())
         .unwrap_or_else(std::env::temp_dir);
     let path = dir.join(format!("Teko backup {}.json", today()));

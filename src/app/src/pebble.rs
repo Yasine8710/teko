@@ -245,7 +245,7 @@ pub struct MascotPreview {
 
 #[tauri::command]
 pub fn mascot_previews() -> Vec<MascotPreview> {
-    Mascot::ALL
+    Mascot::SHOWN
         .into_iter()
         .map(|m| MascotPreview {
             id: m.id(),

@@ -14,7 +14,7 @@ from test_bubble import LANG_FAKE, OPEN, OUT, STUB, serve, take_violations, wait
 
 DEFAULTS = {
     "dock": "bottom_right", "show_pebble": True, "shortcut": "Ctrl+Alt+Space",
-    "tts_voice": "", "tts_speed": 1.0, "read_answers": False, "read_along": True, "guide_enabled": True, "guide_voice": False, "guide_mode": "ask", "guide_style": "comet", "guide_text": "stream",
+    "tts_voice": "", "tts_speed": 1.0, "read_answers": False, "read_along": False, "guide_enabled": True, "guide_voice": False, "guide_mode": "ask", "guide_style": "comet", "guide_text": "stream",
     "chat_shortcut": "Alt+Q", "speak_shortcut": "Ctrl+Alt+R", "translate_shortcut": "Ctrl+Alt+T", "command_shortcut": "Ctrl+Alt+G", "command_enabled": True, "find_shortcut": "Ctrl+Alt+F", "find_enabled": True, "dictate_shortcut": "Ctrl+Alt+M", "dictate_enabled": True, "highlight_shortcut": "Ctrl+Alt+P", "highlight_mouse": "off", "memory_enabled": True, "theme": "system", "actions": {"overrides": {}, "custom": []}, "brook_shortcut": "Ctrl+Alt+J", "brook_folder": "", "brook_connections": 8, "brook_limit_kbps": 0, "brook_watch_clipboard": False,
     "voice_engine": "provider", "provider_voice": "", "sfx_enabled": True, "sfx_volume": 60,
     "pebble_mascot": "kumo", "pebble_life": {"personality": "playful", "custom": [], "energy": 6},
@@ -30,7 +30,7 @@ def _preset(name, on, energy):
 
 MASCOTS = [
     {"id": i, "svg": f'<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="40" fill="{c}"/></svg>'}
-    for i, c in [("kumo", "#eef2ff"), ("pebble", "#b9c6ff"), ("sprout", "#7ddc94"), ("nova", "#ff9142"), ("mochi", "#f3efe2")]
+    for i, c in [("kumo", "#eef2ff"), ("pebble", "#b9c6ff")]
 ]
 
 LIFE_PRESETS = [
@@ -397,16 +397,15 @@ def test_mascot_tiles_show_every_mascot_and_save_the_pick(browser, base):
     s = Settings(browser, base)
     s.tab("pebble")
     ids = s.page.eval_on_selector_all("[data-mascot]", "els => els.map(e => e.dataset.mascot)")
-    assert ids == ["kumo", "pebble", "sprout", "nova", "mochi"]
+    assert ids == ["kumo", "pebble"], "Sprout, Nova and Mochi are hidden for 1.0 (#179)"
     assert s.page.get_attribute('[data-mascot="kumo"]', "aria-checked") == "true"
-    assert s.page.get_attribute('[data-mascot="mochi"]', "aria-checked") == "false"
-    assert s.page.locator('[data-mascot="nova"] svg').count() == 1
-    assert s.text('[data-mascot="sprout"]').startswith("Sprout"), "named in words, not keys"
+    assert s.page.locator('[data-mascot="pebble"] svg').count() == 1
+    assert s.text('[data-mascot="pebble"]').startswith("Pebble"), "named in words, not keys"
     assert "mascot." not in s.text("#mascots")
-    s.page.click('[data-mascot="sprout"]')
-    s.page.wait_for_function("() => document.querySelector('[data-mascot=sprout]').getAttribute('aria-checked') === 'true'")
-    assert s.calls("save_settings")[-1]["new"]["pebble_mascot"] == "sprout"
-    assert s.page.get_attribute('[data-mascot="pebble"]', "aria-checked") == "false"
+    s.page.click('[data-mascot="pebble"]')
+    s.page.wait_for_function("() => document.querySelector('[data-mascot=pebble]').getAttribute('aria-checked') === 'true'")
+    assert s.calls("save_settings")[-1]["new"]["pebble_mascot"] == "pebble"
+    assert s.page.get_attribute('[data-mascot="kumo"]', "aria-checked") == "false"
     s.shot("mascot-tiles.png")
 
 
@@ -822,9 +821,9 @@ def test_voice_settings_save_and_preview(browser, base):
     assert s.text("#tts-speed-value") == "1.5x"
     s.page.check("#read_answers")
     assert s.calls("save_settings")[-1]["new"]["read_answers"] is True
-    assert s.page.is_checked("#read_along"), "the read-along card is on by default"
-    s.page.uncheck("#read_along")
-    assert s.calls("save_settings")[-1]["new"]["read_along"] is False
+    assert not s.page.is_checked("#read_along"), "the read-along card is off by default"
+    s.page.check("#read_along")
+    assert s.calls("save_settings")[-1]["new"]["read_along"] is True
     s.page.click("#tts-preview")
     assert "Teko" in s.calls("preview_speech")[-1]["text"]
     no_raw_keys(s)

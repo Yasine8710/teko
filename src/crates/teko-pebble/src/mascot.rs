@@ -26,6 +26,9 @@ impl Mascot {
         Mascot::Mochi,
     ];
 
+    /// The mascots offered in Settings for 1.0; the others are not checked live yet (#179).
+    pub const SHOWN: [Mascot; 2] = [Mascot::Kumo, Mascot::Pebble];
+
     pub fn id(self) -> &'static str {
         match self {
             Mascot::Pebble => "pebble",
@@ -36,9 +39,9 @@ impl Mascot {
         }
     }
 
-    /// An unknown id (a hand-edited settings file) is Kumo.
+    /// An unknown or hidden id (a hand-edited or older settings file) is Kumo.
     pub fn from_id(id: &str) -> Mascot {
-        Mascot::ALL
+        Mascot::SHOWN
             .into_iter()
             .find(|m| m.id() == id)
             .unwrap_or_default()
@@ -222,9 +225,10 @@ mod tests {
 
     #[test]
     fn ids_round_trip_and_unknown_is_kumo() {
-        for m in Mascot::ALL {
+        for m in Mascot::SHOWN {
             assert_eq!(Mascot::from_id(m.id()), m);
         }
+        assert_eq!(Mascot::from_id("sprout"), Mascot::Kumo, "hidden for 1.0");
         assert_eq!(Mascot::from_id("nope"), Mascot::Kumo);
         assert_eq!(Mascot::from_id(""), Mascot::Kumo);
     }

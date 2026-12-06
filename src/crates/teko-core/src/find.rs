@@ -87,23 +87,29 @@ pub fn kind_exts(kind: &str) -> &'static [&'static str] {
     }
 }
 
-/// Lowercase and drop the common Latin accents, so "résumé" matches "resume". Other scripts
-/// (Arabic, Cyrillic...) are only lowercased.
+/// Lowercase and drop the common Latin accents, so "résumé" matches "resume", also when the
+/// accent is a separate combining mark (names from Macs). Other scripts are only lowercased.
 pub fn fold(s: &str) -> String {
-    s.chars()
-        .flat_map(char::to_lowercase)
-        .map(|c| match c {
-            'à' | 'á' | 'â' | 'ä' | 'ã' | 'å' => 'a',
-            'ç' => 'c',
-            'è' | 'é' | 'ê' | 'ë' => 'e',
-            'ì' | 'í' | 'î' | 'ï' => 'i',
-            'ñ' => 'n',
-            'ò' | 'ó' | 'ô' | 'ö' | 'õ' => 'o',
-            'ù' | 'ú' | 'û' | 'ü' => 'u',
-            'ý' | 'ÿ' => 'y',
-            _ => c,
-        })
-        .collect()
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars().flat_map(char::to_lowercase) {
+        match c {
+            '\u{300}'..='\u{36f}' => {}
+            'à' | 'á' | 'â' | 'ä' | 'ã' | 'å' => out.push('a'),
+            'ç' => out.push('c'),
+            'è' | 'é' | 'ê' | 'ë' => out.push('e'),
+            'ì' | 'í' | 'î' | 'ï' => out.push('i'),
+            'ñ' => out.push('n'),
+            'ò' | 'ó' | 'ô' | 'ö' | 'õ' | 'ø' => out.push('o'),
+            'ù' | 'ú' | 'û' | 'ü' => out.push('u'),
+            'ý' | 'ÿ' => out.push('y'),
+            'ł' => out.push('l'),
+            'œ' => out.push_str("oe"),
+            'æ' => out.push_str("ae"),
+            'ß' => out.push_str("ss"),
+            _ => out.push(c),
+        }
+    }
+    out
 }
 
 impl FindQuery {
@@ -375,6 +381,13 @@ Never invent file names or paths."
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn folding_drops_combining_marks_and_splits_ligatures() {
+        assert_eq!(fold("re\u{301}sume\u{301}"), "resume");
+        assert_eq!(fold("Œuvre"), "oeuvre");
+        assert_eq!(fold("Æsop Straße Łata"), "aesop strasse lata");
+    }
 
     #[test]
     fn a_search_inside_files_asks_for_the_words_and_shows_the_sentence() {

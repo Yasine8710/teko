@@ -48,7 +48,7 @@ Run by the owner on their PC. Tick only after seeing it work. v1.0.0 ships only 
 ## Crash reports (#22)
 - [ ] Settings > Privacy > "Offer to send crash reports" is off on a new install. Turn it on and restart.
 - [ ] After a crash (ask the developer for a build with a test crash), the next start shows "Teko closed unexpectedly" with the report. It has no chat text, key or your user name (the home folder reads %USERPROFILE%).
-- [ ] "Send report" opens a GitHub issue page with the text filled in and sends nothing by itself. (Needs the public teko-releases repo from #23.) "No thanks" deletes the report.
+- [ ] "Send report" opens a GitHub issue page with the text filled in and sends nothing by itself. (Needs Yasine8710/teko to be public.) "No thanks" deletes the report.
 - [ ] With the setting off, a crash leaves no file in %APPDATA%\Teko\crashes.
 
 ## Actions (#30)
@@ -345,7 +345,7 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 
 ## Send feedback (#80)
 - [ ] Settings > About > Send feedback and tray > Send feedback… open a GitHub new-issue page titled Feedback with Teko version, Windows version and the last 50 log lines; your home folder shows as %USERPROFILE%. Nothing is filed until you press Submit.
-- [ ] Opens a new issue on the public Yasine8710/teko-releases (same as crash reports), not a 404.
+- [ ] Opens a new issue on Yasine8710/teko (same as crash reports), not a 404 (needs the repo public).
 
 ## Export and import (#83)
 - [ ] Settings > Privacy > Export: Explorer opens on Documents with "Teko backup <date>.json"; open it in Notepad: no API key, no microphone id.

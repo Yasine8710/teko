@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Teko",
-  "version": "0.54.1",
+  "version": "0.54.2",
   "identifier": "app.teko.desktop",
   "build": {
     "frontendDist": "../ui"
@@ -29,7 +29,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IERBMTdGODkxOThFMTg5OTUKUldTVmllR1lrZmdYMnJkM3BST3BETEV5bklXZktiS01EaUplRXV0aHEyUWNmZ1RENEVRNVNQWTAK",
       "endpoints": [
-        "https://github.com/Yasine8710/teko-releases/releases/latest/download/latest.json"
+        "https://github.com/Yasine8710/teko/releases/latest/download/latest.json"
       ],
       "windows": {
         "installMode": "passive"

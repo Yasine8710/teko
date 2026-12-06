@@ -61,8 +61,6 @@ struct Run {
     pebble: Rect,
     /// Everything the page has been told, so a page that loads late can catch up.
     log: Vec<(String, Value)>,
-    /// Asked from the phone (Telegram): its question and result go back there too.
-    phone: bool,
 }
 
 static RUN: Mutex<Option<Run>> = Mutex::new(None);
@@ -81,61 +79,13 @@ fn settings(app: &AppHandle) -> teko_core::settings::Settings {
 }
 
 fn emit(app: &AppHandle, id: u64, event: &str, payload: Value) {
-    let mut phone = false;
     if let Some(r) = run().as_mut().filter(|r| r.id == id) {
         // The level and the live words are redrawn many times a second: not worth replaying.
         if !matches!(event, "agent://level" | "agent://partial") {
             r.log.push((event.to_string(), payload.clone()));
         }
-        phone = r.phone;
-    }
-    if phone {
-        to_phone(app, event, &payload);
     }
     let _ = app.emit_to(LABEL, event, payload);
-}
-
-/// An order from the phone: its question (with Yes/No buttons) and its end go back there.
-fn to_phone(app: &AppHandle, event: &str, payload: &Value) {
-    let (words, ask) = match (event, payload["state"].as_str()) {
-        ("agent://ask", _) => {
-            let items: Vec<String> = payload["items"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(|i| {
-                    format!(
-                        "{}\n{}",
-                        i["title"].as_str().unwrap_or(""),
-                        i["detail"].as_str().unwrap_or("")
-                    )
-                })
-                .collect();
-            (items.join("\n\n"), true)
-        }
-        ("agent://result", _) => (payload["text"].as_str().unwrap_or("").to_string(), false),
-        ("agent://state", Some("refused" | "stopped" | "notice")) => {
-            (payload["text"].as_str().unwrap_or("").to_string(), false)
-        }
-        _ => return,
-    };
-    if words.trim().is_empty() {
-        return;
-    }
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        let buttons = [
-            teko_core::convo::Button {
-                label: "Yes",
-                data: "agent:yes",
-            },
-            teko_core::convo::Button {
-                label: "No",
-                data: "agent:no",
-            },
-        ];
-        let _ = crate::telegram::notify(&app, &words, if ask { &buttons[..] } else { &[] }).await;
-    });
 }
 
 fn state(app: &AppHandle, id: u64, state: &str, text: &str) {
@@ -286,17 +236,6 @@ fn next_id() -> u64 {
 /// card, plan and steps as the voice command, planned from the typed words, for the window
 /// `target` the person was using when they opened the menu. Any provider can plan from words.
 pub fn from_text(app: &AppHandle, text: String, target: isize) {
-    begin_text(app, text, target, false);
-}
-
-/// The paired phone wrote an order to the Telegram bot (#122): the same plan as typed words,
-/// for the window in front now; a question gets Yes/No buttons there and the result goes back.
-pub fn from_phone(app: &AppHandle, text: String) {
-    log("agent: an order came from the phone");
-    begin_text(app, text, foreground::get(), true);
-}
-
-fn begin_text(app: &AppHandle, text: String, target: isize, phone: bool) {
     // Read the window while the AI plans: a Do it for me that follows starts sooner.
     crate::guide::prefetch(target, true);
     let s = settings(app);
@@ -313,7 +252,6 @@ fn begin_text(app: &AppHandle, text: String, target: isize, phone: bool) {
         decide: None,
         pebble: pebble_rect,
         log: Vec::new(),
-        phone,
     });
     match window(app) {
         Ok(w) => {
@@ -361,7 +299,6 @@ fn start(app: &AppHandle) {
         decide: None,
         pebble: pebble_rect,
         log: Vec::new(),
-        phone: false,
     });
     match window(app) {
         Ok(w) => {
@@ -1097,16 +1034,6 @@ fn run_step(
             let first = paths.first().ok_or("I lost track of the file.")?;
             match action {
                 FileAction::Open => control::open_file(first),
-                FileAction::Send => {
-                    tauri::async_runtime::block_on(crate::telegram::send_document(app, first))?;
-                    Ok(format!(
-                        "Sent {} to your phone",
-                        first
-                            .file_name()
-                            .and_then(|n| n.to_str())
-                            .unwrap_or("the file")
-                    ))
-                }
                 FileAction::Reveal => control::reveal(first),
                 FileAction::Rename => {
                     let u = control::rename(first, new_name.as_deref().unwrap_or_default())?;
@@ -1165,12 +1092,6 @@ fn run_step(
             crate::guide::begin(app, target, goal.clone(), mode);
             Ok("Showing you how".into())
         }
-        Step::TakeOver {
-            app: id,
-            contact,
-            goal,
-        } => crate::convo::take_over(app, id, contact, goal),
-        Step::CatchUp => crate::convo::catch_up(app),
         Step::Heard(_) | Step::Refuse(_) => Ok(String::new()),
     }
 }

@@ -492,25 +492,8 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Moving the mouse or Esc stops Teko at once. A bank, PayPal or sign-in page stays yours: Teko points and waits.
 - [ ] 0.31.1: after you press Enter in Ask, Teko's first move comes in about 1 s ("Looking at your screen" barely shows). Ask "summarize this page" on a web page: Teko takes one extra look with a picture (a few seconds) and answers.
 
-## Conversations (0.32.0-0.33.0, #110)
-- [ ] Settings > Conversations: the switch is off by default; turned on, each of WhatsApp, Instagram, Messenger and Telegram has its own switch and a Sign in button that opens the app's own page; signed in, the row says so.
-- [ ] Telegram phone link: paste a bot token, Teko checks it, send /start <code> to the bot, the row says "Your phone is linked"; Send a test reaches the phone.
-- [ ] A new message from someone in a chat Teko has never held: the card asks (I'll answer, Let Teko reply, Later) and the phone gets the same question with buttons; nothing is sent before a yes.
-- [ ] After Let Teko reply, Teko answers in about a second, the first message carries the note, and the next messages come without a new knock.
-- [ ] You type in that chat yourself (in the app or on the phone): Teko hands it back and stops writing there. Stop on the pill stops every chat at once.
-- [ ] Answer the Telegram notification with words: Teko sends exactly those words, once, then lets go of the chat.
-- [ ] Voice command: "let Teko talk with <a contact> on WhatsApp": the card asks for a yes, then Teko holds that chat and answers new messages. A name two chats share asks "Which one"; an unknown name says to open the chat once first.
-- [ ] Ask with nothing selected, "take over my chat with <a contact> on Instagram": handed to the voice command card, same as above.
-- [ ] Telegram Web K and Messenger, signed in: the open chat's name and lines are read right, mine on my side, and a sent reply leaves the box (these selectors were only checked on test pages).
-- [ ] No app window shows in the taskbar or on screen while Teko watches; message text never appears in the log.
-
-## Catch-up: what did I miss (0.34.0, #119)
-- [ ] With Conversations on and two apps signed in, get a message on each, then say "what did I miss": the voice card shows one line per person (who, which app, what they want), and the same text reaches the phone.
-- [ ] After the catch-up, those chats still show as unread in WhatsApp/Instagram (Teko did not open them).
-- [ ] No unread chats: "Nothing new in your chats." Conversations off: Teko says to turn them on. Ask "any new messages?" with nothing selected does the same through the voice command.
-
 ## Voice reminders (0.35.0, #120)
-- [ ] Say "remind me to drink water in 2 minutes": the card says "I'll remind you: drink water in 2 min"; 2 minutes later a chime, Kumo reacts, a Windows notification "Teko reminder", and the phone gets "Reminder: drink water" when linked.
+- [ ] Say "remind me to drink water in 2 minutes": the card says "I'll remind you: drink water in 2 min"; 2 minutes later a chime, Kumo reacts, a Windows notification "Teko reminder".
 - [ ] Say "remind me to call Karim at <a time 3 minutes from now>": it fires at that minute, once.
 - [ ] Say "when I open Notepad, remind me to write the list": nothing until Notepad comes to the front, then it fires once.
 - [ ] Settings > Voice > Reminders lists the waiting ones (time in your language, "When Notepad is open"); Delete removes one and it never fires. Quit and restart Teko: waiting reminders are still there and still fire.
@@ -519,19 +502,7 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Say "take notes of this meeting": the card asks for a yes (and says to tell the others); after yes a red pill "Teko is taking notes" with a running clock sits at the top centre, over every window, and never takes the keyboard.
 - [ ] Play a video with speech for 2-3 minutes and say a few sentences yourself; press Stop on the pill: it says "Stopping...", disappears, and a notification says the notes are in Chat.
 - [ ] Alt+Q: a new chat named after the meeting holds the transcript ("Others" for the video, "You" for your words) and notes with Summary, Decisions and Action items; a follow-up question about the meeting works.
-- [ ] With the Telegram link on, the phone gets the title and the first summary line. Saying "stop the notes" instead of pressing Stop does the same. A meeting where nobody speaks gives "Teko heard nobody speak" and no chat.
-
-## Phone remote (0.37.0, #122)
-- [ ] With the phone linked, write "set the volume to 20" to the bot: the PC volume changes and the phone gets the result.
-- [ ] Write "send me my CV" (or a file name you have): the phone gets "Send CV.pdf to your phone?" with Yes and No; Yes sends the file as a document; No sends nothing and says so.
-- [ ] Write "lock the PC": it locks. A file over 45 MB is refused with a clear message.
-- [ ] Reply to an old "conversation done" notification: nothing runs. A reply to a chat notification still goes to that chat.
-
-## Conversation rules (0.38.0, #123)
-- [ ] Settings > Conversations > Who Teko answers: add WhatsApp "<a contact>" Always answer. A new message from them: no card, Teko answers at once.
-- [ ] Add another contact as Never answer: their message brings no card and no reply until you read it yourself.
-- [ ] Set quiet hours around the current time: someone new writes and Teko answers without asking (a Never contact still gets nothing).
-- [ ] Set the daily summary 2 minutes from now after a conversation Teko finished: the phone gets "Today Teko handled 1 conversation" with its summary, once.
+- [ ] Saying "stop the notes" instead of pressing Stop does the same. A meeting where nobody speaks gives "Teko heard nobody speak" and no chat.
 
 ## Routines (0.39.0, #124)
 - [ ] Ask "open Notepad and write a shopping list with 3 items"; when done, say "save that as shopping list": Teko says it saved it.
@@ -551,40 +522,14 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 
 ## Focus time (0.42.0, #127)
 - [ ] Say "focus for 2 minutes": a green pill "Focus time" counts down at the top centre.
-- [ ] Have someone write to you on a Conversations app meanwhile: no card and no phone message. When the time ends: chime, a notification "1 chat waited for you", then the card.
-- [ ] "stop focus" (or Stop on the pill) ends it at once without the chime; held cards show.
+- [ ] When the time ends: chime and a notification "Focus time is over."
+- [ ] "stop focus" (or Stop on the pill) ends it at once without the chime.
 
 ## First-run tour (0.43.0, #130)
 - [ ] Settings > About > Tutorial, go through the practice: four tour cards follow, each with your shortcut as keys; Try it on the Finder card opens Finder; Skip the tour jumps to "You're all set".
 - [ ] Arabic and dark theme: the cards read right to left and stay readable.
 
-## Conversations: broken page detection (0.44.0, #142)
-- [ ] With a Conversations app on, break its page for Teko (for a developer: change a selector in its adapter in a test build): after about a minute a notification and the phone say "<App> changed and Teko can't read it any more"; restore it and "<App> works again for Teko" follows.
-
-## Conversations pace (0.45.0, #143)
-- [ ] (Developer, test account) Lower `hourly_cap` in a test build to 2, let Teko answer three messages on Instagram: the third waits and the phone says Teko reached its limit; a reply typed on the card still goes.
-
-## Conversations: /stop from the phone (0.46.0, #144)
-- [ ] While Teko holds one or more chats, send "/stop" to the Teko bot on Telegram: the pill goes away and the phone says "Stopped. Teko let go of N chats."; with none held it says Teko wasn't talking in any chat.
-
-## Conversations: draft mode (0.47.0, #145)
-- [ ] Turn on "Ask before each reply", let someone write: the phone shows Teko's reply with Send and nothing goes out; tap Send and it goes. Next time change it in the card's box and press Enter: the changed words go.
-
-## Conversations: log (0.48.0, #146)
-- [ ] After Teko handles a chat, Settings > Conversations > "What Teko said for you" shows it with the summary and the messages; Delete removes it, Delete all empties the list, and it survives a restart.
-
-## Conversations: style per person (0.49.0, #147)
-- [ ] Give one contact a style very unlike the global one (for example "formal, French"), let Teko answer them and someone else: each chat follows its own style.
-
-## Conversations: memory per contact (0.50.0, #148)
-- [ ] Let Teko agree something small with a contact (for example "I'll bring the charger"), end it, then have them ask about it later: Teko's reply stays consistent. Delete that row in the log and ask again: Teko no longer knows.
-
-## Conversations: calendar (0.51.0, #149)
-- [ ] Link the Google or Outlook private iCal address in Settings > Conversations: the toast counts this week's busy times. Ask Teko (from another account) "are you free <a busy time>?" and "<a free time>?": it answers from the calendar and never accepts; the phone gets the question.
-
-## Conversations: voice notes and photos (0.52.0, #150)
-- [ ] In each app, while Teko holds a chat, receive a voice note: the log says it was understood and Teko answers what was said. Receive a photo with and without a caption: Teko answers about it. Turn the switch off: Teko no longer reads them.
-- [ ] The voice note play-button selector of each adapter (`S.voice`) matches the live page.
-
-## Conversations: groups (0.53.0, #151)
-- [ ] In each app, a group message without a mention: no knock, no answer. Set the group to "Always answer", get mentioned or replied to: Teko answers once and lets go. Check `group` and `mentioned` are true in unread() on the live pages (WhatsApp, Messenger, Instagram selectors are guesses).
+## Conversations removed (0.55.0)
+- [ ] On a PC that had Conversations on, start 0.55.0: `%APPDATA%\Teko\convo` and `conversations.json` are gone, and Credential Manager has no `Teko/telegram` or `Teko/calendar` entry.
+- [ ] Settings has no Conversations tab; saying "what did I miss" or "send me my CV" gets no catch-up and no phone upload.
+- [ ] On your phone: WhatsApp > Linked devices still lists the old Teko session until you log it out there (Teko can't do that for you).

@@ -1,6 +1,5 @@
 //! Voice reminders (`teko_core::remind`): kept in `%APPDATA%\Teko\reminders.json`, checked every
-//! few seconds; a due one chimes, shows a Windows notification and goes to the phone when the
-//! Telegram link is on.
+//! few seconds; a due one chimes, shows a Windows notification.
 
 use crate::log;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
@@ -155,10 +154,6 @@ fn fire(app: &AppHandle, r: &Reminder) {
         .title("Teko reminder")
         .body(&r.text)
         .show();
-    let (app, words) = (app.clone(), format!("Reminder: {}", r.text));
-    tauri::async_runtime::spawn(async move {
-        let _ = crate::telegram::notify(&app, &words, &[]).await;
-    });
 }
 
 /// Settings > Voice > Reminders: the reminders waiting, soonest first (app ones last).

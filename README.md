@@ -50,7 +50,7 @@ Teko lives in your system tray and appears only when you call it. Kumo, a small 
 
 - **Real actions:** open apps and folders, change the volume, press keys, find and move files, create folders and write files.
 - **Routines:** after Ask does a job, say "save that as weekly report". Later "do my weekly report" runs it again, and "run it every day at 9" schedules it.
-- **Reminders:** "remind me to call Karim at 6" or "when I open VS Code, show my todo". They chime on the PC, reach your phone if it is linked, and are listed in Settings > Voice.
+- **Reminders:** "remind me to call Karim at 6" or "when I open VS Code, show my todo". They chime on the PC and are listed in Settings > Voice.
 - **You stay in control:** anything risky, like deleting files, waits for one OK (<kbd>Enter</kbd> to go, <kbd>Esc</kbd> to cancel). Most commands can be undone, and <kbd>Esc</kbd> stops a command at any time.
 - **Guide mode:** say "show me how to…" and Teko points at the right control on your screen, one step at a time, or clicks the safe ones for you while you watch.
 
@@ -100,9 +100,7 @@ Teko lives in your system tray and appears only when you call it. Kumo, a small 
 | **Dictation** | Hold <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>M</kbd>, speak, and clean text is typed into the app you are in. |
 | **Screen tools** | Copy the text of any area (OCR), or highlight something on screen and ask about it (<kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>P</kbd>). |
 | **Read aloud** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>R</kbd> reads the selection with a read-along card. <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>T</kbd> translates it first. |
-| **Conversations** | Hand a WhatsApp, Instagram, Messenger or Telegram chat to Teko ("let Teko talk with Sara on WhatsApp"). It asks before taking a new chat, answers as you, and hands back the moment you write or press Stop. Ask "what did I miss?" for a short summary of your unread chats. Set people Teko always or never answers, quiet hours when it answers everyone, and a daily summary on your phone. Off by default (Settings > Conversations). |
-| **Phone remote** | With your phone linked (Settings > Conversations), write orders to your Telegram bot: "lock the PC", "send me my CV", "set the volume to 20". Anything risky asks Yes or No there first, and the result comes back. |
-| **Focus time** | "Focus for 45 minutes": a calm pill shows the time left, Teko keeps its chat cards until it ends, then tells you who wrote. |
+| **Focus time** | "Focus for 45 minutes": a calm pill shows the time left, and Teko chimes when it ends. |
 | **Meeting notes** | Say "take notes of this meeting": after your OK, Teko records your microphone and the call's sound (a red pill shows it), then writes a summary, decisions and action items into Chat. |
 | **Memory** | Teach Kumo short lines, like your tone or how you sign emails. Only the ones that fit go into a request. |
 | **Mascots** | Kumo (default), Pebble, Sprout, Nova and Mochi, each with moods, blinks and gestures. |
@@ -155,7 +153,6 @@ Every shortcut can be changed in **Settings > General**.
 - **Local history.** Chats, history and memory stay on your PC. Chat history has a one-click wipe, and memories can be deleted one by one.
 - **Screen access only on request.** The screen is read only when you start a screen action, and the image goes only to your provider.
 - **Your OK for risky actions.** Voice commands never delete or change files without asking.
-- **Chats only on your yes.** Teko writes in a WhatsApp, Instagram, Messenger or Telegram chat only after you hand it over or say yes on its card or by phone. Message text is never logged.
 - **Meeting notes only when you start them.** A red pill stays on screen while Teko records; the audio is written down by your AI provider (or whisper on this PC) and never saved as sound.
 - **No analytics.** Crash reports are opt-in and never sent without a click.
 

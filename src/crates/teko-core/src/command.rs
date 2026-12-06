@@ -54,8 +54,6 @@ pub enum FileAction {
     Reveal,
     Rename,
     Recycle,
-    /// Send the file to the person's phone through the Telegram link.
-    Send,
 }
 
 /// Where a new folder goes.
@@ -138,15 +136,6 @@ pub enum Step {
     OpenFolder(Opener),
     /// Show a page of the command's folder as a website on this PC only (127.0.0.1).
     Serve(String),
-    /// Hand one chat to Teko: it carries the conversation as the person, in the background
-    /// (conversation takeover). `app` is a `convo::APPS` id; `goal` may be empty.
-    TakeOver {
-        app: &'static str,
-        contact: String,
-        goal: String,
-    },
-    /// Say what the person missed in their chats (the unread ones, never opened).
-    CatchUp,
     Refuse(String),
 }
 
@@ -349,7 +338,6 @@ impl Step {
                     "reveal" => FileAction::Reveal,
                     "rename" => FileAction::Rename,
                     "recycle" => FileAction::Recycle,
-                    "send" => FileAction::Send,
                     _ => return invalid("file action"),
                 };
                 let new_name = if action == FileAction::Rename {
@@ -429,7 +417,6 @@ impl Step {
                 Some("stop") => Step::Meeting(false),
                 _ => return invalid("meeting action"),
             },
-            "catch_up" => Step::CatchUp,
             "remind" => {
                 let at = a["at"]
                     .as_str()
@@ -517,17 +504,6 @@ impl Step {
                 }
                 Step::Serve(page)
             }
-            "take_over" => Step::TakeOver {
-                app: match a["app"].as_str().and_then(crate::convo::app_named) {
-                    Some(x) => x.id,
-                    None => return invalid("take_over app"),
-                },
-                contact: text_arg(a, "contact", 80)?,
-                goal: a["goal"]
-                    .as_str()
-                    .map(|g| g.trim().chars().take(200).collect())
-                    .unwrap_or_default(),
-            },
             "refuse" => Step::Refuse(text_arg(a, "reason", 300)?),
             other => return Err(PlanError::Invalid(format!("unknown function {other}"))),
         })
@@ -563,9 +539,9 @@ impl Step {
     /// Does this step need the person's OK, and why.
     pub fn risk(&self) -> Risk {
         match self {
-            // The file leaves the PC (Telegram), or goes to the Recycle Bin.
+            // The file goes to the Recycle Bin.
             Step::Files {
-                action: FileAction::Recycle | FileAction::Send,
+                action: FileAction::Recycle,
                 ..
             } => Risk::Ask,
             Step::Window(WindowAction::Close) => Risk::Ask,
@@ -573,8 +549,6 @@ impl Step {
             // Typed text goes wherever the cursor is, possibly to another person.
             Step::TypeText(t) if t.chars().count() > 200 => Risk::Ask,
             Step::Keys(k) if k.ends_with("enter") || k.contains("delete") => Risk::Ask,
-            // Teko writes to another person as the person.
-            Step::TakeOver { .. } => Risk::Ask,
             // Recording a call, other people included.
             Step::Meeting(true) => Risk::Ask,
             _ => Risk::Safe,
@@ -625,7 +599,6 @@ impl Step {
                     format!("Rename “{query}” to {}", new_name.as_deref().unwrap_or(""))
                 }
                 FileAction::Recycle => format!("Move “{query}” to the Recycle Bin"),
-                FileAction::Send => format!("Send “{query}” to your phone"),
             },
             Step::Timer { seconds, label } => format!(
                 "Timer {}{}",
@@ -659,7 +632,6 @@ impl Step {
             },
             Step::Meeting(true) => "Take notes of this meeting".into(),
             Step::Meeting(false) => "Stop the meeting notes".into(),
-            Step::CatchUp => "Tell you what you missed in your chats".into(),
             Step::Remind {
                 text,
                 at,
@@ -672,14 +644,6 @@ impl Step {
                 _ => format!("Remind you: {text}"),
             },
             Step::Highlight => "Mark something on screen".into(),
-            Step::TakeOver { app, contact, goal } => {
-                let on = crate::convo::app(app).map_or("the app", |a| a.name);
-                if goal.is_empty() {
-                    format!("Let Teko talk with {contact} on {on}")
-                } else {
-                    format!("Let Teko talk with {contact} on {on}: {goal}")
-                }
-            }
             Step::Guide { goal, teko: false } => format!("Show you how: {goal}"),
             Step::Guide { goal, teko: true } => format!("Do it for you: {goal}"),
             Step::Folder { place, name } => format!(
@@ -982,7 +946,7 @@ pub fn prepare(
             ));
         }
         let chosen: Vec<String> = match action {
-            FileAction::Open | FileAction::Reveal | FileAction::Send => vec![hits[0].clone()],
+            FileAction::Open | FileAction::Reveal => vec![hits[0].clone()],
             FileAction::Rename => {
                 let exact: Vec<&String> = hits
                     .iter()
@@ -1017,23 +981,13 @@ pub fn prepare(
             } else {
                 format!("{} files", names.len())
             };
-            ask.push(if *action == FileAction::Send {
-                Ask {
-                    step: i,
-                    title: format!("Send {} to your phone?", names.join(", ")),
-                    detail:
-                        "It goes through Telegram to the phone linked in Settings > Conversations."
-                            .into(),
-                }
-            } else {
-                Ask {
-                    step: i,
-                    title: format!("Move {how_many} to the Recycle Bin?"),
-                    detail: format!(
-                        "{}. They go to the Recycle Bin; you can bring them back from there.",
-                        names.join(", ")
-                    ),
-                }
+            ask.push(Ask {
+                step: i,
+                title: format!("Move {how_many} to the Recycle Bin?"),
+                detail: format!(
+                    "{}. They go to the Recycle Bin; you can bring them back from there.",
+                    names.join(", ")
+                ),
             });
         }
         files[i] = chosen;
@@ -1044,9 +998,6 @@ pub fn prepare(
 fn risk_detail(step: &Step) -> String {
     match step {
         Step::Meeting(true) => "Teko records your microphone and what the PC plays until you press Stop, then writes notes into Chat. Tell the others you are taking notes.".into(),
-        Step::TakeOver { contact, .. } => format!(
-            "Teko writes to {contact} as you until the conversation ends, you write in it yourself, or you press Stop."
-        ),
         Step::Window(WindowAction::Close) => {
             "Anything not saved in that window may be lost.".into()
         }
@@ -1075,13 +1026,12 @@ pub fn declarations() -> Value {
         {"name": "type_text", "description": "Type text into the focused field.", "parameters": {"type": "object", "properties": {"text": s("the text")}, "required": ["text"]}},
         {"name": "press", "description": "Press a button, menu item, tab or link in the focused window by its visible name.", "parameters": {"type": "object", "properties": {"name": s("the visible name")}, "required": ["name"]}},
         {"name": "keys", "description": "Press a key combination such as ctrl+s. Never windows-key combinations or alt+f4.", "parameters": {"type": "object", "properties": {"combo": s("e.g. ctrl+s")}, "required": ["combo"]}},
-        {"name": "files", "description": "Work with a file found by name on this PC: open it, show it in its folder, rename it, move it to the Recycle Bin, or send it to the person's phone (\"send me my CV\"). Never invent paths.", "parameters": {"type": "object", "properties": {"query": s("part of the file name"), "action": {"type": "string", "enum": ["open", "reveal", "rename", "recycle", "send"]}, "new_name": s("only for rename")}, "required": ["query", "action"]}},
+        {"name": "files", "description": "Work with a file found by name on this PC: open it, show it in its folder, rename it, or move it to the Recycle Bin. Never invent paths.", "parameters": {"type": "object", "properties": {"query": s("part of the file name"), "action": {"type": "string", "enum": ["open", "reveal", "rename", "recycle"]}, "new_name": s("only for rename")}, "required": ["query", "action"]}},
         {"name": "timer", "description": "Start a timer.", "parameters": {"type": "object", "properties": {"seconds": {"type": "integer"}, "label": s("what it is for")}, "required": ["seconds"]}},
         {"name": "lock", "description": "Lock the PC.", "parameters": {"type": "object", "properties": {}}},
-        {"name": "focus", "description": "Focus time: a timer during which Teko holds its chat cards and tells the person about them at the end (\"focus for 45 minutes\", \"start a pomodoro\", \"stop focus\"). 25 minutes unless they say.", "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["start", "stop"]}, "minutes": {"type": "integer"}}}},
+        {"name": "focus", "description": "Focus time: a timer in a calm pill that chimes when it ends (\"focus for 45 minutes\", \"start a pomodoro\", \"stop focus\"). 25 minutes unless they say.", "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["start", "stop"]}, "minutes": {"type": "integer"}}}},
         {"name": "routine", "description": "Saved routines: jobs Ask did once, kept by name. save keeps the last Ask job under a name (\"save that as weekly report\"), run does it again (\"do my weekly report\"), delete, list, or schedule it at a time, every day if they say so (\"run morning every day at 9\").", "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["save", "run", "delete", "list", "schedule"]}, "name": s("the routine's name"), "at": s("local time of day for schedule, 24 h HH:MM"), "daily": {"type": "boolean"}}, "required": ["action"]}},
         {"name": "meeting", "description": "Take notes of a meeting or call: start records the person's microphone and what the PC plays, stop ends it and writes a summary with action items into Chat (\"take notes of this meeting\", \"record this call and summarize it\", \"stop the notes\").", "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["start", "stop"]}}, "required": ["action"]}},
-        {"name": "catch_up", "description": "Tell the person what they missed in their WhatsApp, Instagram, Messenger and Telegram chats (\"what did I miss\", \"any new messages?\", \"who wrote to me\").", "parameters": {"type": "object", "properties": {}}},
         {"name": "remind", "description": "Remind the person of something later: at a time of day, after some minutes, or when a program is opened (\"remind me to call Karim at 6\" is at 18:00 unless they said morning, \"in 20 minutes\", \"when I open VS Code, show my todo\"). For a plain countdown with no message use timer.", "parameters": {"type": "object", "properties": {"text": s("what to remind them of, short, in their words"), "at": s("local time of day, 24 h HH:MM"), "in_minutes": {"type": "integer"}, "app": s("the program, as the person named it")}, "required": ["text"]}},
         {"name": "highlight", "description": "Let the person mark something on their screen with the pointer and then say or pick what to do with it (\"highlight this\", \"let me show you something\", \"mark this on my screen\").", "parameters": {"type": "object", "properties": {}}},
         {"name": "folder", "description": "Make a new folder (or use the one with that name) on the Desktop, in Documents or in Downloads. Every write_file, open_folder and serve after it works in this folder.", "parameters": {"type": "object", "properties": {"name": s("the folder name"), "place": {"type": "string", "enum": ["desktop", "documents", "downloads"]}}, "required": ["name"]}},
@@ -1089,7 +1039,6 @@ pub fn declarations() -> Value {
         {"name": "open_folder", "description": "Open the folder in VS Code (a code editor) or in File Explorer.", "parameters": {"type": "object", "properties": {"app": {"type": "string", "enum": ["vscode", "explorer"]}}, "required": ["app"]}},
         {"name": "serve", "description": "Run the folder as a local website on this PC and open a page of it in the browser (\"open it in a local website\", \"run it on localhost\", \"preview it\").", "parameters": {"type": "object", "properties": {"page": s("the page to open, default index.html")}}},
         {"name": "guide", "description": "Use when the person asks HOW to do something, WHERE something is, or asks to be shown, guided or taught a program or setting (\"show me how to\", \"where do I find\", \"teach me\", \"guide me\"). Teko then points at the controls on their screen step by step. Also use it with by=teko when they want something done FOR them in the window in front that takes several clicks or typing and no other function does it (\"export this as a PDF for me\", \"turn on dark mode in this app for me\", \"fill in this form\", \"do the lab 1\", \"answer these questions\"): Teko then moves their pointer, clicks, types and scrolls itself.", "parameters": {"type": "object", "properties": {"goal": s("what they want to learn or get done, in their words"), "by": {"type": "string", "enum": ["show", "teko"], "description": "show: point and let the person click (how, where, show me). teko: Teko clicks it for them (do it for me)."}}, "required": ["goal"]}},
-        {"name": "take_over", "description": "Hand a chat to Teko: Teko carries the conversation with one contact on WhatsApp, Instagram, Messenger or Telegram as the person, in the background (\"handle my chat with Sara on WhatsApp\", \"reply to Sam on Instagram for me\", \"tell Lina on Telegram I'm late and handle it\").", "parameters": {"type": "object", "properties": {"app": {"type": "string", "enum": ["whatsapp", "instagram", "messenger", "telegram"]}, "contact": s("the contact's name as the person said it"), "goal": s("what Teko should get done or say, only if the person said it")}, "required": ["app", "contact"]}},
         {"name": "refuse", "description": "Use when the request is unsafe or impossible: payments, banking, passwords, administrator windows, running programs by path.", "parameters": {"type": "object", "properties": {"reason": s("one plain sentence for the person")}, "required": ["reason"]}}
     ]}])
 }
@@ -1160,22 +1109,12 @@ mod tests {
     }
 
     #[test]
-    fn sending_a_file_to_the_phone_asks_first_and_names_it() {
-        let p = Plan::from_calls(&[
+    fn files_can_no_longer_be_sent_to_a_phone() {
+        assert!(Plan::from_calls(&[
             heard(),
-            call("files", json!({"query": "cv", "action": "send"})),
+            call("files", json!({"query": "cv", "action": "send"}))
         ])
-        .unwrap();
-        assert_eq!(p.steps[1].risk(), Risk::Ask);
-        assert_eq!(p.steps[1].describe(), "Send “cv” to your phone");
-        let hits = vec![
-            r"C:\Users\me\Documents\CV 2026.pdf".to_string(),
-            r"C:\x\cv-old.pdf".to_string(),
-        ];
-        let r = prepare(p, &ctx(), &|_| hits.clone()).unwrap();
-        assert_eq!(r.files[1], hits[..1]);
-        assert_eq!(r.ask.len(), 1);
-        assert_eq!(r.ask[0].title, "Send CV 2026.pdf to your phone?");
+        .is_err());
     }
 
     #[test]
@@ -1237,46 +1176,6 @@ mod tests {
         assert_eq!(p.steps[1].describe(), "Focus for 45 min");
         assert!(p.steps.iter().all(|s| s.risk() == Risk::Safe));
         assert!(Plan::from_calls(&[heard(), call("focus", json!({"action": "pause"}))]).is_err());
-    }
-
-    #[test]
-    fn handing_a_chat_to_teko_needs_a_yes_and_a_known_app() {
-        let p = Plan::from_calls(&[
-            heard(),
-            call(
-                "take_over",
-                json!({"app": "insta", "contact": "Sara", "goal": "say I'm late"}),
-            ),
-        ])
-        .unwrap();
-        let step = Step::TakeOver {
-            app: "instagram",
-            contact: "Sara".into(),
-            goal: "say I'm late".into(),
-        };
-        assert_eq!(p.actions().cloned().collect::<Vec<_>>(), vec![step.clone()]);
-        assert_eq!(step.risk(), Risk::Ask);
-        assert_eq!(p.needs_ok().len(), 1);
-        assert_eq!(
-            step.describe(),
-            "Let Teko talk with Sara on Instagram: say I'm late"
-        );
-        let bare = Plan::from_calls(&[
-            heard(),
-            call("take_over", json!({"app": "whatsapp", "contact": "Sam"})),
-        ])
-        .unwrap();
-        assert_eq!(
-            bare.actions().next().unwrap().describe(),
-            "Let Teko talk with Sam on WhatsApp"
-        );
-        for bad in [
-            json!({"app": "signal", "contact": "Sam"}),
-            json!({"app": "whatsapp"}),
-            json!({"contact": "Sam"}),
-        ] {
-            assert!(Plan::from_calls(&[heard(), call("take_over", bad)]).is_err());
-        }
     }
 
     #[test]
@@ -1755,7 +1654,6 @@ mod tests {
                 "focus",
                 "routine",
                 "meeting",
-                "catch_up",
                 "remind",
                 "highlight",
                 "folder",
@@ -1763,7 +1661,6 @@ mod tests {
                 "open_folder",
                 "serve",
                 "guide",
-                "take_over",
                 "refuse"
             ]
         );

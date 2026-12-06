@@ -236,27 +236,8 @@ pub async fn validate_key(cfg: &ProviderConfig) -> Result<(), AiError> {
     validate_with(client()?, cfg, IDLE_TIMEOUT).await
 }
 
-/// POSTs `body` as JSON to `url` (a non-AI service such as the Telegram Bot API) on the shared
-/// client and returns the answer's JSON, whatever the HTTP status (the service says what went
-/// wrong in it). `wait`: how long the answer may take (a long poll waits on purpose).
-pub async fn post_json(
-    url: &str,
-    body: &serde_json::Value,
-    wait: Duration,
-) -> Result<serde_json::Value, AiError> {
-    post_body(url, "application/json", body.to_string().into_bytes(), wait).await
-}
-
 /// GETs a small text resource (a download page, a `.sha256` file): (content type, text).
 /// Err on a failed request or a status other than 2xx; the text is cut at `max_bytes`.
-/// Bytes from standard base64; None when it is not.
-pub fn from_base64(s: &str) -> Option<Vec<u8>> {
-    use base64::Engine;
-    base64::engine::general_purpose::STANDARD
-        .decode(s.trim())
-        .ok()
-}
-
 pub async fn get_text(
     url: &str,
     max_bytes: usize,
@@ -285,24 +266,6 @@ pub async fn get_text(
     }
     buf.truncate(max_bytes);
     Ok((ct, String::from_utf8_lossy(&buf).into_owned()))
-}
-
-/// Like `post_json` with a body already built (a multipart file upload), answered in JSON.
-pub async fn post_body(
-    url: &str,
-    content_type: &str,
-    body: Vec<u8>,
-    wait: Duration,
-) -> Result<serde_json::Value, AiError> {
-    let never = CancellationToken::new();
-    let rb = client()?
-        .post(url)
-        .header(reqwest::header::CONTENT_TYPE, content_type)
-        .body(body)
-        .timeout(wait);
-    let resp = guard(&never, wait, rb.send()).await?;
-    let text = guard(&never, wait, resp.text()).await?;
-    serde_json::from_str(&text).map_err(|_| AiError::Other("the answer was not readable".into()))
 }
 
 /// The model ids this provider offers for chat, from its own list endpoint (never a hard-coded

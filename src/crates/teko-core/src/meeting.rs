@@ -45,17 +45,6 @@ pub fn transcript(pieces: &[Piece]) -> String {
     out
 }
 
-/// The phone gets two lines: the title and the first summary bullet.
-pub fn short(notes: &str) -> String {
-    notes
-        .lines()
-        .map(|l| l.trim().trim_start_matches(['#', '-', '*', ' ']).trim())
-        .filter(|l| !l.is_empty() && !l.eq_ignore_ascii_case("summary"))
-        .take(2)
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
 /// The chat's name: the notes' own title, else "Meeting notes".
 pub fn title(notes: &str) -> String {
     notes
@@ -90,10 +79,9 @@ mod tests {
     }
 
     #[test]
-    fn notes_give_a_title_and_a_short_version() {
+    fn notes_give_a_title() {
         let notes = "# Budget call\n\n## Summary\n- Q3 spend is on track\n- Hiring paused\n## Action items\n- [ ] Sam: send the sheet";
         assert_eq!(title(notes), "Budget call");
-        assert_eq!(short(notes), "Budget call\nQ3 spend is on track");
         assert_eq!(title("no heading here"), "Meeting notes");
     }
 }

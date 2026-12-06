@@ -68,7 +68,6 @@ function fill() {
   fillLife();
   fillMascots();
   fillDrop();
-  fillConvo();
   $("voice_engine").value = cur.voice_engine ?? "provider";
   $("sfx_enabled").checked = cur.sfx_enabled ?? true;
   $("command_enabled").checked = cur.command_enabled ?? true;
@@ -90,162 +89,6 @@ function fill() {
 }
 
 const escHTML = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-
-/** Per-contact rules (#123): "app|name" in convo_always / convo_never / convo_draft_for (#145). */
-const RULE_FIELD = { always: "convo_always", never: "convo_never", draft: "convo_draft_for" };
-const RULE_LABEL = { always: "set.convo.always", never: "set.convo.never", draft: "set.convo.draft_one" };
-function renderRules() {
-  const box = $("rule-list");
-  const rules = [
-    ...(cur.convo_always ?? []).map((k) => [k, "always"]),
-    ...(cur.convo_never ?? []).map((k) => [k, "never"]),
-    ...(cur.convo_draft_for ?? []).map((k) => [k, "draft"]),
-  ];
-  box.replaceChildren();
-  if (!rules.length) {
-    const row = document.createElement("div");
-    row.className = "row";
-    const help = document.createElement("div");
-    help.className = "help";
-    help.textContent = t("set.convo.rule_none");
-    row.append(help);
-    box.append(row);
-    return;
-  }
-  for (const [key, kind] of rules) {
-    const [app, name] = key.split("|");
-    const row = document.createElement("div");
-    row.className = "row rule";
-    const text = document.createElement("div");
-    const label = document.createElement("div");
-    label.className = "label";
-    label.textContent = name;
-    const help = document.createElement("div");
-    help.className = "help";
-    help.textContent = `${CONVO_APPS.find(([id]) => id === app)?.[1] ?? app} \u00b7 ${t(RULE_LABEL[kind])}`;
-    text.append(label, help);
-    const ctl = document.createElement("div");
-    ctl.className = "ctl";
-    const del = document.createElement("button");
-    del.className = "btn rule-delete";
-    del.textContent = t("memory.delete");
-    del.setAttribute("aria-label", `${t("memory.delete")}: ${name}`);
-    del.addEventListener("click", () => {
-      const field = RULE_FIELD[kind];
-      save({ [field]: (cur[field] ?? []).filter((k) => k !== key) });
-    });
-    ctl.append(del);
-    row.append(text, ctl);
-    box.append(row);
-  }
-}
-
-/** Per-contact styles (#147): { key: "app|name", style } in convo_person_styles. */
-function renderPersonStyles() {
-  const box = $("pstyle-list");
-  box.replaceChildren();
-  for (const p of cur.convo_person_styles ?? []) {
-    const [app, name] = p.key.split("|");
-    const row = document.createElement("div");
-    row.className = "row pstyle";
-    const text = document.createElement("div");
-    const label = document.createElement("div");
-    label.className = "label";
-    label.textContent = `${name} \u00b7 ${CONVO_APPS.find(([id]) => id === app)?.[1] ?? app}`;
-    const help = document.createElement("div");
-    help.className = "help";
-    help.textContent = p.style;
-    text.append(label, help);
-    const ctl = document.createElement("div");
-    ctl.className = "ctl";
-    const del = document.createElement("button");
-    del.className = "btn pstyle-delete";
-    del.textContent = t("memory.delete");
-    del.setAttribute("aria-label", `${t("memory.delete")}: ${name}`);
-    del.addEventListener("click", () => save({ convo_person_styles: (cur.convo_person_styles ?? []).filter((x) => x.key !== p.key) }));
-    ctl.append(del);
-    row.append(text, ctl);
-    box.append(row);
-  }
-}
-
-function addPersonStyle() {
-  const name = $("pstyle-name").value.trim().toLowerCase().replace(/\s+/g, " ");
-  const style = $("pstyle-style").value.trim();
-  if (!name || !style) return;
-  const key = `${$("pstyle-app").value}|${name}`;
-  $("pstyle-name").value = "";
-  $("pstyle-style").value = "";
-  save({ convo_person_styles: [...(cur.convo_person_styles ?? []).filter((x) => x.key !== key), { key, style }] });
-}
-
-function addRule() {
-  const name = $("rule-name").value.trim().toLowerCase().replace(/\s+/g, " ");
-  if (!name) return;
-  const key = `${$("rule-app").value}|${name}`;
-  // One rule per person: adding one replaces the others.
-  const next = Object.fromEntries(Object.values(RULE_FIELD).map((f) => [f, (cur[f] ?? []).filter((k) => k !== key)]));
-  next[RULE_FIELD[$("rule-kind").value]].push(key);
-  $("rule-name").value = "";
-  save(next);
-}
-
-/** The chat apps of Settings > Conversations, in teko_core::convo::APPS order. */
-const CONVO_APPS = [["whatsapp", "WhatsApp"], ["instagram", "Instagram"], ["messenger", "Messenger"], ["telegram", "Telegram"]];
-
-/** Settings > Conversations: the switch, the apps, how Teko writes. The phone part is tgStatus. */
-function fillConvo() {
-  const on = cur.convo_enabled ?? false;
-  $("convo_enabled").checked = on;
-  for (const e of document.querySelectorAll(".convo-more")) e.hidden = !on;
-  const apps = cur.convo_apps ?? [];
-  $("convo-apps").innerHTML = CONVO_APPS.map(([id, name]) =>
-    `<div class="row"><div><label class="label" for="convo-app-${id}">${name}</label>${id === "instagram" || id === "messenger" ? `<div class="help">${escHTML(t("set.convo.strict"))}</div>` : ""}</div><div class="ctl"><button class="btn" data-convo-sign="${id}"${apps.includes(id) ? "" : " hidden"}>${escHTML(t("set.convo.signin"))}</button><input type="checkbox" id="convo-app-${id}" data-convo-app="${id}"${apps.includes(id) ? " checked" : ""}></div></div>`
-  ).join("");
-  if (document.activeElement !== $("convo_style")) $("convo_style").value = cur.convo_style ?? "";
-  $("convo_note").checked = cur.convo_note ?? true;
-  if (document.activeElement !== $("convo_note_text")) $("convo_note_text").value = cur.convo_note_text ?? "";
-  $("convo_note_text").disabled = !$("convo_note").checked;
-  $("convo_draft").checked = cur.convo_draft ?? false;
-  $("convo_media").checked = cur.convo_media ?? true;
-  for (const k of ["convo_auto_from", "convo_auto_to", "convo_digest_at"]) {
-    if (document.activeElement !== $(k)) $(k).value = cur[k] ?? "";
-  }
-  for (const id of ["rule-app", "pstyle-app"]) {
-    if (!$(id).options.length) $(id).replaceChildren(...CONVO_APPS.map(([a, name]) => new Option(name, a)));
-  }
-  renderRules();
-  renderPersonStyles();
-}
-
-/** The calendar (#149): linked or not; the address itself is never shown again. */
-async function calStatus() {
-  const on = await invoke("cal_status").catch(() => false);
-  $("cal-forget").hidden = !on;
-  $("cal-state").textContent = `\u00b7 ${t(on ? "set.convo.cal.linked" : "set.convo.cal.unlinked")}`;
-}
-
-/** The phone: whether a bot is linked and the person's chat paired. */
-async function tgStatus() {
-  const st = (await invoke("tg_status").catch(() => null)) ?? { linked: false, bot: "", paired: false, code: "" };
-  $("tg-forget").hidden = !st.linked;
-  $("tg-pair-row").hidden = !st.linked;
-  $("tg-state").textContent = st.paired ? t("set.convo.tg.paired") : t("set.convo.tg.unpaired");
-  $("tg-pair").textContent = st.paired ? t("set.convo.tg.paired.help") : t("set.convo.tg.pair", { code: st.code, bot: st.bot ? `@${st.bot}` : t("set.convo.tg.yourbot") });
-  $("tg-test").disabled = !st.paired;
-  return st;
-}
-
-/** Waits for the /start on the phone while Conversations is open. */
-let tgWatch = null;
-function watchPairing() {
-  clearInterval(tgWatch);
-  tgWatch = setInterval(async () => {
-    if (tab !== "convo") return clearInterval(tgWatch);
-    const st = await tgStatus();
-    if (!st.linked || st.paired) clearInterval(tgWatch);
-  }, 2000);
-}
 
 /** Settings > Kumo > Drop files on Kumo: the switch, the catch and the ring's seats. */
 function fillDrop() {
@@ -529,7 +372,7 @@ async function relabel() {
   await loadVoices();
 }
 
-const TABS = ["general", "ai", "voice", "pebble", "actions", "convo", "brook", "memory", "history", "privacy", "about"];
+const TABS = ["general", "ai", "voice", "pebble", "actions", "brook", "memory", "history", "privacy", "about"];
 let tab = "general";
 
 function setHead(name) {
@@ -563,7 +406,6 @@ function showTab(name) {
   setHead(name);
   if (name === "history") loadHistory();
   if (name === "about") loadAbout();
-  if (name === "convo") tgStatus().then((st) => st.linked && !st.paired && watchPairing());
   rise($(name));
   $("pbody").scrollTop = 0;
   say("");
@@ -1180,67 +1022,6 @@ function renderMemory(items) {
   for (const it of memoryItems) box.append(memoryRow(it));
 }
 
-/** Settings > Conversations: what Teko said, one row per conversation (#146). */
-function renderConvoLog(list) {
-  const box = $("convo-log");
-  box.replaceChildren();
-  $("convo-log-wipe").hidden = !list?.length;
-  if (!list?.length) {
-    const row = document.createElement("div");
-    row.className = "row";
-    const help = document.createElement("div");
-    help.className = "help";
-    help.textContent = t("set.convo.log_empty");
-    row.append(help);
-    box.append(row);
-    return;
-  }
-  for (const h of list) {
-    const row = document.createElement("div");
-    row.className = "row convo-log-row";
-    const text = document.createElement("div");
-    text.style.flex = "1";
-    text.style.minWidth = "0";
-    const label = document.createElement("div");
-    label.className = "label";
-    const app = CONVO_APPS.find(([id]) => id === h.app)?.[1] ?? h.app;
-    const when = new Date(h.at * 1000).toLocaleString(cur.ui_lang, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-    label.textContent = `${h.name} \u00b7 ${app} \u00b7 ${when}`;
-    const help = document.createElement("div");
-    help.className = "help";
-    help.textContent = h.summary;
-    const more = document.createElement("details");
-    const sum = document.createElement("summary");
-    sum.textContent = h.sent.length === 1 ? t("set.convo.log_one") : t("set.convo.log_many", { n: h.sent.length });
-    const said = document.createElement("ol");
-    for (const w of h.sent) {
-      const li = document.createElement("li");
-      li.textContent = w;
-      said.append(li);
-    }
-    more.append(sum, said);
-    text.append(label, help, more);
-    const ctl = document.createElement("div");
-    ctl.className = "ctl";
-    const del = document.createElement("button");
-    del.className = "btn convo-log-delete";
-    del.textContent = t("memory.delete");
-    del.setAttribute("aria-label", `${t("memory.delete")}: ${h.name}`);
-    del.addEventListener("click", () => convoLogCall("convo_log_delete", { id: h.id }));
-    ctl.append(del);
-    row.append(text, ctl);
-    box.append(row);
-  }
-}
-
-async function convoLogCall(cmd, args) {
-  try {
-    renderConvoLog(await invoke(cmd, args));
-  } catch (e) {
-    say(String(e), "oops");
-  }
-}
-
 function renderReminders(list) {
   const box = $("remind-list");
   box.replaceChildren();
@@ -1589,8 +1370,6 @@ async function main() {
   $("memory-wipe").addEventListener("click", wipeMemory);
   memoryCall("memory_list");
   remindCall("remind_list");
-  convoLogCall("convo_log");
-  $("convo-log-wipe").addEventListener("click", () => convoLogCall("convo_log_delete", { id: null }));
   $("screenshot_save").addEventListener("change", (e) => save({ screenshot_save: e.target.checked }));
   $("brook_folder").addEventListener("change", (e) => save({ brook_folder: e.target.value.trim() }));
   $("brook_connections").addEventListener("input", (e) => { $("brook-connections-value").textContent = e.target.value; });
@@ -1603,64 +1382,6 @@ async function main() {
   });
   $("usage-refresh").addEventListener("click", loadUsage);
   $("clip_history").addEventListener("change", (e) => save({ clip_history: e.target.checked }));
-  $("convo_enabled").addEventListener("change", (e) => save({ convo_enabled: e.target.checked }));
-  $("convo-apps").addEventListener("change", (e) => {
-    const id = e.target.dataset.convoApp;
-    if (!id) return;
-    const apps = new Set(cur.convo_apps ?? []);
-    if (e.target.checked) apps.add(id);
-    else apps.delete(id);
-    save({ convo_apps: CONVO_APPS.map(([a]) => a).filter((a) => apps.has(a)) });
-  });
-  $("convo-apps").addEventListener("click", (e) => {
-    const id = e.target.closest("[data-convo-sign]")?.dataset.convoSign;
-    if (id) invoke("convo_sign_in", { id }).catch((err) => say(String(err), "oops"));
-  });
-  $("convo_style").addEventListener("change", (e) => save({ convo_style: e.target.value.trim() }));
-  $("convo_note").addEventListener("change", (e) => save({ convo_note: e.target.checked }));
-  $("convo_draft").addEventListener("change", (e) => save({ convo_draft: e.target.checked }));
-  $("convo_media").addEventListener("change", (e) => save({ convo_media: e.target.checked }));
-  $("convo_note_text").addEventListener("change", (e) => save({ convo_note_text: e.target.value.trim() }));
-  for (const k of ["convo_auto_from", "convo_auto_to", "convo_digest_at"]) {
-    $(k).addEventListener("change", (e) => save({ [k]: e.target.value }));
-  }
-  $("rule-add").addEventListener("click", addRule);
-  $("pstyle-add").addEventListener("click", addPersonStyle);
-  $("pstyle-style").addEventListener("keydown", (e) => e.key === "Enter" && addPersonStyle());
-  $("rule-name").addEventListener("keydown", (e) => e.key === "Enter" && addRule());
-  $("tg-save").addEventListener("click", async () => {
-    const token = $("tg-token").value.trim();
-    if (!token) return say(t("set.convo.tg.none"), "oops");
-    try {
-      const bot = await invoke("tg_set_token", { token });
-      $("tg-token").value = "";
-      say(t("set.convo.tg.linked", { bot: `@${bot}` }), "ok");
-      await tgStatus();
-      watchPairing();
-    } catch (e) {
-      say(String(e), "oops");
-    }
-  });
-  $("tg-forget").addEventListener("click", () => invoke("tg_forget").then(tgStatus, (e) => say(String(e), "oops")));
-  $("cal-save").addEventListener("click", async () => {
-    const url = $("cal-url").value.trim();
-    if (!url) return;
-    $("cal-save").disabled = true;
-    try {
-      const n = await invoke("cal_set", { url });
-      $("cal-url").value = "";
-      say(t("set.convo.cal.linked_n", { n }), "ok");
-    } catch (e) {
-      say(String(e), "oops");
-    }
-    $("cal-save").disabled = false;
-    calStatus();
-  });
-  $("cal-forget").addEventListener("click", () => invoke("cal_forget").then(calStatus, (e) => say(String(e), "oops")));
-  calStatus();
-  $("tg-test").addEventListener("click", () =>
-    invoke("tg_test").then(() => say(t("set.convo.tg.sent"), "ok"), (e) => say(String(e), "oops"))
-  );
   $("clip-wipe").addEventListener("click", () =>
     invoke("clip_wipe").then(() => say(t("set.clip.wiped"), "ok"), (e) => say(String(e), "oops"))
   );

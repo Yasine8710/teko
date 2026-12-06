@@ -20,7 +20,6 @@ DEFAULTS = {
     "pebble_mascot": "kumo", "pebble_life": {"personality": "playful", "custom": [], "energy": 6},
     "pebble_drop": False, "pebble_drop_catch": "mist", "pebble_drop_actions": ["chat", "shred", "tidy", "zip", "text"], "pebble_drop_undo": 5,
     "pebble_drop_own": [], "pebble_drop_names": {}, "pebble_drop_tidy_to": "",
-    "convo_enabled": False, "convo_apps": [], "convo_style": "", "convo_note": True, "convo_note_text": "", "convo_tg_chat": 0,
     "provider": "gemini", "model": "", "provider_fallback": True, "clip_history": False, "usage_daily_limit": 0, "ui_lang": "en", "mic": "", "voice_input": "provider", "crash_reports": False, "rewrite_tone": "default", "translate_target": "", "auto_close_secs": 0,
 }
 MODELS = {"default": "gemini-3.8-flash", "models": ["gemini-3.8-flash", "gemini-3.8-pro"], "error": None}
@@ -110,12 +109,12 @@ def no_raw_keys(s):
 
 def test_eleven_tabs_and_general(browser, base):
     s = Settings(browser, base)
-    assert s.page.locator("[data-tab]").all_inner_texts() == ["General", "AI", "Voice", "Kumo", "Actions", "Conversations", "Brook", "Memory", "History", "Privacy", "About"]
+    assert s.page.locator("[data-tab]").all_inner_texts() == ["General", "AI", "Voice", "Kumo", "Actions", "Brook", "Memory", "History", "Privacy", "About"]
     assert s.text("#shortcut") == "Ctrl+Alt+Space"
     assert s.page.input_value("#lang") == "en"
     no_raw_keys(s)
     s.shot("20-settings-general.png")
-    for name in ["ai", "voice", "pebble", "actions", "convo", "brook", "memory", "history", "privacy", "about"]:
+    for name in ["ai", "voice", "pebble", "actions", "brook", "memory", "history", "privacy", "about"]:
         s.tab(name)
         assert s.visible(f"#{name}") and not s.visible("#general")
         no_raw_keys(s)
@@ -1130,166 +1129,6 @@ def test_theme_choice_saves_and_applies_to_the_page(browser, base):
     s.page.evaluate("window.__emit('theme://changed', 'light')")
     s.page.wait_for_timeout(100)
     assert s.page.evaluate("document.documentElement.dataset.theme") == "light", "a change from the tray or another window arrives live"
-
-
-def test_conversations_rules_quiet_hours_and_digest(browser, base):
-    s = Settings(browser, base, {"convo_enabled": True, "convo_always": ["whatsapp|mom"], "convo_never": [], "convo_auto_from": "", "convo_auto_to": "", "convo_digest_at": "21:00"}, tg_status={"linked": False, "bot": "", "paired": False, "code": "1"})
-    s.tab("convo")
-    rows = s.page.locator("#rule-list .rule")
-    assert rows.count() == 1
-    assert "mom" in rows.nth(0).inner_text() and "WhatsApp \u00b7 Always answer" in rows.nth(0).inner_text()
-    assert s.page.input_value("#convo_digest_at") == "21:00"
-    s.page.select_option("#rule-app", "telegram")
-    s.page.fill("#rule-name", "  Karim   B ")
-    s.page.select_option("#rule-kind", "never")
-    s.page.click("#rule-add")
-    saved = last_save(s, 1)
-    assert saved["convo_never"] == ["telegram|karim b"] and saved["convo_always"] == ["whatsapp|mom"]
-    s.page.fill("#convo_auto_from", "23:00")
-    s.page.dispatch_event("#convo_auto_from", "change")
-    assert last_save(s, 2)["convo_auto_from"] == "23:00"
-    s.page.locator("#rule-list .rule-delete").nth(0).click()
-    assert last_save(s, 3)["convo_always"] == []
-
-
-def test_conversations_drafts_for_everyone_or_one_person(browser, base):
-    s = Settings(browser, base, {"convo_enabled": True, "convo_always": ["whatsapp|sara"], "convo_never": [], "convo_draft_for": []}, tg_status={"linked": False, "bot": "", "paired": False, "code": "1"})
-    s.tab("convo")
-    assert not s.page.is_checked("#convo_draft")
-    s.page.click("#convo_draft")
-    assert last_save(s, 1)["convo_draft"] is True
-    assert s.page.is_checked("#convo_media"), "voice notes and photos are understood by default"
-    # One rule per person: a draft rule replaces Sara's "always".
-    s.page.select_option("#rule-app", "whatsapp")
-    s.page.fill("#rule-name", "Sara")
-    s.page.select_option("#rule-kind", "draft")
-    s.page.wait_for_timeout(900)  # the tab fades in
-    s.page.locator(".rule-add:has(#rule-add)").scroll_into_view_if_needed()
-    s.shot("convo-rule-add.png")
-    assert s.page.locator(".rule-add:has(#rule-add) .help").bounding_box()["height"] < 40, "the help is not squeezed"
-    add, card = s.page.locator("#rule-add").bounding_box(), s.page.locator(".rule-add:has(#rule-add)").bounding_box()
-    assert add["x"] + add["width"] <= card["x"] + card["width"], "Add stays inside the card"
-    s.page.click("#rule-add")
-    saved = last_save(s, 2)
-    assert saved["convo_draft_for"] == ["whatsapp|sara"] and saved["convo_always"] == []
-    assert "WhatsApp \u00b7 Draft first" in s.text("#rule-list")
-    s.page.locator("#rule-list .rule-delete").nth(0).click()
-    assert last_save(s, 3)["convo_draft_for"] == []
-
-
-CONVO_LOG = [
-    {"id": 2, "at": 1767290400, "app": "whatsapp", "name": "Sara", "summary": "She'll call tomorrow.", "sent": ["hey!", "sure, tomorrow works"]},
-    {"id": 1, "at": 1767200400, "app": "telegram", "name": "Karim", "summary": "You stopped Teko.", "sent": ["one sec"]},
-]
-
-
-def test_conversations_log_shows_what_teko_said_and_deletes(browser, base):
-    s = Settings(browser, base, {"convo_enabled": True}, tg_status={"linked": False, "bot": "", "paired": False, "code": "1"}, convo_log=CONVO_LOG, convo_log_delete=CONVO_LOG[1:])
-    s.tab("convo")
-    rows = s.page.locator("#convo-log .convo-log-row")
-    assert rows.count() == 2
-    first = rows.nth(0).inner_text()
-    assert "Sara \u00b7 WhatsApp" in first and "She'll call tomorrow." in first and "2 messages" in first
-    assert "1 message" in rows.nth(1).inner_text()
-    rows.nth(0).locator("summary").click()
-    assert rows.nth(0).locator("li").all_inner_texts() == ["hey!", "sure, tomorrow works"]
-    s.page.wait_for_timeout(900)  # the tab fades in
-    rows.nth(0).scroll_into_view_if_needed()
-    s.shot("convo-log.png")
-    s.page.locator("#convo-log .convo-log-delete").nth(0).click()
-    assert s.calls("convo_log_delete")[-1] == {"id": 2}
-    assert s.page.locator("#convo-log .convo-log-row").count() == 1
-    s.page.click("#convo-log-wipe")
-    assert s.calls("convo_log_delete")[-1] == {"id": None}
-
-
-def test_conversations_log_says_it_is_empty(browser, base):
-    s = Settings(browser, base, {"convo_enabled": True}, tg_status={"linked": False, "bot": "", "paired": False, "code": "1"})
-    s.tab("convo")
-    assert "No conversations yet" in s.text("#convo-log")
-    assert not s.page.is_visible("#convo-log-wipe")
-
-
-def test_conversations_style_for_one_person(browser, base):
-    s = Settings(browser, base, {"convo_enabled": True, "convo_person_styles": [{"key": "telegram|boss", "style": "formal, French"}]}, tg_status={"linked": False, "bot": "", "paired": False, "code": "1"})
-    s.tab("convo")
-    rows = s.page.locator("#pstyle-list .pstyle")
-    assert rows.count() == 1 and "boss \u00b7 Telegram" in rows.nth(0).inner_text() and "formal, French" in rows.nth(0).inner_text()
-    s.page.select_option("#pstyle-app", "whatsapp")
-    s.page.fill("#pstyle-name", "  Mom ")
-    s.page.fill("#pstyle-style", "warm, short, Darija")
-    s.page.press("#pstyle-style", "Enter")
-    assert last_save(s, 1)["convo_person_styles"] == [{"key": "telegram|boss", "style": "formal, French"}, {"key": "whatsapp|mom", "style": "warm, short, Darija"}]
-    s.page.wait_for_timeout(900)  # the tab fades in
-    s.page.locator("#pstyle-list").scroll_into_view_if_needed()
-    s.shot("convo-person-style.png")
-    s.page.locator("#pstyle-list .pstyle-delete").nth(0).click()
-    assert last_save(s, 2)["convo_person_styles"] == [{"key": "whatsapp|mom", "style": "warm, short, Darija"}]
-
-
-def test_conversations_calendar_links_and_forgets(browser, base):
-    s = Settings(browser, base, {"convo_enabled": True}, tg_status={"linked": False, "bot": "", "paired": False, "code": "1"}, cal_status=False, cal_set=4, cal_forget=None)
-    s.tab("convo")
-    assert "Not linked" in s.text("label[for=cal-url]") and not s.page.is_visible("#cal-forget")
-    assert s.page.get_attribute("#cal-url", "type") == "password", "the address is a secret"
-    s.page.fill("#cal-url", "webcal://calendar.example.com/private/basic.ics")
-    s.page.click("#cal-save")
-    assert s.calls("cal_set") == [{"url": "webcal://calendar.example.com/private/basic.ics"}]
-    s.page.wait_for_function("document.body.innerText.includes('4 busy times')")
-    assert s.page.input_value("#cal-url") == ""
-    s.page.wait_for_timeout(900)  # the tab fades in
-    s.page.locator("#cal-url").scroll_into_view_if_needed()
-    s.shot("convo-calendar.png")
-
-
-def test_conversations_rules_say_teko_asks_without_any(browser, base):
-    s = Settings(browser, base, {"convo_enabled": True}, tg_status={"linked": False, "bot": "", "paired": False, "code": "1"})
-    s.tab("convo")
-    assert "asks you about everyone" in s.text("#rule-list")
-
-
-def test_conversations_tab_apps_style_and_phone(browser, base):
-    s = Settings(browser, base, tg_status={"linked": False, "bot": "", "paired": False, "code": "4821"})
-    s.tab("convo")
-    assert s.page.is_checked("#convo_enabled") is False
-    assert not s.visible("#convo-apps"), "the rest waits for the switch"
-    s.page.click("#convo_enabled")
-    assert last_save(s, 1)["convo_enabled"] is True
-    s.page.evaluate("__responses.get_settings = {...__responses.get_settings, convo_enabled: true}")
-    s.page.wait_for_selector("#convo-apps [data-convo-app]")
-    names = s.page.locator("#convo-apps .label").all_inner_texts()
-    assert names == ["WhatsApp", "Instagram", "Messenger", "Telegram"]
-    assert "lock accounts" in s.text("#convo-apps")
-    s.page.check("#convo-app-telegram")
-    assert last_save(s, 2)["convo_apps"] == ["telegram"]
-    s.page.evaluate("__responses.get_settings = {...__responses.get_settings, convo_apps: ['telegram']}")
-    s.page.check("#convo-app-whatsapp")
-    assert last_save(s, 3)["convo_apps"] == ["whatsapp", "telegram"], "kept in app order"
-    s.page.fill("#convo_style", "short and warm")
-    s.page.press("#convo_style", "Tab")
-    assert last_save(s, 4)["convo_style"] == "short and warm"
-    s.page.uncheck("#convo_note")
-    assert last_save(s, 5)["convo_note"] is False
-    # The phone: no token yet, so no pairing row; an empty Link says what to do.
-    assert not s.visible("#tg-pair-row")
-    s.page.click("#tg-save")
-    assert not s.calls("tg_set_token")
-    s.page.evaluate("__responses.tg_set_token = 'teko_rafet_bot'; __responses.tg_status = {linked: true, bot: 'teko_rafet_bot', paired: false, code: '4821'}")
-    s.page.fill("#tg-token", "123:abc")
-    s.page.click("#tg-save")
-    s.page.wait_for_selector("#tg-pair-row:not([hidden])")
-    assert s.calls("tg_set_token") == [{"token": "123:abc"}]
-    assert s.page.input_value("#tg-token") == "", "the token never stays on screen"
-    assert "/start 4821" in s.text("#tg-pair") and "@teko_rafet_bot" in s.text("#tg-pair")
-    assert s.page.is_disabled("#tg-test")
-    s.page.evaluate("__responses.tg_status = {linked: true, bot: 'teko_rafet_bot', paired: true, code: '4821'}")
-    wait_for(s.page, "!document.getElementById('tg-test').disabled")
-    assert s.text("#tg-state") == "Your phone is linked"
-    s.page.click("#tg-test")
-    assert s.calls("tg_test") == [None]
-    no_raw_keys(s)
-    s.shot("20-settings-convo.png")
-    assert not s.errors, s.errors
 
 
 def main():

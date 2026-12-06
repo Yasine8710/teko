@@ -1,5 +1,5 @@
-//! Focus time (#127): a timer shown in a calm pill at the top; while it runs, Conversations
-//! knock cards (and their phone messages) wait and are shown together when it ends.
+//! Focus time (#127): a timer shown in a calm pill at the top, with a chime and a notification
+//! when it ends.
 
 use crate::log;
 use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
@@ -12,23 +12,9 @@ const LABEL: &str = "focus";
 static UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
 /// Which focus time is current, so an old timer thread never ends a newer one.
 static GEN: AtomicU64 = AtomicU64::new(0);
-/// Knocks held meanwhile (engine ids).
-static HELD: Mutex<Vec<u64>> = Mutex::new(Vec::new());
 
 fn until() -> std::sync::MutexGuard<'static, Option<Instant>> {
     UNTIL.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// Holds knock `id` when focus time runs. True when it was held.
-pub fn hold(id: u64) -> bool {
-    if until().is_none_or(|t| Instant::now() >= t) {
-        return false;
-    }
-    let mut h = HELD.lock().unwrap_or_else(|e| e.into_inner());
-    if !h.contains(&id) {
-        h.push(id);
-    }
-    true
 }
 
 pub fn start(app: &AppHandle, minutes: u32) -> Result<String, String> {
@@ -46,9 +32,7 @@ pub fn start(app: &AppHandle, minutes: u32) -> Result<String, String> {
             finish(&app, false);
         }
     });
-    Ok(format!(
-        "Focus for {minutes} min. Teko keeps chat cards until it ends."
-    ))
+    Ok(format!("Focus for {minutes} min."))
 }
 
 pub fn stop(app: &AppHandle) -> Result<String, String> {
@@ -63,24 +47,17 @@ pub fn stop(app: &AppHandle) -> Result<String, String> {
 fn finish(app: &AppHandle, early: bool) {
     *until() = None;
     crate::meeting::close_pill(app, LABEL);
-    let held = std::mem::take(&mut *HELD.lock().unwrap_or_else(|e| e.into_inner()));
     if !early {
         crate::sfx::play(app, teko_core::sfx::Sfx::AllDone);
         crate::pebble::react(app, teko_core::life::TekoEvent::Answer);
         use tauri_plugin_notification::NotificationExt;
-        let body = match held.len() {
-            0 => "Focus time is over.".to_string(),
-            1 => "Focus time is over. 1 chat waited for you.".to_string(),
-            n => format!("Focus time is over. {n} chats waited for you."),
-        };
         let _ = app
             .notification()
             .builder()
             .title("Teko")
-            .body(&body)
+            .body("Focus time is over.")
             .show();
     }
-    crate::convo::show_held(app, &held);
 }
 
 /// Seconds of focus time left, for the pill; None when none runs.

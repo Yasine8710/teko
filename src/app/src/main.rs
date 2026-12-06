@@ -6,13 +6,10 @@ mod along;
 mod backup;
 mod brook;
 mod bubble;
-mod calendar;
 mod chat;
 mod cheatsheet;
 mod cliphist;
 mod commands;
-mod convo;
-mod convo_web;
 mod crash;
 mod dictate;
 mod drop;
@@ -35,7 +32,6 @@ mod serve;
 mod settings_win;
 mod sfx;
 mod shortcut;
-mod telegram;
 mod updater;
 mod usage;
 mod voice;
@@ -78,6 +74,22 @@ pub(crate) fn sync_tray(app: &tauri::AppHandle, s: &Settings) {
     let _ = items.show.set_checked(s.show_pebble);
     for (item, (_, _, c)) in items.corners.iter().zip(CORNERS.iter()) {
         let _ = item.set_checked(*c == s.dock);
+    }
+}
+
+/// Conversations, Catch-up, the calendar and the Telegram link were removed in 0.55.0. What they
+/// left behind (signed-in web profiles, the conversation log, the bot token and calendar
+/// address) is deleted, so none of it stays on the PC.
+fn forget_conversations() {
+    let dir = settings::default_path().with_file_name("convo");
+    if dir.exists() {
+        if let Err(e) = std::fs::remove_dir_all(&dir) {
+            log(&format!("old conversations folder not removed: {e}"));
+        }
+    }
+    let _ = std::fs::remove_file(settings::default_path().with_file_name("conversations.json"));
+    for entry in ["telegram", "calendar"] {
+        let _ = teko_win::keys::delete(teko_win::keys::SERVICE, entry);
     }
 }
 
@@ -163,22 +175,6 @@ fn main() {
             about::open_chat_thread,
             commands::actions_info,
             commands::set_key,
-            telegram::tg_status,
-            convo_web::convo_sign_in,
-            convo_web::convo_probe,
-            convo::convo_answer,
-            convo::convo_reply,
-            convo::convo_focus,
-            convo::convo_scene,
-            convo::convo_stop_all,
-            convo::convo_log,
-            convo::convo_log_delete,
-            calendar::cal_status,
-            calendar::cal_set,
-            calendar::cal_forget,
-            telegram::tg_set_token,
-            telegram::tg_forget,
-            telegram::tg_test,
             commands::has_key,
             commands::delete_key,
             commands::validate_key,
@@ -439,10 +435,7 @@ fn main() {
             crash::offer_if_pending(app.handle());
             usage::init(app.handle());
             cheatsheet::start(app.handle());
-            telegram::start(app.handle());
-            let h = app.handle().clone();
-            crate::lock::off_callback(move || convo_web::sync(&h));
-            convo::start(app.handle());
+            std::thread::spawn(forget_conversations);
             cliphist::start(app.handle());
             remind::start(app.handle());
             brook::watch_clipboard(app.handle());

@@ -148,36 +148,6 @@ pub struct Settings {
     pub pebble_drop_names: std::collections::BTreeMap<String, String>,
     /// One folder Tidy up moves everything to; empty sorts by file type.
     pub pebble_drop_tidy_to: String,
-    /// Conversation takeover: Teko may carry on chats for the person (Settings > Conversations).
-    pub convo_enabled: bool,
-    /// The apps (`convo::APPS` ids) Teko may hold a whole conversation in.
-    pub convo_apps: Vec<String>,
-    /// How the person writes, in their words ("short, friendly, French or Darija").
-    pub convo_style: String,
-    /// Teko's first message in a conversation ends with a note that an assistant replies.
-    pub convo_note: bool,
-    /// That note; empty means `convo::DEFAULT_NOTE`.
-    pub convo_note_text: String,
-    /// The person's Telegram chat with their own bot (0: not paired). The bot token itself
-    /// lives in Credential Manager.
-    pub convo_tg_chat: i64,
-    /// Chats Teko answers without asking, "app|folded name" (`convo::rule_key`).
-    pub convo_always: Vec<String>,
-    /// Chats Teko never knocks for.
-    pub convo_never: Vec<String>,
-    /// How the person writes to some contacts; wins over `convo_style` in their chat (#147).
-    pub convo_person_styles: Vec<crate::convo::PersonStyle>,
-    /// Voice notes are written out and photos described (by the AI provider) so Teko can answer them (#150).
-    pub convo_media: bool,
-    /// Every reply Teko writes waits for the person's Send on the phone or the card (#145).
-    pub convo_draft: bool,
-    /// Only these chats get drafts, "app|folded name" (`convo::rule_key`).
-    pub convo_draft_for: Vec<String>,
-    /// Quiet hours, "HH:MM" each (empty: off): every new chat is answered without asking.
-    pub convo_auto_from: String,
-    pub convo_auto_to: String,
-    /// When the daily digest of handled conversations goes out, "HH:MM" (empty: off).
-    pub convo_digest_at: String,
     /// 0 for a file written before Orbit's shortcuts were adopted; `load` migrates it once.
     #[serde(default = "no_keys_version")]
     pub keys_version: u32,
@@ -257,21 +227,6 @@ impl Default for Settings {
             pebble_drop_own: Vec::new(),
             pebble_drop_names: Default::default(),
             pebble_drop_tidy_to: String::new(),
-            convo_enabled: false,
-            convo_apps: Vec::new(),
-            convo_style: String::new(),
-            convo_note: true,
-            convo_note_text: String::new(),
-            convo_tg_chat: 0,
-            convo_always: Vec::new(),
-            convo_never: Vec::new(),
-            convo_person_styles: Vec::new(),
-            convo_media: true,
-            convo_draft: false,
-            convo_draft_for: Vec::new(),
-            convo_auto_from: String::new(),
-            convo_auto_to: String::new(),
-            convo_digest_at: "21:00".into(),
             keys_version: KEYS_VERSION,
         }
     }
@@ -289,22 +244,6 @@ impl Settings {
             &mut self.pebble_drop_names,
         );
         self.pebble_drop_tidy_to = self.pebble_drop_tidy_to.trim().to_string();
-        crate::convo::tidy(
-            &mut self.convo_apps,
-            &mut self.convo_note_text,
-            &mut self.convo_style,
-        );
-        crate::convo::tidy_rule_settings(
-            &mut self.convo_always,
-            &mut self.convo_never,
-            &mut [
-                &mut self.convo_auto_from,
-                &mut self.convo_auto_to,
-                &mut self.convo_digest_at,
-            ],
-        );
-        crate::convo::tidy_drafts(&mut self.convo_draft_for, &self.convo_never);
-        crate::convo::tidy_person_styles(&mut self.convo_person_styles);
     }
 
     /// "What's new" shows on the first start of a new version for someone already set up; a

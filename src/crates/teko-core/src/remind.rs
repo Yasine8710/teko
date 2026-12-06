@@ -1,6 +1,6 @@
 //! Voice reminders: "remind me to call Karim at 6", "when I open VS Code, show my todo".
 //! Kept in `%APPDATA%\Teko\reminders.json`; the app checks them every few seconds and shows the
-//! due ones on the PC (and the phone when the Telegram link is on).
+//! due ones on the PC.
 
 use serde::{Deserialize, Serialize};
 

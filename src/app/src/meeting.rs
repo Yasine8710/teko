@@ -149,10 +149,6 @@ fn finish(app: &AppHandle, pieces: &[Piece]) {
         }
         Err(e) => notify(app, &e),
     }
-    let (app, short) = (app.clone(), meeting::short(&notes));
-    tauri::async_runtime::spawn(async move {
-        let _ = crate::telegram::notify(&app, &short, &[]).await;
-    });
 }
 
 fn notify(app: &AppHandle, body: &str) {

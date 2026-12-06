@@ -143,7 +143,7 @@ def test_own_actions_sit_in_the_ring_with_their_names_and_an_ai_one_hands_over_t
     d.drag("enter", 500, 500, [TXT["path"]])
     d.page.wait_for_timeout(450)
     assert d.js("[...document.querySelectorAll('.petal')].map(p => p.dataset.a)") == ["shred", "own1", "zip", "own2"]
-    for a, name in [("own1", "3-line summary"), ("zip", "Pack it"), ("own2", "Open in VS Code"), ("shred", "Shred: gone for good")]:
+    for a, name in [("own1", "3-line summary"), ("zip", "Pack it"), ("own2", "Open in VS Code"), ("shred", "Shred: to the Recycle Bin")]:
         x, y = d.petal(a)
         d.drag("over", x, y)
         assert d.js("document.getElementById('tag').textContent") == name

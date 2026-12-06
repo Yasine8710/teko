@@ -295,6 +295,8 @@ fn name_from_url(url: &str) -> String {
                 .and_then(|mut s| s.next_back().map(str::to_string))
         })
         .filter(|s| !s.is_empty())
+        // "C:x" or reserved characters from a link would leave the folder in `dir.join`.
+        .map(|s| prism_engine::filename::sanitize(&s))
         .unwrap_or_else(|| "download".into())
 }
 
@@ -884,6 +886,16 @@ mod tests {
     fn guessed_names() {
         assert_eq!(name_from_url("https://x.org/dir/file.7z?a=1"), "file.7z");
         assert_eq!(name_from_url("https://x.org/"), "download");
+        // A link's last part must never lead the resume file out of the download folder.
+        let dir = Path::new(r"C:\Users\me\Downloads");
+        for evil in [
+            "https://x.org/C:evil",
+            "https://x.org/a/C:%5Cx",
+            "https://x.org/..%5C..%5Cx",
+        ] {
+            let f = resume_file(dir, evil);
+            assert_eq!(f.parent(), Some(dir), "{evil} -> {}", f.display());
+        }
     }
 
     #[test]

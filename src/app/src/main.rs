@@ -25,6 +25,7 @@ mod memory;
 mod onboarding;
 mod pebble;
 mod read_aloud;
+mod reap;
 mod remind;
 mod routine;
 mod screen_tools;
@@ -98,18 +99,28 @@ pub(crate) fn log(msg: &str) {
     if cfg!(test) {
         return; // unit tests must not fill the real log with made-up events
     }
+    // One writer at a time and one write per line: threads never mix their lines.
+    static LOCK: Mutex<()> = Mutex::new(());
+    let _one = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let path = settings::default_path().with_file_name("teko.log");
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
+    }
+    // Kept small: the newest ~1 MB, the one before it in teko.log.1.
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() > LOG_MAX) {
+        let _ = std::fs::rename(&path, path.with_extension("log.1"));
     }
     if let Ok(mut f) = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(path)
     {
-        let _ = writeln!(f, "{} {msg}", clock_utc());
+        let line = format!("{} {} {msg}\n", teko_core::usage::today_utc(), clock_utc());
+        let _ = f.write_all(line.as_bytes());
     }
 }
+
+const LOG_MAX: u64 = 1024 * 1024;
 
 /// "13:05:09Z": the time of day in UTC, so a freeze in the log can be matched to what was done.
 fn clock_utc() -> String {
@@ -438,10 +449,21 @@ fn main() {
             std::thread::spawn(forget_conversations);
             cliphist::start(app.handle());
             remind::start(app.handle());
+            reap::start(app.handle());
             brook::watch_clipboard(app.handle());
             pebble::watch(app.handle());
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running Teko");
+        .build(tauri::generate_context!())
+        .expect("error while building Teko")
+        .run(|_, event| {
+            // Teko lives in the tray: closing its last window (Settings, or a hidden one let go
+            // by `reap`) must not quit it. Only Quit, which passes an exit code, ends it.
+            if let tauri::RunEvent::ExitRequested {
+                code: None, api, ..
+            } = event
+            {
+                api.prevent_exit();
+            }
+        });
 }

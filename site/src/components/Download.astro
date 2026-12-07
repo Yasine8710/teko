@@ -10,10 +10,12 @@ const mail = `mailto:?subject=${encodeURIComponent("Teko for my PC")}&body=${enc
   {pills && <a class:list={["pill primary desk-only", size]} href={DOWNLOAD_URL} data-magnetic={magnetic ? "" : undefined}><Icon name="download" />{label}</a>}
   {pills && <a class:list={["pill primary phone-only", size]} href={mail}><Icon name="mail" />Get Teko on your PC</a>}
   {meta && <p class="cta-meta desk-only">Free · Version {RELEASE.version} · about {RELEASE.sizeMB} MB · Windows 11</p>}
+  {meta && <p class="cta-meta desk-only smartscreen">If Windows says "Windows protected your PC": click More info, then Run anyway. Teko is not code-signed yet.</p>}
   {meta && <p class="cta-meta phone-only">Teko runs on Windows. <a href={mail}>Email me the link</a> · <button type="button" class="linkish" data-copy={SITE_URL}>Copy link</button></p>}
 </div>
 <style>
   .dl { display: contents; }
   .linkish { background: none; border: 0; padding: 0; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; color: inherit; min-height: 44px; }
+  .smartscreen { max-width: 46ch; }
   .cta-meta.phone-only { flex-wrap: wrap; align-items: center; gap: 4px; justify-content: inherit; }
 </style>

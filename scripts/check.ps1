@@ -20,6 +20,7 @@ try {
   python (Join-Path $PSScriptRoot '..\tests\ui\test_a11y.py'); if ($LASTEXITCODE) { throw 'ui a11y' }
   python (Join-Path $PSScriptRoot '..\tests\ui\test_agent.py'); if ($LASTEXITCODE) { throw 'ui agent' }
   python (Join-Path $PSScriptRoot '..\tests\ui\test_along.py'); if ($LASTEXITCODE) { throw 'ui along' }
+  python (Join-Path $PSScriptRoot '..\tests\ui\test_dictate.py'); if ($LASTEXITCODE) { throw 'ui dictate' }
   python (Join-Path $PSScriptRoot '..\tests\ui\test_finder.py'); if ($LASTEXITCODE) { throw 'ui finder' }
   python (Join-Path $PSScriptRoot '..\tests\ui\test_sheet.py'); if ($LASTEXITCODE) { throw 'ui sheet' }
   python (Join-Path $PSScriptRoot '..\tests\ui\test_whatsnew.py'); if ($LASTEXITCODE) { throw 'ui whatsnew' }

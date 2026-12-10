@@ -322,7 +322,7 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Click elsewhere in the same document while dictating: typing continues at the new place and Teko never erases anything after that.
 - [ ] Switch to another window while dictating: the card says typing paused and nothing lands in the other window.
 - [ ] A password field: nothing is typed.
-- [ ] A 3-minute dictation on a free Gemini key: live words stop after 2 minutes (no quota errors), the last check types the rest.
+- [ ] Tap Ctrl+Alt+M and dictate for 5 minutes on a free Gemini key: words keep appearing to the end (about 1 to 2 s behind, no quota errors), none typed twice or skipped where one live request ends and the next starts (about every 20 s).
 
 ## Provider fallback (#77)
 - [ ] With a Gemini key out of quota and an OpenAI or Claude key saved: Ask answers, and the bubble status says "Answered by OpenAI (gpt-...)".

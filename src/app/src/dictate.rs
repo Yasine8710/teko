@@ -2,9 +2,10 @@
 //! while you talk. Hold the keys and let go to stop, or tap them once: Teko then listens until
 //! you tap again, press Esc or stay quiet for 3 seconds.
 //!
-//! Every half second the recording so far is written down (Gemini). A word is typed once two of
-//! those transcripts agree on it and it is not among the newest (`teko_core::along::Live`); the
-//! rest waits on the card beside Kumo. When you stop, the whole recording is written down once
+//! About every second the newest audio is written down (Gemini): only what came after the sealed
+//! words, plus a short overlap (`teko_core::along::Window`), so live words keep coming however long
+//! the dictation runs. A word is typed once two of those transcripts agree on it and it is not
+//! among the newest (`teko_core::along::Live`); the rest waits on the card beside Kumo. When you stop, the whole recording is written down once
 //! more and the typed words are corrected in place when that is safe. Nothing is ever typed into
 //! a password field or into another window than the one you started in, nothing is typed while
 //! Ctrl, Alt, Shift or Win is held, and nothing is erased after you clicked or typed yourself.
@@ -16,7 +17,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_notification::NotificationExt;
-use teko_core::along::{Fix, Live};
+use teko_core::along::{Fix, Live, Window};
 use teko_core::endpoint::{Endpoint, Event as Heard};
 use teko_core::settings::Settings;
 use teko_core::sfx::Sfx;
@@ -45,14 +46,11 @@ text. If there is no intelligible speech yet, output exactly: [no speech]";
 
 /// Held at least this long, letting go stops; a shorter tap keeps Teko listening.
 const HOLD: Duration = Duration::from_millis(600);
-/// A live transcript of everything said so far, this often, at most this many at once: about one
+/// A live transcript of the newest audio, this often, at most this many at once: about one
 /// request a second. Free keys have per-minute limits (per model, see AI Studio); the first
 /// refusal pauses live words and the last check types everything.
 const LIVE_EVERY_MS: u32 = 900;
 const LIVE_MAX: usize = 2;
-/// shortcut: each live request sends the whole recording, so live words stop after 2 minutes and
-/// the last check types the rest; upgrade to a sliding window if long dictations matter.
-const LIVE_LIMIT_SECS: usize = 120;
 /// Typing waits this long at most for Ctrl, Alt, Shift and Win to be let go.
 const KEYS_WAIT: Duration = Duration::from_secs(60);
 
@@ -208,29 +206,34 @@ fn listener(app: &AppHandle, id: u64) -> impl FnMut(f32, &[i16]) + Send + 'stati
     let mut meter = voice::meter(app);
     let mut endpoint = Endpoint::dictation();
     let (mut spoke, mut sent) = (false, 0usize);
-    let live = Arc::new(LiveRequests::default());
+    let live = Arc::new(LiveRequests {
+        waiting: AtomicUsize::new(0),
+        shown: AtomicUsize::new(0),
+        paused: AtomicBool::new(false),
+        window: Mutex::new(Window::new(SAMPLE_RATE as usize)),
+    });
     let every = (LIVE_EVERY_MS * SAMPLE_RATE / 1000) as usize;
     // The engine on this PC writes the words once, at the end: running it every second would
     // keep the CPU busy for the whole dictation.
-    let limit = if settings(app).voice_input == "local" {
-        0
-    } else {
-        LIVE_LIMIT_SECS * SAMPLE_RATE as usize
-    };
+    let on = settings(app).voice_input != "local";
     move |level: f32, samples: &[i16]| {
         meter(level);
         let heard = endpoint.push(level);
         spoke |= heard == Heard::Speaking;
         if spoke
-            && samples.len() <= limit
+            && on
             && samples.len() >= sent.max(every) + every
             && live.waiting.load(Ordering::Acquire) < LIVE_MAX
             && !live.paused.load(Ordering::Acquire)
         {
             sent = samples.len();
             live.waiting.fetch_add(1, Ordering::AcqRel);
-            let wav = teko_win::audio::wav(samples, SAMPLE_RATE);
-            live_words(&a, id, wav, sent, live.clone());
+            let (base, start) = {
+                let w = live.window.lock().unwrap_or_else(|e| e.into_inner());
+                (w.base(), w.start())
+            };
+            let wav = teko_win::audio::wav(&samples[start..], SAMPLE_RATE);
+            live_words(&a, id, wav, base, sent, live.clone());
         }
         if matches!(heard, Heard::Done | Heard::NoSpeech)
             && session().as_ref().is_some_and(|s| s.id == id && s.tapped)
@@ -243,7 +246,6 @@ fn listener(app: &AppHandle, id: u64) -> impl FnMut(f32, &[i16]) + Send + 'stati
 }
 
 /// The live requests of one dictation.
-#[derive(Default)]
 struct LiveRequests {
     /// Requests not answered yet.
     waiting: AtomicUsize,
@@ -251,11 +253,21 @@ struct LiveRequests {
     shown: AtomicUsize,
     /// A request failed (quota, busy, network): no more live words, the last check types all.
     paused: AtomicBool,
+    /// Which audio the next request sends, and the words before it.
+    window: Mutex<Window>,
 }
 
-/// One live transcript of the first `upto` samples. An answer about less audio than one already
-/// used came back late and is dropped.
-fn live_words(app: &AppHandle, id: u64, wav: Vec<u8>, upto: usize, live: Arc<LiveRequests>) {
+/// One live transcript of the window's audio up to sample `upto`, asked when the window was at
+/// `base`. An answer about less audio than one already used, or asked before the window moved,
+/// came back late and is dropped.
+fn live_words(
+    app: &AppHandle,
+    id: u64,
+    wav: Vec<u8>,
+    base: usize,
+    upto: usize,
+    live: Arc<LiveRequests>,
+) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let r = voice::transcribe_with(&app, &wav, LIVE).await;
@@ -268,12 +280,19 @@ fn live_words(app: &AppHandle, id: u64, wav: Vec<u8>, upto: usize, live: Arc<Liv
         if live.shown.fetch_max(upto, Ordering::AcqRel) > upto {
             return;
         }
+        let full = {
+            let mut w = live.window.lock().unwrap_or_else(|e| e.into_inner());
+            match w.answer(base, upto, &teko_core::dictation::clean(&raw)) {
+                Some(full) => full,
+                None => return,
+            }
+        };
         let s = session();
         let Some(cur) = s.as_ref().filter(|s| s.id == id) else {
             return;
         };
         let mut live = cur.live.lock().unwrap_or_else(|e| e.into_inner());
-        let h = live.heard(&teko_core::dictation::clean(&raw));
+        let h = live.heard(&full);
         if h.erase > 0 || !h.type_now.is_empty() {
             let _ = cur.ops.send(Op::Live(h.erase, h.type_now));
         }

@@ -584,6 +584,7 @@
   "set.brook_night": "Esta noche empieza a las",
   "set.brook_night.help": "Las descargas aplazadas con Esta noche empiezan a esta hora.",
   "meeting.on": "Teko está tomando notas",
+  "meeting.consent": "Avisa a los demás de que tomas notas.",
   "meeting.stop": "Detener",
   "meeting.stopping": "Deteniendo…",
   "set.remind_grp": "Recordatorios",

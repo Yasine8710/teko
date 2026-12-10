@@ -64,6 +64,23 @@ def test_focus_time_shows_the_time_left_and_ends(browser, base):
     assert [c for c, _ in p.page.evaluate("__calls")].count("focus_stop") == 1
 
 
+def test_the_first_ten_seconds_say_to_tell_the_others_in_every_language(browser, base):
+    p = Pill(browser, base, elapsed=3)
+    p.page.wait_for_function("document.body.classList.contains('consent')")
+    assert p.page.inner_text("#words") == "Tell the others you're taking notes."
+    assert not p.page.is_visible("#clock") and p.page.is_visible("#stop"), "Stop stays"
+    p.page.screenshot(path=str(OUT / "95-meeting-consent.png"))
+    for lang in ["fr", "es", "de", "ar"]:
+        q = Pill(browser, base, lang=lang, elapsed=0)
+        q.page.wait_for_function("document.body.classList.contains('consent')")
+        assert q.page.inner_text("#words") not in ("", "meeting.consent")
+        r = q.page.evaluate("(() => { const r = document.querySelector('.pill').getBoundingClientRect(); return [r.width, r.height]; })()")
+        assert r[0] <= 260 and r[1] <= 48, f"{lang}: {r}"
+    later = Pill(browser, base, elapsed=10)
+    later.page.wait_for_function("document.getElementById('clock').textContent === '0:10'")
+    assert later.page.inner_text("#words") == "Teko is taking notes" and later.page.is_visible("#clock")
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     srv = serve()

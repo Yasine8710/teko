@@ -535,3 +535,6 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 ## Engine messages in your language (#170)
 - [ ] Settings > General > Language: French. Mute the mic in Windows and start a voice command: the card says "Votre micro est coupé…". The tray menu shows French after a restart.
 - [ ] In French, a voice command that renames a file shows "Renommé en …" and the approval card for meeting notes reads in French.
+
+## Meeting consent line (#185)
+- [ ] Start meeting notes in French: the approval card and, for the first 10 s, the red pill say to tell the others (no clock during those 10 s); then the pill shows the time.

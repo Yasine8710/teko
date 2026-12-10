@@ -12,6 +12,9 @@
   @keyframes pulse { 50% { opacity: 0.3; } }
   @media (prefers-reduced-motion: reduce) { .dot { animation: none; } }
   #clock { font-variant-numeric: tabular-nums; color: var(--muted, inherit); }
+  /* The first 10 s of a meeting (#185): the consent reminder in two short lines, no clock yet. */
+  #words.consent { font-size: 11px; line-height: 1.25; max-width: 150px; white-space: normal; }
+  body.consent #clock { display: none; }
   button { font: 600 12px var(--font); color: var(--oops); background: var(--oops-soft); border: 0; border-radius: 99px; padding: 6px 12px; cursor: pointer; }
   button:focus-visible { outline: 2px solid var(--oops); outline-offset: 2px; }
 </style>

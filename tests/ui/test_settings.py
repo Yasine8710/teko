@@ -1113,6 +1113,16 @@ def test_theme_choice_saves_and_applies_to_the_page(browser, base):
     assert s.page.evaluate("document.documentElement.dataset.theme") == "light", "a change from the tray or another window arrives live"
 
 
+def test_do_it_for_me_and_kumo_drop_carry_a_beta_chip(browser, base):
+    s = Settings(browser, base)
+    s.tab("voice")
+    assert s.page.inner_text('#guide_mode [data-mode="teko"] .beta') == "Beta"
+    assert s.page.get_attribute('#guide_mode [data-mode="ask"]', "aria-pressed") == "true", "Ask each time stays the default"
+    s.tab("pebble")
+    assert s.page.inner_text('label[for="pebble_drop"] .beta') == "Beta"
+    assert s.page.locator(".beta").count() == 2, "only the two Beta features (#194)"
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     srv = serve()

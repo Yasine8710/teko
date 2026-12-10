@@ -664,6 +664,7 @@
   "guide.looking": "Ich sehe mir das Fenster an…",
   "set.guide_mode": "So läuft der Guide",
   "set.guide_mode.help": "Jedes Mal fragen, dich jeden Schritt klicken lassen, oder Teko deinen Mauszeiger bewegen und es erledigen lassen, während du zusiehst. Schaltflächen, die senden, abgeben, bezahlen oder löschen, warten immer auf dein Ja. Bewege die Maus oder drücke Esc, um zu übernehmen.",
+  "set.beta": "Beta",
   "guide_mode.ask": "Jedes Mal fragen",
   "guide_mode.click": "Ich klicke",
   "guide_mode.teko": "Teko macht es",

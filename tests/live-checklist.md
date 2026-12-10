@@ -529,3 +529,5 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Start Teko while another app holds 3 of its shortcuts: exactly 1 notification lists all 3; the tray tooltip says the same.
 - [ ] Fresh profile: chat opens with Ctrl+Alt+Q. An older settings file with Alt+Q moves to Ctrl+Alt+Q once; a custom chat shortcut is kept; read aloud, translate and Brook keep their keys after the update.
 - [ ] The menu has no Highlight choice; Settings has no menu style, Do it for me look or Highlight rows (#176 #177 #178).
+## Beta chips (#194)
+- [ ] Settings > Voice: "Teko does it" (Do it for me) carries a Beta chip; Settings > Kumo: Catch dropped files carries one. Check in French and Arabic too.

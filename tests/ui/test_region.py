@@ -102,43 +102,6 @@ def test_only_the_left_button_drags(browser, base):
     assert not r.visible("#sel") and r.calls("region_done") == []
 
 
-def test_highlight_mode_shows_the_arrow_and_dot_and_takes_the_box_around_the_painted_trail(browser, base):
-    r = Region(browser, base, scale=2, region_mode=True)
-    assert "Paint over what you want to ask about." in r.page.inner_text(".hint")
-    assert r.page.evaluate("document.body.classList.contains('paint')")
-    r.page.mouse.move(120, 200)
-    assert r.visible("#brush"), "the ink dot follows the pointer before any painting"
-    assert r.page.evaluate("getComputedStyle(document.body).cursor") == "default", "the normal arrow, not Pebble"
-    r.drag(150, 200, 450, 320, release=False)
-    assert r.visible("#dim") and not r.visible("#sel"), "no rectangle is dragged in this mode"
-    assert r.page.evaluate("document.getElementById('ink').width") == 1800, "the trail is drawn at screen resolution"
-    r.shot("62-region-painting.png")
-    r.page.mouse.up()
-    wait_for(r.page, "window.__calls.some((c) => c[0] === 'region_done')")
-    got = r.calls("region_done")[-1]
-    assert (got["x"], got["y"], got["w"], got["h"]) == (132, 182, 336, 156), "the trail's box plus 18 px around it"
-
-
-def test_a_click_without_painting_takes_nothing_in_highlight_mode(browser, base):
-    r = Region(browser, base, region_mode=True)
-    r.page.mouse.move(300, 300)
-    r.page.mouse.down()
-    r.page.mouse.move(304, 302)
-    r.page.mouse.up()
-    r.page.wait_for_timeout(150)
-    assert r.calls("region_done") == []
-    r.drag(100, 100, 300, 260)
-    wait_for(r.page, "window.__calls.some((c) => c[0] === 'region_done')")
-
-
-def test_a_trail_at_the_screen_edge_stays_inside_the_window(browser, base):
-    r = Region(browser, base, region_mode=True)
-    r.drag(5, 6, 200, 100)
-    wait_for(r.page, "window.__calls.some((c) => c[0] === 'region_done')")
-    got = r.calls("region_done")[-1]
-    assert got["x"] == 0 and got["y"] == 0, "never a negative corner"
-
-
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     srv = serve()

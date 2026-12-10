@@ -200,7 +200,6 @@ def test_do_it_for_me_frames_the_window_and_lights_the_control_at_once(browser, 
     assert g.box("#frame") == [400, 120, 560, 460]
     assert g.page.inner_text("#frame") == "Teko is doing it · Esc to stop"
     assert not g.page.is_visible("#badge"), "no countdown bar: the glide shows what comes"
-    assert g.page.evaluate("document.body.dataset.style") == "comet"
     g.emit("guide://show", {**DRIVE, "style": "comet"})
     assert g.on("#frame"), "the frame stays between steps"
     g.emit("guide://end", {"ok": True, "text": "That's it. You're done."})
@@ -254,44 +253,7 @@ def test_comet_draws_a_tail_along_the_glide_and_a_ring_on_each_click(browser, ba
     assert fx(g, "f.last") == {"x": 730, "y": 242}, "it ends exactly on the control"
     g.emit("guide://tap", {"at": {"x": 730, "y": 242}, "n": 1, "style": "comet"})
     assert fx(g, "f.rings.length") == 1
-    assert fx(g, "f.stops.length") == 0, "numbered stops are Route map's"
     wait_for(g.page, "window.__fx.rings.length === 0 && window.__fx.trail.length === 0")
-
-
-def test_route_map_keeps_the_path_and_numbers_each_stop(browser, base):
-    g = Guide(browser, base)
-    g.emit("guide://show", {**DRIVE, "style": "route"})
-    glide(g, "route", ms=120)
-    wait_for(g.page, "window.__fx.glide === null")
-    g.emit("guide://tap", {"at": {"x": 730, "y": 242}, "n": 1, "style": "route"})
-    glide(g, "route", to=(520, 400), ms=120)
-    wait_for(g.page, "window.__fx.glide === null")
-    g.emit("guide://tap", {"at": {"x": 520, "y": 400}, "n": 2, "style": "route"})
-    g.page.wait_for_timeout(700)
-    assert [s["n"] for s in fx(g, "f.stops")] == [1, 2]
-    assert fx(g, "f.route.length") > 4, "the path stays drawn after the glide"
-    assert g.page.evaluate("getComputedStyle(document.querySelector('#ring')).fill") == "none", "an outline only"
-    g.page.screenshot(path=str(OUT / "98-guide-route.png"))
-    g.emit("guide://end", {"ok": True, "text": "That's it. You're done."})
-    assert g.page.evaluate("document.querySelector('#trail').classList.contains('fade')"), "the map fades out at the end"
-    wait_for(g.page, "window.__fx.stops.length === 0 && window.__fx.route.length === 0")
-
-
-def test_halo_rides_on_the_pointer_with_a_name_tag(browser, base):
-    g = Guide(browser, base)
-    g.emit("guide://show", {**DRIVE, "style": "halo"})
-    glide(g, "halo", ms=150)
-    wait_for(g.page, "window.__fx.glide === null && document.querySelector('#halo').classList.contains('on')")
-    g.page.wait_for_timeout(250)
-    assert g.page.evaluate("getComputedStyle(document.querySelector('#halo')).transform") == "matrix(1, 0, 0, 1, 730, 242)"
-    assert g.page.inner_text("#halo .tag") == "Teko"
-    g.emit("guide://tap", {"at": {"x": 730, "y": 242}, "n": 1, "style": "halo"})
-    assert g.page.evaluate("document.querySelector('#halo').classList.contains('tap')"), "the glow squeezes on a click"
-    g.page.screenshot(path=str(OUT / "98-guide-halo.png"))
-    g.emit("guide://show", {**DRIVE, "style": "comet"})
-    glide(g, "comet", ms=50)
-    g.page.wait_for_timeout(100)
-    assert not g.page.evaluate("document.querySelector('#halo').classList.contains('on')"), "only Halo shows the tag"
 
 
 def test_a_risky_button_waits_for_a_yes_on_a_card_beside_it(browser, base):

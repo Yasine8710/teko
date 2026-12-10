@@ -14,8 +14,8 @@ from test_bubble import LANG_FAKE, OPEN, OUT, STUB, serve, take_violations, wait
 
 DEFAULTS = {
     "dock": "bottom_right", "show_pebble": True, "shortcut": "Ctrl+Alt+Space",
-    "tts_voice": "", "tts_speed": 1.0, "read_answers": False, "read_along": False, "guide_enabled": True, "guide_voice": False, "guide_mode": "ask", "guide_style": "comet", "guide_text": "stream",
-    "chat_shortcut": "Alt+Q", "speak_shortcut": "Ctrl+Alt+R", "translate_shortcut": "Ctrl+Alt+T", "command_shortcut": "Ctrl+Alt+G", "command_enabled": True, "find_shortcut": "Ctrl+Alt+F", "find_enabled": True, "dictate_shortcut": "Ctrl+Alt+M", "dictate_enabled": True, "highlight_shortcut": "Ctrl+Alt+P", "highlight_mouse": "off", "memory_enabled": True, "theme": "system", "actions": {"overrides": {}, "custom": []}, "brook_shortcut": "Ctrl+Alt+J", "brook_folder": "", "brook_connections": 8, "brook_limit_kbps": 0, "brook_watch_clipboard": False,
+    "tts_voice": "", "tts_speed": 1.0, "read_answers": False, "read_along": False, "guide_enabled": True, "guide_voice": False, "guide_mode": "ask", "guide_text": "stream",
+    "chat_shortcut": "Ctrl+Alt+Q", "speak_shortcut": "Ctrl+Alt+R", "speak_shortcut_on": False, "translate_shortcut": "Ctrl+Alt+T", "translate_shortcut_on": False, "command_shortcut": "Ctrl+Alt+G", "command_enabled": True, "find_shortcut": "Ctrl+Alt+F", "find_enabled": True, "dictate_shortcut": "Ctrl+Alt+M", "dictate_enabled": False, "memory_enabled": True, "theme": "system", "actions": {"overrides": {}, "custom": []}, "brook_shortcut": "Ctrl+Alt+J", "brook_shortcut_on": False, "brook_folder": "", "brook_connections": 8, "brook_limit_kbps": 0, "brook_watch_clipboard": False,
     "voice_engine": "provider", "provider_voice": "", "sfx_enabled": True, "sfx_volume": 60,
     "pebble_mascot": "kumo", "pebble_life": {"personality": "playful", "custom": [], "energy": 6},
     "pebble_drop": False, "pebble_drop_catch": "mist", "pebble_drop_actions": ["chat", "shred", "tidy", "zip", "text"], "pebble_drop_undo": 5,
@@ -157,13 +157,8 @@ def test_brook_has_its_own_tab_with_every_download_setting(browser, base):
     s.shot("21-settings-brook.png")
 
 
-def test_menu_style_saves_and_the_orbit_keys_are_listed(browser, base):
+def test_the_orbit_keys_are_listed(browser, base):
     s = Settings(browser, base)
-    s.tab("pebble")
-    assert s.page.input_value("#menu_style") == "ring"
-    for style in ["arc", "dial", "ring"]:
-        s.page.select_option("#menu_style", style)
-        assert s.calls("save_settings")[-1]["new"]["menu_style"] == style
     s.tab("general")
     keys = s.page.locator("#keylist dt").all_inner_texts()
     flat = " ".join(keys)
@@ -856,18 +851,6 @@ def test_guide_mode_asks_by_default_and_saves_a_choice(browser, base):
     no_raw_keys(s)
 
 
-def test_do_it_for_me_looks_like_a_comet_by_default_and_saves_a_pick(browser, base):
-    s = Settings(browser, base)
-    s.tab("voice")
-    assert s.page.get_attribute('#guide_style [data-style="comet"]', "aria-pressed") == "true"
-    assert [s.page.inner_text(f'#guide_style [data-style="{k}"]') for k in ("comet", "route", "halo")] == ["Comet", "Route map", "Halo"]
-    s.page.click('#guide_style [data-style="route"]')
-    assert s.calls("save_settings")[-1]["new"]["guide_style"] == "route"
-    s.page.wait_for_selector('#guide_style [data-style="route"][aria-pressed="true"]')
-    assert s.page.get_attribute('#guide_style [data-style="comet"]', "aria-pressed") == "false"
-    no_raw_keys(s)
-
-
 def test_step_text_is_glow_stream_by_default_and_a_pick_saves_and_plays(browser, base):
     s = Settings(browser, base)
     s.tab("voice")
@@ -1161,19 +1144,18 @@ def test_dictation_shortcut_and_switch_are_in_general(browser, base):
     s = Settings(browser, base)
     s.tab("general")
     assert s.text("#dictate_shortcut") == "Ctrl+Alt+M"
-    assert s.page.is_checked("#dictate_enabled")
-    s.page.uncheck("#dictate_enabled")
-    assert s.calls("save_settings")[-1]["new"]["dictate_enabled"] is False
+    assert not s.page.is_checked("#dictate_enabled"), "off by default: Teko does not hold its keys (#171)"
+    s.page.check("#dictate_enabled")
+    assert s.calls("save_settings")[-1]["new"]["dictate_enabled"] is True
 
 
-def test_highlight_shortcut_and_mouse_button_are_in_general(browser, base):
+def test_read_aloud_translate_and_brook_shortcuts_are_off_until_switched_on(browser, base):
     s = Settings(browser, base)
-    s.tab("general")
-    assert s.text("#highlight_shortcut") == "Ctrl+Alt+P"
-    assert s.page.input_value("#highlight_mouse") == "off"
-    s.page.select_option("#highlight_mouse", "back")
-    assert s.calls("save_settings")[-1]["new"]["highlight_mouse"] == "back"
-    assert "side button" in s.page.inner_text("body").lower()
+    for tab, sw in [("general", "speak_shortcut_on"), ("general", "translate_shortcut_on"), ("brook", "brook_shortcut_on")]:
+        s.tab(tab)
+        assert not s.page.is_checked(f"#{sw}"), sw
+        s.page.check(f"#{sw}")
+        assert s.calls("save_settings")[-1]["new"][sw] is True, sw
 
 
 if __name__ == "__main__":

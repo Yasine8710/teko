@@ -143,14 +143,10 @@ SOUNDS = {
     "key": lambda: mix(at(5, click(0.014, 0.50, 13, 0.7)), at(0, bell(2637.0, 0.045, 0.30, 0.02))),
     # a risky button waits for the person
     "your_turn": lambda: mix(at(0, bell(E5, 0.14, 0.34, 0.06)), at(130, bell(A5, 0.20, 0.34, 0.08))),
-    # Route: a light pencil stroke while the path draws (clicks climb step_1..step_6)
-    "pencil": lambda: noise(0.22, 0.20, 3000, 4800, 17),
-    # Halo: a small crisp click, nothing else
-    "crisp": lambda: mix(at(5, click(0.012, 0.60, 19, 0.85)), at(0, bell(1250.0, 0.045, 0.25, 0.012))),
 }
 
 # Quieter than the rest: they repeat while Teko works.
-PEAK = {"whoosh": 0.3, "key": 0.28, "pencil": 0.27, "crisp": 0.4}
+PEAK = {"whoosh": 0.3, "key": 0.28}
 
 
 

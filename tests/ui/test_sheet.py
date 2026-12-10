@@ -47,7 +47,7 @@ def test_a_changed_shortcut_shows_on_the_next_hold(browser, base):
 
 def test_every_language_has_names_and_fits(browser, base):
     all_rows = [{"id": f"sheet.{k}", "keys": "Ctrl+Alt+X"} for k in
-                ["ask", "chat", "speak", "translate", "command", "find", "brook", "dictate", "highlight"]]
+                ["ask", "chat", "speak", "translate", "command", "find", "brook", "dictate"]]
     for lang in ["en", "fr", "es", "de", "ar"]:
         s = Sheet(browser, base, lang, all_rows)
         text = s.page.inner_text("body")

@@ -497,7 +497,10 @@ mod tests {
 
     #[test]
     fn refusals_in_order() {
-        let mut s = Settings::default();
+        let mut s = Settings {
+            dictate_enabled: true,
+            ..Settings::default()
+        };
         assert_eq!(refusal(&s, false, false), None);
         assert_eq!(
             refusal(&s, false, true),

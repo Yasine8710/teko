@@ -9,7 +9,9 @@ const { invoke } = window.__TAURI__.core;
 const $ = (id) => document.getElementById(id);
 
 const CHECKS = ["capture", "ocr", "mic", "speaker", "search", "provider", "internet"];
-const SHORTCUTS = ["shortcut", "chat_shortcut", "speak_shortcut", "translate_shortcut", "command_shortcut", "find_shortcut", "brook_shortcut", "dictate_shortcut", "highlight_shortcut"];
+const SHORTCUTS = ["shortcut", "chat_shortcut", "speak_shortcut", "translate_shortcut", "command_shortcut", "find_shortcut", "brook_shortcut", "dictate_shortcut"];
+/** Shortcuts Teko holds only once they are switched on (off by default). */
+const SHORTCUT_SWITCHES = ["speak_shortcut_on", "translate_shortcut_on", "brook_shortcut_on"];
 const MODIFIER_CODES = /^(Control|Shift|Alt|Meta)(Left|Right)$/;
 
 let cur = null; // the settings in force
@@ -47,11 +49,6 @@ function fill() {
     b.classList.toggle("primary", on);
     b.setAttribute("aria-pressed", String(on));
   }
-  for (const b of document.querySelectorAll("#guide_style [data-style]")) {
-    const on = b.dataset.style === (cur.guide_style ?? "comet");
-    b.classList.toggle("primary", on);
-    b.setAttribute("aria-pressed", String(on));
-  }
   for (const b of document.querySelectorAll("#guide_text [data-text]")) {
     const on = b.dataset.text === (cur.guide_text ?? "stream");
     b.classList.toggle("primary", on);
@@ -63,8 +60,6 @@ function fill() {
   $("show").checked = cur.show_pebble;
   $("crash").checked = cur.crash_reports;
   $("dock").value = cur.dock;
-  $("menu_style").value = cur.menu_style ?? "ring";
-  $("highlight_mouse").value = cur.highlight_mouse ?? "off";
   fillLife();
   fillMascots();
   fillDrop();
@@ -72,7 +67,8 @@ function fill() {
   $("sfx_enabled").checked = cur.sfx_enabled ?? true;
   $("command_enabled").checked = cur.command_enabled ?? true;
   $("find_enabled").checked = cur.find_enabled ?? true;
-  $("dictate_enabled").checked = cur.dictate_enabled ?? true;
+  $("dictate_enabled").checked = cur.dictate_enabled ?? false;
+  for (const id of SHORTCUT_SWITCHES) $(id).checked = cur[id] ?? false;
   $("memory_enabled").checked = cur.memory_enabled ?? true;
   renderActions();
   $("screenshot_save").checked = cur.screenshot_save ?? false;
@@ -1363,6 +1359,7 @@ async function main() {
   $("command_enabled").addEventListener("change", (e) => save({ command_enabled: e.target.checked }));
   $("find_enabled").addEventListener("change", (e) => save({ find_enabled: e.target.checked }));
   $("dictate_enabled").addEventListener("change", (e) => save({ dictate_enabled: e.target.checked }));
+  for (const id of SHORTCUT_SWITCHES) $(id).addEventListener("change", (e) => save({ [id]: e.target.checked }));
   for (const b of document.querySelectorAll("#theme [data-theme]")) b.addEventListener("click", () => save({ theme: b.dataset.theme }));
   $("memory_enabled").addEventListener("change", (e) => save({ memory_enabled: e.target.checked }));
   $("memory-add").addEventListener("click", addMemory);
@@ -1398,7 +1395,6 @@ async function main() {
   $("guide_enabled").addEventListener("change", (e) => save({ guide_enabled: e.target.checked }));
   $("guide_voice").addEventListener("change", (e) => save({ guide_voice: e.target.checked }));
   for (const b of document.querySelectorAll("#guide_mode [data-mode]")) b.addEventListener("click", () => save({ guide_mode: b.dataset.mode }));
-  for (const b of document.querySelectorAll("#guide_style [data-style]")) b.addEventListener("click", () => save({ guide_style: b.dataset.style }));
   let stopDemo = () => {};
   for (const b of document.querySelectorAll("#guide_text [data-text]")) {
     b.addEventListener("click", () => {
@@ -1429,11 +1425,9 @@ async function main() {
   $("show").addEventListener("change", (e) => save({ show_pebble: e.target.checked }));
   $("crash").addEventListener("change", (e) => save({ crash_reports: e.target.checked }));
   $("dock").addEventListener("change", (e) => save({ dock: e.target.value }));
-  $("menu_style").addEventListener("change", (e) => save({ menu_style: e.target.value }));
   $("pebble_drop").addEventListener("change", (e) => save({ pebble_drop: e.target.checked }).then(fillDrop));
   $("pebble_drop_catch").addEventListener("change", (e) => save({ pebble_drop_catch: e.target.value }));
   wireSeats();
-  $("highlight_mouse").addEventListener("change", (e) => save({ highlight_mouse: e.target.value }));
   $("life_personality").addEventListener("change", (e) => {
     if (e.target.value === "custom") return saveLifeCustom(lifeEffective().on, lifeEffective().energy);
     save({ pebble_life: { ...(cur.pebble_life ?? {}), personality: e.target.value } });

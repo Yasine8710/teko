@@ -402,10 +402,10 @@ def test_the_ring_opens_with_no_selection_with_the_same_actions_and_finder(brows
     with_text = Bubble(browser, base, text_state(finder=True), menu=True)
     with_text.page.wait_for_selector(".mi.on")
     assert labels == with_text.page.locator(".mi .label").all_inner_texts(), "same ring with or without a selection"
-    assert labels[-5:] == ["Finder", "Screenshot", "Screen text", "Highlight", "Ask"]
+    assert labels[-4:] == ["Finder", "Screenshot", "Screen text", "Ask"]
     assert not b.visible("#ask"), "no text box until a choice is made"
     b.page.wait_for_timeout(700)
-    for _ in range(5):
+    for _ in range(4):
         b.page.keyboard.press("ArrowLeft")
     b.page.keyboard.press("Enter")
     wait_for(b.page, "window.__calls.some((c) => c[0] === 'finder_open')")
@@ -413,7 +413,7 @@ def test_the_ring_opens_with_no_selection_with_the_same_actions_and_finder(brows
 
 
 def test_screenshot_and_screen_text_start_their_pickers_from_the_ring(browser, base):
-    for steps, command in [(4, "screen_shot"), (3, "screen_pick"), (2, "screen_highlight")]:
+    for steps, command in [(3, "screen_shot"), (2, "screen_pick")]:
         b = Bubble(browser, base, text_state(finder=True), menu=True)
         b.page.wait_for_selector(".mi.on")
         b.page.wait_for_timeout(700)
@@ -692,80 +692,6 @@ def test_spoken_question_waits_for_the_transcript_then_asks(browser, base):
     assert run["action"] == {"kind": "ask", "question": "what is two plus two"}
     assert b.page.input_value("#ask") == "what is two plus two"
     b.shot("10-voice-asking.png")
-
-
-def mark_state(**kw):
-    return text_state(selection="Error 404", source="screen", shot=PIXEL, highlight=True, menu_style="ring", **kw)
-
-
-def test_a_mark_opens_the_menu_of_picture_choices_and_stays_open(browser, base):
-    b = Bubble(browser, base, mark_state(), menu=True)
-    b.page.wait_for_selector(".mi.on")
-    labels = b.page.locator(".mi .label").all_inner_texts()
-    assert labels == ["Explain", "Translate", "Copy text", "Summarize", "Save picture", "Ask"]
-    b.page.wait_for_timeout(11000)
-    assert b.calls("bubble_close") == [] and b.visible(".mi"), "held open while the microphone listens"
-
-
-def test_mark_choices_ask_about_the_picture_or_stay_local(browser, base):
-    b = Bubble(browser, base, mark_state(), menu=True)
-    b.page.wait_for_selector(".mi.on")
-    b.page.wait_for_timeout(700)
-    b.page.keyboard.press("Enter")
-    wait_for(b.page, "window.__calls.some((c) => c[0] === 'run_action')")
-    assert b.calls("run_action")[-1]["action"] == {"kind": "ask_picture", "question": "Explain what this shows."}
-    c = Bubble(browser, base, mark_state(), menu=True)
-    c.page.wait_for_selector(".mi.on")
-    c.page.wait_for_timeout(700)
-    c.page.keyboard.press("Digit3")
-    wait_for(c.page, "window.__calls.some((x) => x[0] === 'copy_text')")
-    assert c.calls("copy_text")[-1] == {"text": "Error 404"} and c.calls("run_action") == []
-    wait_for(c.page, "document.querySelector('.notice.on.ok')")
-    d = Bubble(browser, base, mark_state(), menu=True, highlight_save="shot_saved")
-    d.page.wait_for_selector(".mi.on")
-    d.page.wait_for_timeout(700)
-    d.page.keyboard.press("Digit5")
-    wait_for(d.page, "document.querySelector('.notice.on.ok')")
-    assert "saved in Pictures" in d.text("#notice-text") and d.calls("run_action") == []
-
-
-def test_speaking_during_the_mark_menu_folds_it_and_asks(browser, base):
-    b = Bubble(browser, base, mark_state(), menu=True)
-    b.page.wait_for_selector(".mi.on")
-    b.emit("highlight://spoken", "translate it to German")
-    run = b.calls("run_action")[-1]
-    assert run["action"] == {"kind": "ask_picture", "question": "translate it to German"}
-    wait_for(b.page, "!document.body.classList.contains('menu-phase')")
-    c = Bubble(browser, base, mark_state(), menu=True)
-    c.page.wait_for_selector(".mi.on")
-    c.emit("highlight://spoken", "copy the text")
-    wait_for(c.page, "window.__calls.some((x) => x[0] === 'copy_text')")
-    assert c.calls("run_action") == []
-
-
-def test_highlight_listens_then_asks_about_the_picture(browser, base):
-    b = Bubble(browser, base, text_state(selection="Error 404", source="screen", shot=PIXEL))
-    b.emit("highlight://listening", None)
-    assert "Listening" in b.text("#status")
-    b.emit("highlight://spoken", "what does this mean")
-    run = b.calls("run_action")[-1]
-    assert run["action"] == {"kind": "ask_picture", "question": "what does this mean"}
-    assert b.page.input_value("#ask") == "what does this mean"
-
-
-def test_highlight_silence_leaves_the_menu(browser, base):
-    b = Bubble(browser, base, text_state(selection="Error 404", source="screen", shot=PIXEL))
-    b.emit("highlight://listening", None)
-    b.emit("highlight://spoken", None)
-    assert b.calls("run_action") == []
-    assert b.text("#status") == ""
-
-
-def test_highlight_events_do_nothing_in_a_plain_bubble(browser, base):
-    b = Bubble(browser, base, text_state())
-    b.emit("highlight://listening", None)
-    b.emit("highlight://spoken", "hello")
-    assert b.calls("run_action") == [] and b.text("#status") == ""
 
 
 def test_voice_errors_show_plain_words(browser, base):

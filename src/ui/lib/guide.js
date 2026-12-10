@@ -57,7 +57,7 @@ function badge(by) {
   $("badge-text").textContent = by === "yours" ? t("guide.badge.yours") : "";
 }
 
-/** Teko clicks: the lit control squeezes, drive.js draws the style's ring or stop. */
+/** Teko clicks: the lit control squeezes, drive.js draws its ring. */
 function tap(p) {
   const ring = $("ring");
   if (ring.classList.contains("on")) {
@@ -135,7 +135,6 @@ function show(p) {
   // the step text writes itself in (setting guide_text), finishing in type_ms like Rust expects
   stopType = typeOut($("say"), p.say, p.text, p.type_ms);
   badge(p.by);
-  if (p.drive) document.body.dataset.style = p.style || "comet";
   frame(p.frame);
   const r = p.to && { x: css(p.to.x), y: css(p.to.y), w: css(p.to.w), h: css(p.to.h) };
   const from = p.from ? { x: css(p.from.x), y: css(p.from.y) } : null;
@@ -187,7 +186,7 @@ for (const c of document.querySelectorAll(".choice")) {
 }
 $("always").addEventListener("change", (e) => invoke("guide_choice", { mode: "", always: e.target.checked }));
 
-drive.setup($("trail"), $("halo"));
+drive.setup($("trail"));
 window.__fx = drive.fx; // the UI tests read what is drawn
 
 const s = await invoke("get_settings");

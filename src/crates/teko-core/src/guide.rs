@@ -388,56 +388,6 @@ pub fn looks_again(el: Option<&Element>, act: &Act) -> bool {
     }
 }
 
-/// How Do it for me looks and sounds (setting `guide_style`): the owner picked three.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Style {
-    /// A fading pearl tail behind the pointer, a ring on each click. The default.
-    Comet,
-    /// The whole path stays drawn with a numbered stop at each click.
-    Route,
-    /// Quiet: a soft glow and a name tag on the pointer.
-    Halo,
-}
-
-impl Style {
-    /// The `guide_style` setting; anything unknown is Comet.
-    pub fn from_setting(s: &str) -> Self {
-        match s {
-            "route" => Self::Route,
-            "halo" => Self::Halo,
-            _ => Self::Comet,
-        }
-    }
-
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Comet => "comet",
-            Self::Route => "route",
-            Self::Halo => "halo",
-        }
-    }
-
-    /// The sound of a glide, when the style has one.
-    pub fn move_sound(self) -> Option<crate::sfx::Sfx> {
-        use crate::sfx::Sfx;
-        match self {
-            Self::Comet => Some(Sfx::Whoosh),
-            Self::Route => Some(Sfx::Pencil),
-            Self::Halo => None,
-        }
-    }
-
-    /// The sound of the `n`th click (from 0): Route climbs a scale, one note per stop.
-    pub fn click_sound(self, n: usize) -> crate::sfx::Sfx {
-        use crate::sfx::Sfx;
-        match self {
-            Self::Comet => Sfx::Glass,
-            Self::Route => Sfx::step(n),
-            Self::Halo => Sfx::Crisp,
-        }
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Step {
     pub say: String,
@@ -816,31 +766,6 @@ mod tests {
             "focus moves, the page stays"
         );
         assert!(!looks_again(None, &Act::Point));
-    }
-
-    #[test]
-    fn styles_read_the_setting_and_pick_their_sounds() {
-        use super::Style;
-        use crate::sfx::Sfx;
-        assert_eq!(Style::from_setting("route"), Style::Route);
-        assert_eq!(Style::from_setting("halo"), Style::Halo);
-        assert_eq!(Style::from_setting("comet"), Style::Comet);
-        assert_eq!(
-            Style::from_setting("neon"),
-            Style::Comet,
-            "unknown is the default"
-        );
-        for s in [Style::Comet, Style::Route, Style::Halo] {
-            assert_eq!(Style::from_setting(s.name()), s);
-        }
-        assert_eq!(Style::Halo.move_sound(), None, "Halo is the quiet one");
-        assert_eq!(Style::Comet.click_sound(4), Sfx::Glass);
-        assert_eq!(Style::Route.click_sound(0), Sfx::Step1);
-        assert_eq!(
-            Style::Route.click_sound(2),
-            Sfx::Step3,
-            "Route climbs a note per stop"
-        );
     }
 
     #[test]

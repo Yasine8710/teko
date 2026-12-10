@@ -93,9 +93,6 @@ fn validate(s: &Settings) -> Result<(), String> {
     if s.tts_voice.chars().count() > 1000 {
         return Err("That voice id is too long.".into());
     }
-    if !matches!(s.highlight_mouse.as_str(), "off" | "back" | "forward") {
-        return Err("Choose off, back or forward for the mouse button.".into());
-    }
     teko_core::shortcut::validate_all(s.shortcuts())?;
     Ok(())
 }
@@ -172,7 +169,6 @@ pub fn save_settings(
     }
     *state.0.lock().unwrap_or_else(|e| e.into_inner()) = new.clone();
     shortcut::clear_conflict_notice(&app);
-    teko_win::mouse::set_button(teko_win::mouse::Button::parse(&new.highlight_mouse));
     crate::sync_tray(&app, &new);
     crate::crash::set_enabled(new.crash_reports);
     pebble::apply(&new); // never under the lock: apply() may re-enter via the display hook

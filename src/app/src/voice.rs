@@ -203,91 +203,6 @@ pub fn hold_end(app: &AppHandle, show_pebble: bool) {
     }
 }
 
-/// Longest the instruction after a highlight is listened for, and how long to wait for the first
-/// word. Quiet this long after speech means the sentence is finished.
-const INSTRUCTION_MAX_MS: u64 = 12_000;
-const INSTRUCTION_START_MS: u64 = 6_000;
-const INSTRUCTION_QUIET_MS: u64 = 1_200;
-
-static LISTENING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Whether the instruction is complete: the person spoke and then went quiet, or time ran out.
-pub(crate) fn instruction_over(elapsed_ms: u64, last_loud_ms: Option<u64>) -> bool {
-    match last_loud_ms {
-        Some(last) => {
-            elapsed_ms.saturating_sub(last) >= INSTRUCTION_QUIET_MS
-                || elapsed_ms >= INSTRUCTION_MAX_MS
-        }
-        None => elapsed_ms >= INSTRUCTION_START_MS,
-    }
-}
-
-/// Highlight and ask: the marked area is open in the bubble, so listen for what to do with it.
-/// Nothing to press: it stops when the person goes quiet. Without Gemini or a microphone it does
-/// nothing and the bubble's own menu is the way on.
-pub fn listen_for_instruction(app: &AppHandle) {
-    use std::sync::atomic::Ordering;
-    let s = app
-        .state::<State>()
-        .0
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone();
-    if s.provider != "gemini" || bubble::needs_key(&s.provider) || active().is_some() {
-        return;
-    }
-    if LISTENING.swap(true, Ordering::SeqCst) {
-        return;
-    }
-    let t0 = std::time::Instant::now();
-    // 0 means nothing loud yet; otherwise milliseconds since the start of the last loud sound.
-    let loud = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
-    let mut pulse = meter(app);
-    let heard = loud.clone();
-    let device = (!s.mic.is_empty()).then(|| s.mic.clone());
-    let started = Recorder::start(device.clone(), move |level| {
-        if level > 0.06 {
-            heard.store(t0.elapsed().as_millis() as u64 + 1, Ordering::Relaxed);
-        }
-        pulse(level);
-    });
-    let rec = match started {
-        Ok(r) => r,
-        Err(e) => {
-            log(&format!("instruction microphone failed: {e}"));
-            LISTENING.store(false, Ordering::SeqCst);
-            return;
-        }
-    };
-    crate::sfx::play(app, teko_core::sfx::Sfx::RecOn);
-    pebble::react(app, teko_core::life::TekoEvent::Listening);
-    let _ = app.emit_to("bubble", "highlight://listening", ());
-    let app = app.clone();
-    std::thread::spawn(move || {
-        loop {
-            std::thread::sleep(std::time::Duration::from_millis(100));
-            let last = loud.load(Ordering::Relaxed);
-            if instruction_over(
-                t0.elapsed().as_millis() as u64,
-                (last != 0).then(|| last - 1),
-            ) {
-                break;
-            }
-        }
-        let spoke = loud.load(Ordering::Relaxed) != 0;
-        crate::sfx::play(&app, teko_core::sfx::Sfx::RecOff);
-        let wav = rec.stop();
-        tauri::async_runtime::spawn(async move {
-            let text = match wav {
-                Ok(w) if spoke && !too_short(w.len()) => transcribe(&app, &w).await.ok(),
-                _ => None,
-            };
-            LISTENING.store(false, Ordering::SeqCst);
-            let _ = app.emit_to("bubble", "highlight://spoken", text);
-        });
-    });
-}
-
 fn open_bubble(app: &AppHandle, voice: u64, notice: Option<&'static str>) {
     let s = app
         .state::<State>()
@@ -424,21 +339,6 @@ mod tests {
         assert!(too_short(MIN_WAV_BYTES - 1));
         assert!(!too_short(MIN_WAV_BYTES));
         assert!(!too_short(1_920_044));
-    }
-
-    #[test]
-    fn the_instruction_ends_when_the_person_goes_quiet() {
-        assert!(
-            !instruction_over(3_000, None),
-            "still waiting for a first word"
-        );
-        assert!(instruction_over(INSTRUCTION_START_MS, None));
-        assert!(!instruction_over(2_000, Some(1_500)), "still talking");
-        assert!(instruction_over(3_000, Some(1_700)), "quiet for 1.3 s");
-        assert!(
-            instruction_over(INSTRUCTION_MAX_MS, Some(INSTRUCTION_MAX_MS)),
-            "never longer than the cap"
-        );
     }
 
     #[test]

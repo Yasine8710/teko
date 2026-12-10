@@ -1,11 +1,11 @@
-/* The choice menu around Pebble (lib/menu.js): ring, arc or dial. Pearl tokens from theme.css. */
+/* The choice menu around Pebble (lib/menu.js): a ring of round choices. Pearl tokens from theme.css. */
 .menu-root { position: fixed; inset: 0; display: none; outline: none; }
 body.menu-phase { padding: 0; }
 body.menu-phase .menu-root { display: block; }
 body.menu-phase .bubble { visibility: hidden; position: absolute; }
 
 .menu-stage { position: absolute; left: 0; top: 0; width: 0; height: 0; }
-.mi { position: absolute; left: 0; top: 0; will-change: transform, opacity; transition: translate 0.4s var(--spring), scale 0.26s var(--ease); }
+.mi { position: absolute; left: 0; top: 0; will-change: transform, opacity; }
 .mi .g {
   position: relative; display: flex; align-items: center; gap: 9px; height: 46px; min-width: 46px; padding: 0 14px 0 10px;
   border-radius: 999px; background: var(--card); border: 1px solid var(--line); color: var(--text);
@@ -26,12 +26,7 @@ body.menu-phase .bubble { visibility: hidden; position: absolute; }
 .mi.round .label, .mi.round .k { display: none; }
 .mi.round .badge { display: grid; }
 
-.mi.start .g { transform: translate(0, -50%); transform-origin: left center; }
-.mi.end .g { transform: translate(-100%, -50%); transform-origin: right center; }
-
 .mi.on .g { background: var(--accent); color: var(--on-accent); border-color: transparent; box-shadow: 0 14px 34px rgba(79, 109, 245, 0.5), 0 0 0 5px rgba(79, 109, 245, 0.16); transform: translate(-50%, -50%) scale(1.14); }
-.mi.start.on .g { transform: translate(0, -50%) scale(1.1); }
-.mi.end.on .g { transform: translate(-100%, -50%) scale(1.1); }
 .mi.on .k { background: var(--on-accent-fill); color: var(--on-accent); }
 .mi.on .badge { background: var(--accent); color: var(--on-accent); border-color: transparent; }
 

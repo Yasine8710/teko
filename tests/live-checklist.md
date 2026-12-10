@@ -342,6 +342,7 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 ## What's new card (#79)
 - [ ] Install a new version over an older one: the "What's new in Teko" card shows once at start; Esc or Got it closes it; the next start shows nothing.
 - [ ] A fresh install shows the tour, not the card.
+- [ ] The card lists six items (Ask does the job, routines, reminders, meeting notes and focus, Kumo drop ring, Brook page links); each one works as written (#193).
 
 ## Send feedback (#80)
 - [ ] Settings > About > Send feedback and tray > Send feedback… open a GitHub new-issue page titled Feedback with Teko version, Windows version and the last 50 log lines; your home folder shows as %USERPROFILE%. Nothing is filed until you press Submit.

@@ -63,7 +63,7 @@ fn endpoint() -> windows::core::Result<IAudioEndpointVolume> {
 }
 
 fn no_sound(_: windows::core::Error) -> String {
-    "I couldn't reach the sound device.".into()
+    teko_core::i18n::t("eng.win.sound_device")
 }
 
 pub fn volume() -> Plain<(u8, bool)> {
@@ -192,7 +192,7 @@ fn send(inputs: &[INPUT]) -> Plain<()> {
     if sent as usize == inputs.len() {
         Ok(())
     } else {
-        Err("Windows didn't let me press keys there.".into())
+        Err(teko_core::i18n::t("eng.win.keys_denied"))
     }
 }
 
@@ -204,13 +204,13 @@ fn focus(target: isize) -> Plain<()> {
     if foreground::restore(target, Duration::from_millis(900)) {
         Ok(())
     } else {
-        Err("I couldn't get back to that window.".into())
+        Err(teko_core::i18n::t("eng.win.back_to_window"))
     }
 }
 
 pub fn press_keys(target: isize, combo: &str) -> Plain<()> {
     focus(target)?;
-    send(&combo_inputs(combo).ok_or("I don't know that key.")?)
+    send(&combo_inputs(combo).ok_or(&teko_core::i18n::t("eng.win.unknown_key"))?)
 }
 
 /// Types `text` into whatever has the cursor in `target`. Newlines press Enter.
@@ -259,7 +259,7 @@ pub fn media(a: MediaAction) -> Plain<()> {
 }
 
 pub fn lock() -> Plain<()> {
-    unsafe { LockWorkStation() }.map_err(|_| "Windows didn't lock the PC.".to_string())
+    unsafe { LockWorkStation() }.map_err(|_| teko_core::i18n::t("eng.win.lock_failed"))
 }
 
 /// Seconds since local midnight now (Windows' own time zone and daylight saving).
@@ -315,7 +315,7 @@ pub fn window(target: isize, a: WindowAction) -> Plain<Option<Undo>> {
         foreground::get()
     });
     if h.0.is_null() || !unsafe { IsWindow(Some(h)) }.as_bool() {
-        return Err("There is no window to do that to.".into());
+        return Err(teko_core::i18n::t("eng.win.no_window"));
     }
     let before = placement(h);
     let undo = Some(Undo::Window(h.0 as isize, before));
@@ -352,7 +352,7 @@ pub fn window(target: isize, a: WindowAction) -> Plain<Option<Undo>> {
                     work.bottom - work.top,
                     SWP_NOZORDER | SWP_NOACTIVATE,
                 )
-                .map_err(|_| "Windows didn't move the window.".to_string())?;
+                .map_err(|_| teko_core::i18n::t("eng.win.move_failed"))?;
             }
             WindowAction::ShowDesktop => {}
         }
@@ -388,10 +388,10 @@ pub fn undo(u: &Undo) -> Plain<()> {
         Undo::Volume(v) => set_volume(*v),
         Undo::Mute(m) => set_mute(*m),
         Undo::Window(h, p) => unsafe {
-            SetWindowPlacement(hwnd(*h), p).map_err(|_| "That window is gone.".to_string())
+            SetWindowPlacement(hwnd(*h), p).map_err(|_| teko_core::i18n::t("eng.win.window_gone"))
         },
         Undo::Rename { from, to } => {
-            std::fs::rename(to, from).map_err(|_| "I couldn't rename it back.".to_string())
+            std::fs::rename(to, from).map_err(|_| teko_core::i18n::t("eng.win.rename_back"))
         }
         Undo::RemoveFile { path, fingerprint } => {
             use teko_core::undo::{file_undo, FileUndo};
@@ -401,18 +401,24 @@ pub fn undo(u: &Undo) -> Plain<()> {
                 .unwrap_or("a file");
             match file_undo(*fingerprint, std::fs::read(path).ok().as_deref()) {
                 FileUndo::Gone => Ok(()),
-                FileUndo::Keep => Err(format!("{name} changed since I wrote it, so I kept it.")),
+                FileUndo::Keep => Err(teko_core::i18n::tf(
+                    "eng.win.changed_kept",
+                    &[("name", name)],
+                )),
                 FileUndo::Remove => std::fs::remove_file(path)
-                    .map_err(|_| format!("Windows wouldn't let me delete {name}.")),
+                    .map_err(|_| teko_core::i18n::tf("eng.win.delete_denied", &[("name", name)])),
             }
         }
         Undo::RemoveDir(dir) => match std::fs::remove_dir(dir) {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
             // Not empty: something else is in it now, so it stays.
-            Err(_) => Err(format!(
-                "I kept the folder {} because it has other files in it.",
-                dir.file_name().and_then(|n| n.to_str()).unwrap_or("")
+            Err(_) => Err(teko_core::i18n::tf(
+                "eng.win.kept_folder",
+                &[(
+                    "name",
+                    dir.file_name().and_then(|n| n.to_str()).unwrap_or(""),
+                )],
             )),
         },
         Undo::StopServer(_) => Ok(()), // stopped by the app, which owns the server
@@ -498,7 +504,7 @@ pub fn classify(target: &str) -> Plain<Target> {
             return if SCHEMES.contains(&s.as_str()) {
                 Ok(Target::Address(t.to_string()))
             } else {
-                Err("I only open web addresses and a few known app links that way.".into())
+                Err(teko_core::i18n::t("eng.win.links_only"))
             };
         }
     }
@@ -517,15 +523,15 @@ pub fn classify(target: &str) -> Plain<Target> {
     {
         // ".com" is both a program type and the commonest web ending: here it is a website.
         if tld != "com" && RUNNABLE.contains(&tld.as_str()) {
-            return Err("I don't run programs by name or path.".into());
+            return Err(teko_core::i18n::t("eng.win.no_run_name"));
         }
         if FILE_TYPES.contains(&tld.as_str()) {
-            return Err("That looks like a file name. Ask me to open the file instead.".into());
+            return Err(teko_core::i18n::t("eng.win.looks_like_file"));
         }
         return Ok(Target::Address(format!("https://{t}")));
     }
     if t.contains(['\\', '/']) || lower.contains(".exe") {
-        return Err("I don't run programs by path.".into());
+        return Err(teko_core::i18n::t("eng.win.no_run_path"));
     }
     Ok(Target::App(t.to_string()))
 }
@@ -546,7 +552,7 @@ fn shell_open(what: &str, args: Option<&str>) -> Plain<()> {
     if r.0 as isize > 32 {
         Ok(())
     } else {
-        Err("Windows couldn't open that.".into())
+        Err(teko_core::i18n::t("eng.win.open_failed"))
     }
 }
 
@@ -648,8 +654,6 @@ fn open_address(url: &str) -> Plain<()> {
     shell_open(url, None)
 }
 
-const SHELL_REFUSED: &str = "I don't open command windows: typed words run as commands there.";
-
 /// Opens an app, a web address or a settings page. Returns what was opened, in words.
 pub fn open(target: &str) -> Plain<String> {
     match classify(target)? {
@@ -657,7 +661,7 @@ pub fn open(target: &str) -> Plain<String> {
         Target::Alias(a) => shell_open(a, None).map(|_| format!("Opened {target}")),
         Target::App(name) => {
             if teko_core::command::is_shell(&name) {
-                return Err(SHELL_REFUSED.into());
+                return Err(teko_core::i18n::t("eng.win.no_shells"));
             }
             let shortcuts = start_menu_shortcuts();
             let best = shortcuts
@@ -668,15 +672,17 @@ pub fn open(target: &str) -> Plain<String> {
             if let Some((_, _, found, path)) = best {
                 // A loose name ("shell") can match "Windows PowerShell": check what was found too.
                 if teko_core::command::is_shell(found) {
-                    return Err(SHELL_REFUSED.into());
+                    return Err(teko_core::i18n::t("eng.win.no_shells"));
                 }
-                return shell_open(&path.to_string_lossy(), None).map(|_| format!("Opened {name}"));
+                return shell_open(&path.to_string_lossy(), None)
+                    .map(|_| teko_core::i18n::tf("eng.win.opened", &[("name", &name)]));
             }
             let exe = name.to_lowercase().replace(' ', "");
             if app_paths_has(&exe) {
-                return shell_open(&format!("{exe}.exe"), None).map(|_| format!("Opened {name}"));
+                return shell_open(&format!("{exe}.exe"), None)
+                    .map(|_| teko_core::i18n::tf("eng.win.opened", &[("name", &name)]));
             }
-            Err(format!("I couldn't find an app called {name}."))
+            Err(teko_core::i18n::tf("eng.win.no_app", &[("name", &name)]))
         }
     }
 }
@@ -723,7 +729,7 @@ pub fn quoted(paths: &[PathBuf]) -> String {
 /// Opens `paths` with `program` through the shell (no command line, so nothing in a file name
 /// is run). Err when the program cannot be found or Windows refuses.
 pub fn open_with(program: &str, paths: &[PathBuf]) -> Plain<()> {
-    let exe = find_program(program).ok_or("I couldn't find that program.")?;
+    let exe = find_program(program).ok_or(&teko_core::i18n::t("eng.win.no_program"))?;
     shell_open(&exe, Some(&quoted(paths)))
 }
 
@@ -752,7 +758,7 @@ pub fn find(query: &str, limit: usize) -> Vec<PathBuf> {
 
 pub fn open_file(p: &Path) -> Plain<String> {
     if runnable(p) {
-        return Err("That file runs programs, so I won't open it.".into());
+        return Err(teko_core::i18n::t("eng.win.runs_programs"));
     }
     shell_open(&p.to_string_lossy(), None).map(|_| {
         format!(
@@ -771,10 +777,10 @@ pub fn make_folder(place: Place, name: &str) -> Plain<(PathBuf, Vec<Undo>)> {
         Place::Documents => FOLDERID_Documents,
         Place::Downloads => FOLDERID_Downloads,
     };
-    let base = crate::search::known_folder(&id).ok_or("I couldn't find that folder.")?;
+    let base = crate::search::known_folder(&id).ok_or(&teko_core::i18n::t("eng.win.no_folder"))?;
     let dir = base.join(name);
     let made = teko_core::undo::missing_dirs(&base, &dir, |p| p.exists());
-    std::fs::create_dir_all(&dir).map_err(|_| "Windows wouldn't let me make that folder.")?;
+    std::fs::create_dir_all(&dir).map_err(|_| teko_core::i18n::t("eng.win.folder_denied"))?;
     Ok((dir, made.into_iter().map(Undo::RemoveDir).collect()))
 }
 
@@ -789,7 +795,7 @@ pub fn write_file(
 ) -> Plain<(PathBuf, Vec<Undo>)> {
     let path = folder.join(rel);
     if !path.starts_with(folder) || rel.contains("..") {
-        return Err("That file would land outside the folder.".into());
+        return Err(teko_core::i18n::t("eng.win.outside_folder"));
     }
     if path.exists() && !may_replace {
         return Err(format!(
@@ -803,9 +809,10 @@ pub fn write_file(
                 .into_iter()
                 .map(Undo::RemoveDir),
         );
-        std::fs::create_dir_all(dir).map_err(|_| "Windows wouldn't let me make that folder.")?;
+        std::fs::create_dir_all(dir).map_err(|_| teko_core::i18n::t("eng.win.folder_denied"))?;
     }
-    std::fs::write(&path, content).map_err(|_| format!("Windows wouldn't let me write {rel}."))?;
+    std::fs::write(&path, content)
+        .map_err(|_| teko_core::i18n::tf("eng.win.write_denied", &[("name", rel)]))?;
     undo.push(Undo::RemoveFile {
         path: path.clone(),
         fingerprint: teko_core::undo::fingerprint(content.as_bytes()),
@@ -827,16 +834,15 @@ fn vscode() -> Option<PathBuf> {
 
 pub fn open_folder_in(folder: &Path, app: Opener) -> Plain<String> {
     match app {
-        Opener::Explorer => {
-            shell_open(&folder.to_string_lossy(), None).map(|_| "Opened the folder".into())
-        }
+        Opener::Explorer => shell_open(&folder.to_string_lossy(), None)
+            .map(|_| teko_core::i18n::t("eng.win.opened_folder")),
         Opener::VsCode => {
-            let code = vscode().ok_or("I couldn't find VS Code on this PC.")?;
+            let code = vscode().ok_or(&teko_core::i18n::t("eng.win.no_code"))?;
             shell_open(
                 &code.to_string_lossy(),
                 Some(&format!("\"{}\"", folder.display())),
             )
-            .map(|_| "Opened it in VS Code".into())
+            .map(|_| teko_core::i18n::t("eng.win.opened_code"))
         }
     }
 }
@@ -861,7 +867,7 @@ pub fn reveal(p: &Path) -> Plain<String> {
         "explorer.exe",
         Some(&format!("/select,\"{}\"", p.display())),
     )
-    .map(|_| "Showed it in its folder".into())
+    .map(|_| teko_core::i18n::t("eng.win.revealed"))
 }
 
 /// The new file name: keeps the old extension when the new name has none ("beach day" stays .jpg).
@@ -878,12 +884,12 @@ pub fn renamed(old: &Path, new_name: &str) -> PathBuf {
 pub fn rename(old: &Path, new_name: &str) -> Plain<Undo> {
     let to = renamed(old, new_name);
     if to.exists() {
-        return Err("There is already a file with that name.".into());
+        return Err(teko_core::i18n::t("eng.win.name_taken"));
     }
     if runnable(&to) && !runnable(old) {
-        return Err("I won't give a file a program's file type.".into());
+        return Err(teko_core::i18n::t("eng.win.no_program_type"));
     }
-    std::fs::rename(old, &to).map_err(|_| "Windows wouldn't rename it.".to_string())?;
+    std::fs::rename(old, &to).map_err(|_| teko_core::i18n::t("eng.win.rename_denied"))?;
     Ok(Undo::Rename {
         from: old.to_path_buf(),
         to,
@@ -893,7 +899,7 @@ pub fn rename(old: &Path, new_name: &str) -> Plain<Undo> {
 /// Moves files to the Recycle Bin (never deletes them for good).
 pub fn recycle(paths: &[PathBuf]) -> Plain<()> {
     if paths.is_empty() {
-        return Err("There is nothing to move.".into());
+        return Err(teko_core::i18n::t("eng.win.nothing_to_move"));
     }
     let mut wide: Vec<u16> = Vec::new();
     for p in paths {
@@ -918,7 +924,7 @@ pub fn recycle(paths: &[PathBuf]) -> Plain<()> {
     if code == 0 && !op.fAnyOperationsAborted.as_bool() {
         Ok(())
     } else {
-        Err("Windows wouldn't move them to the Recycle Bin.".into())
+        Err(teko_core::i18n::t("eng.win.recycle_denied"))
     }
 }
 

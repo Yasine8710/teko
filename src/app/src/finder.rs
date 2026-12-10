@@ -340,14 +340,14 @@ async fn understand(app: &AppHandle, text: &str) -> Result<FindQuery, &'static s
 pub fn finder_act(app: AppHandle, path: String, action: String) -> Result<(), String> {
     let known = teko_win::index::with_entries(|es| es.iter().any(|e| e.path == path));
     if !known {
-        return Err("That file is not in the list any more.".into());
+        return Err(teko_core::i18n::t("eng.finder.gone"));
     }
     let p = Path::new(&path);
     match action.as_str() {
         "open" => teko_win::control::open_file(p).map(|_| ())?,
         "reveal" => teko_win::control::reveal(p).map(|_| ())?,
         "copy" => teko_win::clipboard::set_text(&path)
-            .map_err(|_| "Windows would not copy.".to_string())?,
+            .map_err(|_| teko_core::i18n::t("eng.finder.copy_failed"))?,
         _ => return Err("unknown action".into()),
     }
     crate::sfx::play(&app, Sfx::step(0));

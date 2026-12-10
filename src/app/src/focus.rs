@@ -32,16 +32,19 @@ pub fn start(app: &AppHandle, minutes: u32) -> Result<String, String> {
             finish(&app, false);
         }
     });
-    Ok(format!("Focus for {minutes} min."))
+    Ok(teko_core::i18n::tf(
+        "eng.focus.on",
+        &[("minutes", &minutes.to_string())],
+    ))
 }
 
 pub fn stop(app: &AppHandle) -> Result<String, String> {
     if until().is_none() {
-        return Ok("No focus time is running.".into());
+        return Ok(teko_core::i18n::t("eng.focus.none"));
     }
     GEN.fetch_add(1, SeqCst);
     finish(app, true);
-    Ok("Focus time ended.".into())
+    Ok(teko_core::i18n::t("eng.focus.ended"))
 }
 
 fn finish(app: &AppHandle, early: bool) {
@@ -55,7 +58,7 @@ fn finish(app: &AppHandle, early: bool) {
             .notification()
             .builder()
             .title("Teko")
-            .body("Focus time is over.")
+            .body(teko_core::i18n::t("eng.focus.over"))
             .show();
     }
 }

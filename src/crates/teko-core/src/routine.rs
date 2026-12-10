@@ -52,7 +52,7 @@ pub fn save(
 ) -> Result<(), String> {
     let name: String = name.trim().chars().take(MAX_NAME).collect();
     if fold(&name).is_empty() {
-        return Err("Give the routine a name.".into());
+        return Err(crate::i18n::t("eng.routine.need_name"));
     }
     list.retain(|r| fold(&r.name) != fold(&name));
     list.push(Routine {

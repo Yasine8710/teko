@@ -16,6 +16,7 @@ pub mod find;
 pub mod glide;
 pub mod guide;
 pub mod history;
+pub mod i18n;
 pub mod languages;
 pub mod life;
 pub mod local_voice;

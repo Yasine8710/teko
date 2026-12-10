@@ -138,7 +138,7 @@ fn start(app: &AppHandle, target: isize, goal: String, mode: Option<Mode>, reply
             // Show me or Do it for me (choice screen or the guide_mode setting), with its tour.
             End::Guide(what) => return begin(&app, foreground::get(), what, None),
             End::Stopped => None,
-            End::Done => Some((true, "That's it. You're done.".to_string())),
+            End::Done => Some((true, teko_core::i18n::t("eng.guide.done"))),
             End::Notice(t) => Some((false, t)),
         };
         if let Some((ok, text)) = text.filter(|_| live(id)) {
@@ -182,7 +182,7 @@ pub fn guide_state() -> Option<Value> {
 pub fn guide_start(app: AppHandle, goal: String) -> Result<(), String> {
     let goal = goal.trim();
     if goal.is_empty() || goal.chars().count() > 200 {
-        return Err("Say what you want to learn, in a few words.".into());
+        return Err(teko_core::i18n::t("eng.guide.say_goal"));
     }
     begin(&app, foreground::get(), goal.to_string(), None);
     Ok(())
@@ -253,10 +253,10 @@ fn run(app: &AppHandle, id: u64, target: isize, goal: &str, said: Option<Mode>) 
     let s = settings(app);
     let wanted = said.unwrap_or_else(|| Mode::from_setting(&s.guide_mode));
     if !s.guide_enabled && wanted != Mode::Free {
-        return End::Notice("Guide is off. Turn it on in Settings > Voice.".into());
+        return End::Notice(teko_core::i18n::t("eng.guide.off"));
     }
     let Ok(cfg) = ai_config(&s) else {
-        return End::Notice("Guide needs an AI key. Add one in Settings > AI.".into());
+        return End::Notice(teko_core::i18n::t("eng.guide.need_key"));
     };
     // Show me: the first look runs while the voice card settles and the choice screen is up.
     // Do it for me looks on its own, streaming its steps.
@@ -287,7 +287,7 @@ fn run(app: &AppHandle, id: u64, target: isize, goal: &str, said: Option<Mode>) 
         let looked = match first.take() {
             Some(t) => t
                 .join()
-                .unwrap_or_else(|_| Err("I couldn't read the window.".into())),
+                .unwrap_or_else(|_| Err(teko_core::i18n::t("eng.guide.read_failed"))),
             None => {
                 let h = match foreground::get() {
                     0 => target,
@@ -321,7 +321,7 @@ fn run(app: &AppHandle, id: u64, target: isize, goal: &str, said: Option<Mode>) 
                 Wait::Next | Wait::Due => {}
                 Wait::Stop => return End::Stopped,
                 Wait::TimedOut => {
-                    return End::Notice("I stopped waiting. Ask again when you are ready.".into())
+                    return End::Notice(teko_core::i18n::t("eng.guide.stopped_waiting"))
                 }
                 Wait::Superseded => return End::Superseded,
             }
@@ -335,7 +335,7 @@ fn run(app: &AppHandle, id: u64, target: isize, goal: &str, said: Option<Mode>) 
         }
         std::thread::sleep(Duration::from_millis(500));
     }
-    End::Notice("That took more steps than I can follow. Try a smaller goal.".into())
+    End::Notice(teko_core::i18n::t("eng.guide.too_long"))
 }
 
 /// Do it for me: Teko drives the person's pointer through the job while they watch. One look at
@@ -355,10 +355,7 @@ fn drive(
         // The Ask bubble just hid: the window the person was using takes the keys again.
         foreground::restore(target, Duration::from_millis(600));
     } else if foreground::input_blocked(target) {
-        return End::Notice(
-            "That window runs as administrator, so Windows won't let me use the pointer there."
-                .into(),
-        );
+        return End::Notice(teko_core::i18n::t("eng.guide.admin"));
     }
     let mut d = Drive {
         app,
@@ -450,7 +447,7 @@ fn drive(
         let seen = match d.next(&mut feed) {
             Ok(Msg::Seen(seen)) => seen,
             Ok(Msg::End(Err(m))) => return End::Notice(m),
-            Ok(_) => return End::Notice("I couldn't read the window.".into()),
+            Ok(_) => return End::Notice(teko_core::i18n::t("eng.guide.read_failed")),
             Err(end) => return end,
         };
         if round == 0 {
@@ -486,10 +483,7 @@ fn drive(
                 });
                 if sig.is_some() && sig == last {
                     if stuck.is_some() {
-                        return End::Notice(
-                            "I'm stuck on this screen: the same step changes nothing. Scroll or open the right page, then ask again."
-                                .into(),
-                        );
+                        return End::Notice(teko_core::i18n::t("eng.guide.stuck"));
                     }
                     log("guide: same step again, asking for another way");
                     stuck = Some(step.say.clone());
@@ -523,7 +517,7 @@ fn drive(
                 (Act::Guide(t), _) => return End::Guide(t.clone()),
                 (Act::Combo(keys), _) => {
                     if yours_now(h) {
-                        return End::Notice(YOURS.into());
+                        return End::Notice(yours());
                     }
                     d.show(n, step, el.as_ref(), frame, anchor.unwrap_or((0, 0)));
                     sfx::play(app, Sfx::Key);
@@ -540,7 +534,7 @@ fn drive(
                 (Act::Type { text, .. }, None) if free => {
                     // No box named: type where the cursor already is.
                     if yours_now(h) {
-                        return End::Notice(YOURS.into());
+                        return End::Notice(yours());
                     }
                     d.show(n, step, None, frame, anchor.unwrap_or((0, 0)));
                     if let Err(e) = control::type_text(h, text) {
@@ -549,7 +543,7 @@ fn drive(
                 }
                 (Act::Key(keys), _) => {
                     if yours_now(h) {
-                        return End::Notice(YOURS.into());
+                        return End::Notice(yours());
                     }
                     d.show(n, step, el.as_ref(), frame, anchor.unwrap_or((0, 0)));
                     sfx::play(app, Sfx::Key);
@@ -626,9 +620,9 @@ fn drive(
                                 Wait::Next | Wait::Due => d.hands = mouse::hand_moves(),
                                 Wait::Stop => return End::Stopped,
                                 Wait::TimedOut => {
-                                    return End::Notice(
-                                        "I stopped waiting. Ask again when you are ready.".into(),
-                                    )
+                                    return End::Notice(teko_core::i18n::t(
+                                        "eng.guide.stopped_waiting",
+                                    ))
                                 }
                                 Wait::Superseded => return End::Superseded,
                             }
@@ -643,9 +637,9 @@ fn drive(
                             match d.confirm(e) {
                                 Ok(true) => {}
                                 Ok(false) => {
-                                    return End::Notice(format!(
-                                        "I stopped before \u{201c}{}\u{201d}. Everything before it is done.",
-                                        e.name
+                                    return End::Notice(teko_core::i18n::tf(
+                                        "eng.guide.stopped_before",
+                                        &[("name", &e.name)],
                                     ))
                                 }
                                 Err(end) => return end,
@@ -695,7 +689,7 @@ fn drive(
             carry = Some(feed);
         }
     }
-    End::Notice("That took more steps than I can follow. Try a smaller goal.".into())
+    End::Notice(teko_core::i18n::t("eng.guide.too_long"))
 }
 
 /// One Do it for me run: how many presses so far, the person's mouse count (to
@@ -745,9 +739,7 @@ impl Drive<'_> {
             return None;
         }
         log("guide: the person's own mouse moved: letting go");
-        Some(End::Notice(
-            "You moved the mouse, so I let go. Ask again to carry on.".into(),
-        ))
+        Some(End::Notice(teko_core::i18n::t("eng.guide.let_go")))
     }
 
     /// The next message of a running look, waiting while noticing Esc, the mouse and newer runs.
@@ -774,7 +766,7 @@ impl Drive<'_> {
                 Ok(m) => f.note(m),
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    return Err(End::Notice("I couldn't read the window.".into()))
+                    return Err(End::Notice(teko_core::i18n::t("eng.guide.read_failed")))
                 }
             }
         }
@@ -892,7 +884,7 @@ impl Drive<'_> {
         if pointer::click() {
             Ok(())
         } else {
-            Err(End::Notice("Windows didn't let me click there.".into()))
+            Err(End::Notice(teko_core::i18n::t("eng.guide.click_denied")))
         }
     }
 
@@ -953,9 +945,7 @@ impl Drive<'_> {
             }
             (esc, enter) = (e_now, n_now);
             if start.elapsed() > WAIT {
-                break Err(End::Notice(
-                    "I stopped waiting. Ask again when you are ready.".into(),
-                ));
+                break Err(End::Notice(teko_core::i18n::t("eng.guide.stopped_waiting")));
             }
             std::thread::sleep(Duration::from_millis(30));
         };
@@ -997,8 +987,9 @@ fn yours_now(h: isize) -> bool {
         .any(|w| w != 0 && teko_core::command::protected_title(&foreground::title(w)))
 }
 
-const YOURS: &str =
-    "This window is yours: I don't type or press keys in it. Carry on there yourself.";
+fn yours() -> String {
+    teko_core::i18n::t("eng.guide.yours")
+}
 
 /// What one look at the window found: the window, its title, its rectangle (x, y, w, h), the
 /// controls the AI may name, and the AI's reply.
@@ -1267,7 +1258,7 @@ fn ask(
         .map(|a| a.text)
         .map_err(|e| {
             log(&format!("guide: AI failed: {e:?}"));
-            "I couldn't reach the AI. Check your key and connection.".to_string()
+            teko_core::i18n::t("eng.guide.ai_unreachable")
         })?;
         let sent = stream.taken();
         let read = if free {
@@ -1303,7 +1294,7 @@ fn ask(
             )),
         }
     }
-    Err("I couldn't work out the steps. Try asking in other words.".into())
+    Err(teko_core::i18n::t("eng.guide.no_steps"))
 }
 
 enum Wait {
@@ -1413,9 +1404,7 @@ fn choose(app: &AppHandle, id: u64, goal: &str) -> Result<Mode, End> {
         }
         keys = now;
         if start.elapsed() > WAIT {
-            break Err(End::Notice(
-                "I stopped waiting. Ask again when you are ready.".into(),
-            ));
+            break Err(End::Notice(teko_core::i18n::t("eng.guide.stopped_waiting")));
         }
         std::thread::sleep(Duration::from_millis(30));
     };

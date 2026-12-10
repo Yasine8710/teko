@@ -28,7 +28,7 @@ fn store(list: &[Routine]) -> Result<(), String> {
     let text = serde_json::to_string_pretty(list).map_err(|e| e.to_string())?;
     std::fs::write(&tmp, text)
         .and_then(|_| std::fs::rename(&tmp, &p))
-        .map_err(|e| format!("Teko couldn't save the routine: {e}"))
+        .map_err(|e| teko_core::i18n::tf("eng.routine.save_failed", &[("error", &e.to_string())]))
 }
 
 /// Called by Ask when a job reached its goal.
@@ -39,8 +39,8 @@ pub fn remember(goal: &str, steps: Vec<String>) {
 /// Runs a saved routine through Ask (Free), in the window in front now.
 pub fn run(app: &AppHandle, name: &str) -> Result<String, String> {
     let list = load();
-    let r =
-        routine::find(&list, name).ok_or_else(|| format!("I have no routine called {name}."))?;
+    let r = routine::find(&list, name)
+        .ok_or_else(|| teko_core::i18n::tf("eng.routine.no_such", &[("name", name)]))?;
     log("routine: running a saved routine");
     crate::guide::begin_free(
         app,
@@ -67,13 +67,12 @@ pub fn step(
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .clone()
-                .ok_or("Ask hasn't finished a job yet. Ask Teko to do it once, then save it.")?;
+                .ok_or(&teko_core::i18n::t("eng.routine.none_yet"))?;
             routine::save(&mut list, name, &goal, &steps)?;
             store(&list)?;
-            Ok(format!(
-                "Saved as {}. Say \"do {}\" to run it.",
-                name.trim(),
-                name.trim()
+            Ok(teko_core::i18n::tf(
+                "eng.routine.saved",
+                &[("name", name.trim())],
             ))
         }
         RoutineAction::Run => {
@@ -83,26 +82,33 @@ pub fn step(
         RoutineAction::Delete => {
             let found = routine::find(&list, name)
                 .map(|r| r.name.clone())
-                .ok_or_else(|| format!("I have no routine called {name}."))?;
+                .ok_or_else(|| teko_core::i18n::tf("eng.routine.no_such", &[("name", name)]))?;
             list.retain(|r| r.name != found);
             store(&list)?;
-            Ok(format!("Deleted {found}"))
+            Ok(teko_core::i18n::tf(
+                "eng.routine.deleted",
+                &[("name", &found)],
+            ))
         }
         RoutineAction::List => Ok(if list.is_empty() {
-            "No routines yet. After Ask does a job, say \"save that as ...\".".into()
+            teko_core::i18n::t("eng.routine.empty")
         } else {
-            format!(
-                "Your routines: {}",
-                list.iter()
-                    .map(|r| r.name.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ")
+            teko_core::i18n::tf(
+                "eng.routine.list",
+                &[(
+                    "list",
+                    &list
+                        .iter()
+                        .map(|r| r.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                )],
             )
         }),
         RoutineAction::Schedule => {
             let found = routine::find(&list, name)
                 .map(|r| r.name.clone())
-                .ok_or_else(|| format!("I have no routine called {name}."))?;
+                .ok_or_else(|| teko_core::i18n::tf("eng.routine.no_such", &[("name", name)]))?;
             drop(_g);
             crate::remind::add_routine(app, &found, at.unwrap_or(""), daily)
         }

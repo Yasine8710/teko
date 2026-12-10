@@ -155,16 +155,15 @@ fn views() -> Vec<JobView> {
 /// The line under the name while a download runs (the same words as the old engine).
 fn note(s: &ProgressSnapshot) -> String {
     match s.state {
-        DownloadState::Probing => "Asking the server",
-        DownloadState::Finalizing => "Checking the file",
+        DownloadState::Probing => teko_core::i18n::t("eng.brook.asking"),
+        DownloadState::Finalizing => teko_core::i18n::t("eng.brook.checking"),
         // The engine keeps retrying a server that stopped answering; say so instead of a silent 0 B/s.
         DownloadState::Downloading if s.active_connections == 0 && s.speed == 0 => {
-            "Waiting for the server"
+            teko_core::i18n::t("eng.brook.waiting")
         }
-        DownloadState::Downloading if !s.resumable => "This server sends one stream only",
-        _ => "",
+        DownloadState::Downloading if !s.resumable => teko_core::i18n::t("eng.brook.one_stream"),
+        _ => String::new(),
     }
-    .into()
 }
 
 fn engine() -> &'static Engine {
@@ -302,9 +301,9 @@ fn name_from_url(url: &str) -> String {
 
 fn check_url(url: &str) -> Result<String, String> {
     let url = url.trim();
-    let u = tauri::Url::parse(url).map_err(|_| "That is not a link".to_string())?;
+    let u = tauri::Url::parse(url).map_err(|_| teko_core::i18n::t("eng.brook.not_link"))?;
     if !matches!(u.scheme(), "http" | "https") || u.host_str().is_none() {
-        return Err("Brook downloads http and https links".into());
+        return Err(teko_core::i18n::t("eng.brook.http_only"));
     }
     Ok(url.to_string())
 }

@@ -16,6 +16,8 @@ mod drop;
 mod finder;
 mod focus;
 mod guide;
+#[cfg(test)]
+mod i18n_audit;
 mod local_voice;
 mod lock;
 #[cfg(test)]
@@ -51,10 +53,10 @@ use teko_core::settings::{self, Corner, Settings};
 use teko_pebble::window::on_display_change;
 
 const CORNERS: [(&str, &str, Corner); 4] = [
-    ("dock_tl", "Top left", Corner::TopLeft),
-    ("dock_tr", "Top right", Corner::TopRight),
-    ("dock_bl", "Bottom left", Corner::BottomLeft),
-    ("dock_br", "Bottom right", Corner::BottomRight),
+    ("dock_tl", "eng.tray.top_left", Corner::TopLeft),
+    ("dock_tr", "eng.tray.top_right", Corner::TopRight),
+    ("dock_bl", "eng.tray.bottom_left", Corner::BottomLeft),
+    ("dock_br", "eng.tray.bottom_right", Corner::BottomRight),
 ];
 
 thread_local! {
@@ -295,6 +297,8 @@ fn main() {
                 ));
             }
             let mut s = settings::load(&settings::default_path());
+            // Messages written in Rust follow the chosen language (#170).
+            teko_core::i18n::set_lang(&s.ui_lang);
             let version = env!("CARGO_PKG_VERSION");
             let whats_new = s.whats_new_due(version);
             if s.last_version != version {
@@ -321,7 +325,7 @@ fn main() {
             let show = CheckMenuItem::with_id(
                 app,
                 "show",
-                "Show Kumo",
+                teko_core::i18n::t("eng.tray.show"),
                 true,
                 s.show_pebble,
                 None::<&str>,
@@ -329,22 +333,63 @@ fn main() {
             let corner_items: Vec<CheckMenuItem<_>> = CORNERS
                 .iter()
                 .map(|(id, label, c)| {
-                    CheckMenuItem::with_id(app, *id, *label, true, s.dock == *c, None::<&str>)
+                    CheckMenuItem::with_id(
+                        app,
+                        *id,
+                        teko_core::i18n::t(label),
+                        true,
+                        s.dock == *c,
+                        None::<&str>,
+                    )
                 })
                 .collect::<Result<_, _>>()?;
             let corner_refs: Vec<&dyn tauri::menu::IsMenuItem<_>> = corner_items
                 .iter()
                 .map(|i| i as &dyn tauri::menu::IsMenuItem<_>)
                 .collect();
-            let dock = Submenu::with_items(app, "Kumo position", true, &corner_refs)?;
-            let talk = MenuItem::with_id(app, "chat", "Open chat", true, None::<&str>)?;
-            let prefs = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
-            let tour = MenuItem::with_id(app, "tutorial", "Replay tutorial", true, None::<&str>)?;
-            let feedback =
-                MenuItem::with_id(app, "feedback", "Send feedback…", true, None::<&str>)?;
+            let dock = Submenu::with_items(
+                app,
+                teko_core::i18n::t("eng.tray.position"),
+                true,
+                &corner_refs,
+            )?;
+            let talk = MenuItem::with_id(
+                app,
+                "chat",
+                teko_core::i18n::t("eng.tray.chat"),
+                true,
+                None::<&str>,
+            )?;
+            let prefs = MenuItem::with_id(
+                app,
+                "settings",
+                teko_core::i18n::t("eng.tray.settings"),
+                true,
+                None::<&str>,
+            )?;
+            let tour = MenuItem::with_id(
+                app,
+                "tutorial",
+                teko_core::i18n::t("eng.tray.tutorial"),
+                true,
+                None::<&str>,
+            )?;
+            let feedback = MenuItem::with_id(
+                app,
+                "feedback",
+                teko_core::i18n::t("eng.tray.feedback"),
+                true,
+                None::<&str>,
+            )?;
             let update =
-                MenuItem::with_id(app, "update", updater::CHECK_LABEL, true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Quit Teko", true, None::<&str>)?;
+                MenuItem::with_id(app, "update", updater::check_label(), true, None::<&str>)?;
+            let quit = MenuItem::with_id(
+                app,
+                "quit",
+                teko_core::i18n::t("eng.tray.quit"),
+                true,
+                None::<&str>,
+            )?;
             let sep = PredefinedMenuItem::separator(app)?;
             let menu = Menu::with_items(
                 app,

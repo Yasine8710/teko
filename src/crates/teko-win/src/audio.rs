@@ -39,11 +39,11 @@ pub enum AudioError {
 
 impl std::fmt::Display for AudioError {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        f.write_str(match self {
-            Self::NoMicrophone => "No microphone found. Plug one in and try again.",
-            Self::Blocked => "Teko can't use the microphone. Turn on microphone access in Windows Settings > Privacy.",
-            Self::Muted => "Your microphone is muted in Windows. Unmute it in Settings > System > Sound > Input, or with the microphone key on your keyboard.",
-            Self::Other(e) => e,
+        f.write_str(&match self {
+            Self::NoMicrophone => teko_core::i18n::t("eng.mic.none"),
+            Self::Blocked => teko_core::i18n::t("eng.mic.blocked"),
+            Self::Muted => teko_core::i18n::t("eng.mic.muted"),
+            Self::Other(e) => e.clone(),
         })
     }
 }

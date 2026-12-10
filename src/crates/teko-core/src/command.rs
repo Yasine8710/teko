@@ -598,105 +598,133 @@ impl Step {
     pub fn describe(&self) -> String {
         match self {
             Step::Heard(t) => format!("“{t}”"),
-            Step::VolumeSet(v) => format!("Volume to {v}%"),
-            Step::VolumeChange(d) => format!(
-                "Volume {} {}%",
-                if *d > 0 { "up" } else { "down" },
-                d.unsigned_abs()
+            Step::VolumeSet(v) => crate::i18n::tf("eng.step.volume_to", &[("v", &v.to_string())]),
+            Step::VolumeChange(d) => crate::i18n::tf(
+                if *d > 0 {
+                    "eng.step.volume_up"
+                } else {
+                    "eng.step.volume_down"
+                },
+                &[("v", &d.unsigned_abs().to_string())],
             ),
-            Step::Mute(MuteMode::On) => "Mute".into(),
-            Step::Mute(MuteMode::Off) => "Unmute".into(),
-            Step::Mute(MuteMode::Toggle) => "Mute or unmute".into(),
-            Step::Open(t) => format!("Open {t}"),
+            Step::Mute(MuteMode::On) => crate::i18n::t("eng.step.mute"),
+            Step::Mute(MuteMode::Off) => crate::i18n::t("eng.step.unmute"),
+            Step::Mute(MuteMode::Toggle) => crate::i18n::t("eng.step.mute_toggle"),
+            Step::Open(t) => crate::i18n::tf("eng.step.open", &[("target", t)]),
             Step::Window(a) => match a {
-                WindowAction::Minimize => "Minimise the window",
-                WindowAction::Maximize => "Maximise the window",
-                WindowAction::Restore => "Restore the window",
-                WindowAction::Close => "Close the window",
-                WindowAction::SnapLeft => "Snap the window left",
-                WindowAction::SnapRight => "Snap the window right",
-                WindowAction::ShowDesktop => "Show the desktop",
-            }
-            .into(),
+                WindowAction::Minimize => crate::i18n::t("eng.step.minimize"),
+                WindowAction::Maximize => crate::i18n::t("eng.step.maximize"),
+                WindowAction::Restore => crate::i18n::t("eng.step.restore"),
+                WindowAction::Close => crate::i18n::t("eng.step.close"),
+                WindowAction::SnapLeft => crate::i18n::t("eng.step.snap_left"),
+                WindowAction::SnapRight => crate::i18n::t("eng.step.snap_right"),
+                WindowAction::ShowDesktop => crate::i18n::t("eng.step.desktop"),
+            },
             Step::Media(a) => match a {
-                MediaAction::PlayPause => "Play or pause",
-                MediaAction::Next => "Next track",
-                MediaAction::Previous => "Previous track",
-            }
-            .into(),
-            Step::TypeText(t) => format!("Type “{}”", t.chars().take(40).collect::<String>()),
-            Step::Press(n) => format!("Press “{n}”"),
-            Step::Keys(k) => format!("Press {k}"),
+                MediaAction::PlayPause => crate::i18n::t("eng.step.play_pause"),
+                MediaAction::Next => crate::i18n::t("eng.step.next"),
+                MediaAction::Previous => crate::i18n::t("eng.step.previous"),
+            },
+            Step::TypeText(t) => crate::i18n::tf(
+                "eng.step.type",
+                &[("text", &t.chars().take(40).collect::<String>())],
+            ),
+            Step::Press(n) => crate::i18n::tf("eng.step.press", &[("name", n)]),
+            Step::Keys(k) => crate::i18n::tf("eng.step.keys", &[("keys", k)]),
             Step::Files {
                 query,
                 action,
                 new_name,
             } => match action {
-                FileAction::Open => format!("Open the file “{query}”"),
-                FileAction::Reveal => format!("Show “{query}” in its folder"),
-                FileAction::Rename => {
-                    format!("Rename “{query}” to {}", new_name.as_deref().unwrap_or(""))
+                FileAction::Open => crate::i18n::tf("eng.step.file_open", &[("query", query)]),
+                FileAction::Reveal => crate::i18n::tf("eng.step.file_reveal", &[("query", query)]),
+                FileAction::Rename => crate::i18n::tf(
+                    "eng.step.file_rename",
+                    &[
+                        ("query", query),
+                        ("name", new_name.as_deref().unwrap_or("")),
+                    ],
+                ),
+                FileAction::Recycle => {
+                    crate::i18n::tf("eng.step.file_recycle", &[("query", query)])
                 }
-                FileAction::Recycle => format!("Move “{query}” to the Recycle Bin"),
             },
-            Step::Timer { seconds, label } => format!(
-                "Timer {}{}",
-                human_duration(*seconds),
-                if label.is_empty() {
-                    String::new()
-                } else {
-                    format!(" for {label}")
-                }
+            Step::Timer { seconds, label } if label.is_empty() => {
+                crate::i18n::tf("eng.step.timer", &[("time", &human_duration(*seconds))])
+            }
+            Step::Timer { seconds, label } => crate::i18n::tf(
+                "eng.step.timer_for",
+                &[("time", &human_duration(*seconds)), ("label", label)],
             ),
-            Step::Lock => "Lock the PC".into(),
-            Step::Focus(Some(m)) => format!("Focus for {m} min"),
-            Step::Focus(None) => "End focus time".into(),
+            Step::Lock => crate::i18n::t("eng.step.lock"),
+            Step::Focus(Some(m)) => crate::i18n::tf("eng.step.focus", &[("m", &m.to_string())]),
+            Step::Focus(None) => crate::i18n::t("eng.step.focus_end"),
             Step::Routine {
                 action,
                 name,
                 at,
                 daily,
             } => match action {
-                RoutineAction::Save => {
-                    format!("Save what Ask just did as the routine \u{201c}{name}\u{201d}")
+                RoutineAction::Save => crate::i18n::tf("eng.step.routine_save", &[("name", name)]),
+                RoutineAction::Run => crate::i18n::tf("eng.step.routine_run", &[("name", name)]),
+                RoutineAction::Delete => {
+                    crate::i18n::tf("eng.step.routine_delete", &[("name", name)])
                 }
-                RoutineAction::Run => format!("Run the routine \u{201c}{name}\u{201d}"),
-                RoutineAction::Delete => format!("Delete the routine \u{201c}{name}\u{201d}"),
-                RoutineAction::List => "List your routines".into(),
-                RoutineAction::Schedule => format!(
-                    "Run \u{201c}{name}\u{201d} at {}{}",
-                    at.as_deref().unwrap_or(""),
-                    if *daily { " every day" } else { "" }
+                RoutineAction::List => crate::i18n::t("eng.step.routine_list"),
+                RoutineAction::Schedule => crate::i18n::tf(
+                    if *daily {
+                        "eng.step.routine_daily"
+                    } else {
+                        "eng.step.routine_at"
+                    },
+                    &[("name", name), ("time", at.as_deref().unwrap_or(""))],
                 ),
             },
-            Step::Meeting(true) => "Take notes of this meeting".into(),
-            Step::Meeting(false) => "Stop the meeting notes".into(),
+            Step::Meeting(true) => crate::i18n::t("eng.step.meeting_on"),
+            Step::Meeting(false) => crate::i18n::t("eng.step.meeting_off"),
             Step::Remind {
                 text,
                 at,
                 minutes,
                 app,
             } => match (app, at, minutes) {
-                (Some(a), _, _) => format!("Remind you when {a} is open: {text}"),
-                (None, Some(t), _) => format!("Remind you at {t}: {text}"),
-                (None, None, Some(m)) => format!("Remind you in {m} min: {text}"),
-                _ => format!("Remind you: {text}"),
-            },
-            Step::Guide { goal, teko: false } => format!("Show you how: {goal}"),
-            Step::Guide { goal, teko: true } => format!("Do it for you: {goal}"),
-            Step::Folder { place, name } => format!(
-                "Make the folder “{name}” in {}",
-                match place {
-                    Place::Desktop => "Desktop",
-                    Place::Documents => "Documents",
-                    Place::Downloads => "Downloads",
+                (Some(a), _, _) => {
+                    crate::i18n::tf("eng.step.remind_app", &[("app", a), ("text", text)])
                 }
+                (None, Some(t), _) => {
+                    crate::i18n::tf("eng.step.remind_at", &[("time", t), ("text", text)])
+                }
+                (None, None, Some(m)) => crate::i18n::tf(
+                    "eng.step.remind_in",
+                    &[("m", &m.to_string()), ("text", text)],
+                ),
+                _ => crate::i18n::tf("eng.step.remind", &[("text", text)]),
+            },
+            Step::Guide { goal, teko: false } => {
+                crate::i18n::tf("eng.step.show_how", &[("goal", goal)])
+            }
+            Step::Guide { goal, teko: true } => {
+                crate::i18n::tf("eng.step.do_it", &[("goal", goal)])
+            }
+            Step::Folder { place, name } => crate::i18n::tf(
+                "eng.step.folder",
+                &[
+                    ("name", name),
+                    (
+                        "place",
+                        &match place {
+                            Place::Desktop => crate::i18n::t("eng.place.desktop"),
+                            Place::Documents => crate::i18n::t("eng.place.documents"),
+                            Place::Downloads => crate::i18n::t("eng.place.downloads"),
+                        },
+                    ),
+                ],
             ),
-            Step::WriteFile { name, .. } => format!("Write {name}"),
-            Step::OpenFolder(Opener::VsCode) => "Open the folder in VS Code".into(),
-            Step::OpenFolder(Opener::Explorer) => "Open the folder in File Explorer".into(),
-            Step::Serve(page) => format!("Show {page} as a local website"),
-            Step::Refuse(_) => "Can’t do that".into(),
+            Step::WriteFile { name, .. } => crate::i18n::tf("eng.step.write", &[("name", name)]),
+            Step::OpenFolder(Opener::VsCode) => crate::i18n::t("eng.step.open_code"),
+            Step::OpenFolder(Opener::Explorer) => crate::i18n::t("eng.step.open_explorer"),
+            Step::Serve(page) => crate::i18n::tf("eng.step.serve", &[("page", page)]),
+            Step::Refuse(_) => crate::i18n::t("eng.step.refuse"),
         }
     }
 }
@@ -897,22 +925,17 @@ pub fn context_note(ctx: &Context, lang: &str, apps: &[String]) -> String {
 pub fn refusal_for(step: &Step, ctx: &Context) -> Option<String> {
     if step.touches_screen() {
         if ctx.focused_is_password {
-            return Some("I don't type into or press things on password fields.".into());
+            return Some(crate::i18n::t("eng.refuse.password"));
         }
         if ctx.elevated {
-            return Some(
-                "That window runs as administrator, and Windows doesn't let me act in it.".into(),
-            );
+            return Some(crate::i18n::t("eng.refuse.admin"));
         }
         let program = ctx.program.to_lowercase();
         if SHELLS.contains(&program.as_str()) {
-            return Some("That is a command line or system tool. Typing there is the same as running programs, so I don't.".into());
+            return Some(crate::i18n::t("eng.refuse.shell"));
         }
         if protected_title(&ctx.window_title) {
-            return Some(
-                "That looks like a payment, bank or sign-in page. I don't touch those; you do."
-                    .into(),
-            );
+            return Some(crate::i18n::t("eng.refuse.protected"));
         }
     }
     None
@@ -979,9 +1002,7 @@ pub fn prepare(
         };
         let hits = find(query);
         if hits.is_empty() {
-            return Err(format!(
-                "I couldn't find a file called \u{201c}{query}\u{201d}."
-            ));
+            return Err(crate::i18n::tf("eng.files.none", &[("query", query)]));
         }
         let chosen: Vec<String> = match action {
             FileAction::Open | FileAction::Reveal => vec![hits[0].clone()],
@@ -995,18 +1016,18 @@ pub fn prepare(
                     (_, 1) => vec![exact[0].clone()],
                     _ => {
                         let names: Vec<&str> = hits.iter().take(4).map(|h| file_name(h)).collect();
-                        return Err(format!(
-                            "Several files match \u{201c}{query}\u{201d}: {}. Tell me which one.",
-                            names.join(", ")
+                        return Err(crate::i18n::tf(
+                            "eng.files.several",
+                            &[("query", query), ("names", &names.join(", "))],
                         ));
                     }
                 }
             }
             FileAction::Recycle => {
                 if hits.len() > MAX_FILES {
-                    return Err(format!(
-                        "{} files match \u{201c}{query}\u{201d}. Be more specific and I'll do it.",
-                        hits.len()
+                    return Err(crate::i18n::tf(
+                        "eng.files.too_many",
+                        &[("count", &hits.len().to_string()), ("query", query)],
                     ));
                 }
                 hits
@@ -1014,17 +1035,19 @@ pub fn prepare(
         };
         if step.risk() == Risk::Ask {
             let names: Vec<&str> = chosen.iter().map(|p| file_name(p)).collect();
-            let how_many = if names.len() == 1 {
-                "1 file".to_string()
-            } else {
-                format!("{} files", names.len())
-            };
             ask.push(Ask {
                 step: i,
-                title: format!("Move {how_many} to the Recycle Bin?"),
-                detail: format!(
-                    "{}. They go to the Recycle Bin; you can bring them back from there.",
-                    names.join(", ")
+                title: if names.len() == 1 {
+                    crate::i18n::t("eng.files.recycle_one")
+                } else {
+                    crate::i18n::tf(
+                        "eng.files.recycle_many",
+                        &[("count", &names.len().to_string())],
+                    )
+                },
+                detail: crate::i18n::tf(
+                    "eng.files.recycle_detail",
+                    &[("names", &names.join(", "))],
                 ),
             });
         }
@@ -1035,19 +1058,15 @@ pub fn prepare(
 
 fn risk_detail(step: &Step) -> String {
     match step {
-        Step::Meeting(true) => "Teko records your microphone and what the PC plays until you press Stop, then writes notes into Chat. Tell the others you are taking notes.".into(),
-        Step::Window(WindowAction::Close) => {
-            "Anything not saved in that window may be lost.".into()
-        }
-        Step::Press(n) => format!(
-            "\u{201c}{n}\u{201d} may send, delete or confirm something that can't be taken back."
+        Step::Meeting(true) => crate::i18n::t("eng.risk.meeting"),
+        Step::Window(WindowAction::Close) => crate::i18n::t("eng.risk.close"),
+        Step::Press(n) => crate::i18n::tf("eng.risk.press", &[("name", n)]),
+        Step::TypeText(t) => crate::i18n::tf(
+            "eng.risk.type",
+            &[("count", &t.chars().count().to_string())],
         ),
-        Step::TypeText(t) => format!(
-            "Types {} characters wherever the cursor is.",
-            t.chars().count()
-        ),
-        Step::Keys(k) => format!("Presses {k} in the current window."),
-        _ => "This can't be undone.".into(),
+        Step::Keys(k) => crate::i18n::tf("eng.risk.keys", &[("keys", k)]),
+        _ => crate::i18n::t("eng.risk.final"),
     }
 }
 

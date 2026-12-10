@@ -531,3 +531,7 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] The menu has no Highlight choice; Settings has no menu style, Do it for me look or Highlight rows (#176 #177 #178).
 ## Beta chips (#194)
 - [ ] Settings > Voice: "Teko does it" (Do it for me) carries a Beta chip; Settings > Kumo: Catch dropped files carries one. Check in French and Arabic too.
+
+## Engine messages in your language (#170)
+- [ ] Settings > General > Language: French. Mute the mic in Windows and start a voice command: the card says "Votre micro est coupé…". The tray menu shows French after a restart.
+- [ ] In French, a voice command that renames a file shows "Renommé en …" and the approval card for meeting notes reads in French.

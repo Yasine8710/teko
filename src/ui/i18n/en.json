@@ -664,6 +664,7 @@
   "guide.looking": "Looking at the window…",
   "set.guide_mode": "How Guide runs",
   "set.guide_mode.help": "Ask each time, let you click every step, or let Teko move your pointer and do it while you watch. Buttons that send, submit, pay or delete always wait for your yes. Move the mouse or press Esc to take over.",
+  "set.beta": "Beta",
   "guide_mode.ask": "Ask each time",
   "guide_mode.click": "I click",
   "guide_mode.teko": "Teko does it",

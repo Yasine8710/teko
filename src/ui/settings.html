@@ -128,6 +128,7 @@
   .help.warn { color: var(--oops); }
   .licenses { margin: 8px 0 0; padding-inline-start: 18px; font-size: 12.5px; color: var(--muted); display: grid; gap: 2px; }
   .tag { font-size: 11px; font-weight: 700; color: var(--accent); }
+  .beta { display: inline-block; margin-inline-start: 6px; padding: 1px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 700; letter-spacing: 0.02em; color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); vertical-align: 1px; }
   #actions textarea { width: 320px; max-width: 100%; resize: vertical; }
   select { padding-inline-end: 8px; }
 
@@ -405,7 +406,7 @@
       <div class="ctl" role="group" id="guide_mode">
         <button class="btn" data-mode="ask" data-i18n="guide_mode.ask"></button>
         <button class="btn" data-mode="click" data-i18n="guide_mode.click"></button>
-        <button class="btn" data-mode="teko" data-i18n="guide_mode.teko"></button>
+        <button class="btn" data-mode="teko"><span data-i18n="guide_mode.teko"></span><span class="beta" data-i18n="set.beta"></span></button>
       </div>
     </div>
     <div class="row">
@@ -450,7 +451,7 @@
     </div></div>
     <div class="grp"><h2 data-i18n="set.grp.drop"></h2><div class="gcard">
     <div class="row">
-      <div><label class="label" for="pebble_drop" data-i18n="set.drop"></label><div class="help" data-i18n="set.drop.help"></div></div>
+      <div><label class="label" for="pebble_drop"><span data-i18n="set.drop"></span><span class="beta" data-i18n="set.beta"></span></label><div class="help" data-i18n="set.drop.help"></div></div>
       <div class="ctl"><input type="checkbox" id="pebble_drop"></div>
     </div>
     <div class="row drop-more">

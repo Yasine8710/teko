@@ -121,8 +121,6 @@ pub enum Step {
         goal: String,
         teko: bool,
     },
-    /// Let the person mark something on screen, then ask about it (Highlight and ask).
-    Highlight,
     /// Make (or reuse) a folder; the file steps after it work inside it.
     Folder {
         place: Place,
@@ -488,7 +486,6 @@ impl Step {
                     app,
                 }
             }
-            "highlight" => Step::Highlight,
             "guide" => Step::Guide {
                 goal: text_arg(a, "goal", 200)?,
                 teko: a["by"].as_str() == Some("teko"),
@@ -685,7 +682,6 @@ impl Step {
                 (None, None, Some(m)) => format!("Remind you in {m} min: {text}"),
                 _ => format!("Remind you: {text}"),
             },
-            Step::Highlight => "Mark something on screen".into(),
             Step::Guide { goal, teko: false } => format!("Show you how: {goal}"),
             Step::Guide { goal, teko: true } => format!("Do it for you: {goal}"),
             Step::Folder { place, name } => format!(
@@ -1075,7 +1071,6 @@ pub fn declarations() -> Value {
         {"name": "routine", "description": "Saved routines: jobs Ask did once, kept by name. save keeps the last Ask job under a name (\"save that as weekly report\"), run does it again (\"do my weekly report\"), delete, list, or schedule it at a time, every day if they say so (\"run morning every day at 9\").", "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["save", "run", "delete", "list", "schedule"]}, "name": s("the routine's name"), "at": s("local time of day for schedule, 24 h HH:MM"), "daily": {"type": "boolean"}}, "required": ["action"]}},
         {"name": "meeting", "description": "Take notes of a meeting or call: start records the person's microphone and what the PC plays, stop ends it and writes a summary with action items into Chat (\"take notes of this meeting\", \"record this call and summarize it\", \"stop the notes\").", "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["start", "stop"]}}, "required": ["action"]}},
         {"name": "remind", "description": "Remind the person of something later: at a time of day, after some minutes, or when a program is opened (\"remind me to call Karim at 6\" is at 18:00 unless they said morning, \"in 20 minutes\", \"when I open VS Code, show my todo\"). For a plain countdown with no message use timer.", "parameters": {"type": "object", "properties": {"text": s("what to remind them of, short, in their words"), "at": s("local time of day, 24 h HH:MM"), "in_minutes": {"type": "integer"}, "app": s("the program, as the person named it")}, "required": ["text"]}},
-        {"name": "highlight", "description": "Let the person mark something on their screen with the pointer and then say or pick what to do with it (\"highlight this\", \"let me show you something\", \"mark this on my screen\").", "parameters": {"type": "object", "properties": {}}},
         {"name": "folder", "description": "Make a new folder (or use the one with that name) on the Desktop, in Documents or in Downloads. Every write_file, open_folder and serve after it works in this folder.", "parameters": {"type": "object", "properties": {"name": s("the folder name"), "place": {"type": "string", "enum": ["desktop", "documents", "downloads"]}}, "required": ["name"]}},
         {"name": "write_file", "description": "Write one new file in the folder: its full, complete, working content (never a placeholder or a summary). One call per file.", "parameters": {"type": "object", "properties": {"name": s("file name, may include a subfolder, e.g. index.html or css/style.css"), "content": s("the whole file")}, "required": ["name", "content"]}},
         {"name": "open_folder", "description": "Open the folder in VS Code (a code editor) or in File Explorer.", "parameters": {"type": "object", "properties": {"app": {"type": "string", "enum": ["vscode", "explorer"]}}, "required": ["app"]}},
@@ -1259,14 +1254,11 @@ mod tests {
     }
 
     #[test]
-    fn highlight_this_becomes_one_safe_step() {
-        let p = Plan::from_calls(&[heard(), call("highlight", json!({}))]).unwrap();
-        assert_eq!(
-            p.actions().cloned().collect::<Vec<_>>(),
-            vec![Step::Highlight]
-        );
-        assert!(p.needs_ok().is_empty());
-        assert_eq!(Step::Highlight.describe(), "Mark something on screen");
+    fn highlight_is_no_longer_a_voice_step() {
+        assert!(matches!(
+            Plan::from_calls(&[heard(), call("highlight", json!({}))]),
+            Err(PlanError::Invalid(m)) if m.starts_with("unknown function")
+        ));
     }
 
     #[test]
@@ -1735,7 +1727,6 @@ mod tests {
                 "routine",
                 "meeting",
                 "remind",
-                "highlight",
                 "folder",
                 "write_file",
                 "open_folder",

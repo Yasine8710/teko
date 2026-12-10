@@ -61,9 +61,7 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Default shortcut is Ctrl+Alt+Space; an install that still had Ctrl+Shift+Space moved to it once. Settings > shortcuts shows it. Ctrl+Alt+C, V, D and S are refused as shortcuts ("used in the answer box").
 - [ ] Select a sentence, press Ctrl+Alt+Space: Pebble flies in, the menu blooms around it, Fix is highlighted. Enter runs Fix. Do it again: 3 runs Translate, the arrows move (and wrap), Esc closes. Digits 0 and letters do nothing in the menu.
 - [ ] Leave the menu untouched for 10 seconds: it closes by itself and Pebble goes home.
-- [ ] Menu style in Settings > Pebble: Ring, Arc, Dial. Each opens at the selection, never off the screen. Try near each screen edge and the corner where Pebble rests. Arc opens to the left when there is no room on the right.
 - [ ] Ring: the pointer sitting near Pebble does not change the highlight until you move it; moving toward a choice highlights it; click picks.
-- [ ] Dial: scroll wheel and arrows turn it, the highlighted choice sits above Pebble with its name, digits pick directly.
 - [ ] The 9th choice onwards (your own actions, then Ask) have no number: reach them with the arrows. Ask opens the card with the box focused and nothing run.
 - [ ] After a pick the card grows out beside Pebble. With Windows animations off the menu fades instead.
 - [ ] Answer box: Ctrl+Alt+V replaces, Ctrl+Alt+C copies, Ctrl+Alt+D dismisses, Esc closes. With no API key the notice offers Add key and Ctrl+Alt+S opens Settings.
@@ -113,7 +111,7 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 ## Shortcuts and read aloud (#34 #18)
 
 - [ ] All four shortcuts work from another app; main tap and hold still behave as before.
-- [ ] Chat opens with Alt+Q and a saved lone F-key.
+- [ ] Chat opens with Ctrl+Alt+Q and a saved lone F-key.
 - [ ] Reserved, duplicate and bare letter/digit shortcuts show plain errors.
 - [ ] Another app owning a replacement leaves every previous shortcut working.
 - [ ] Rebinding several shortcuts rolls back if a later registration fails.
@@ -244,7 +242,7 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 
 ## Screen tools fix and chat toggle (2026-11-26)
 - [ ] Tap the shortcut with nothing selected, click Screen (or Alt+S): the screen dims at once and you can drag. (It used to hang: the picker windows were built on the main thread.) Do the same from the ring: Screenshot and Screen text.
-- [ ] Alt+Q opens the chat; Alt+Q again (chat in front) hides it. If the chat is open behind another window, Alt+Q raises it.
+- [ ] Ctrl+Alt+Q opens the chat; Ctrl+Alt+Q again (chat in front) hides it. If the chat is open behind another window, Ctrl+Alt+Q raises it.
 
 ## Guide: show me how (0.12.0)
 - [ ] Unmute the mic. Open Windows Settings. Press Ctrl+Alt+G and say "show me how to change the wallpaper". A curve is drawn from your cursor to a control, a ring pulses on it, a tip card says what to click, and Pebble sits beside it.
@@ -264,24 +262,6 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] The cards answer real mouse clicks (the overlay never takes focus). Keys 1 and 2 pick too; Esc cancels.
 - [ ] In "Do it for me", a text box, a Send/Delete/Pay button, or a bank or sign-in window gets a green "Your turn" badge and waits for your click.
 - [ ] Turn on "Always do this" before picking: next time there is no question. Settings > Voice > How Guide runs shows the saved choice; "Ask each time" brings the question back.
-
-## Highlight and ask (0.13.0, issue #54)
-- [ ] Press Ctrl+Alt+P: the screen dims a little, the cursor disappears and Pebble follows your mouse. Hold the left button and move: a glowing trail follows Pebble. Let go: the marked area opens in the bubble with its text and picture.
-- [ ] Say what you want right after letting go (Gemini + mic on): "Listening..." shows, then the answer is about the marked area. Say nothing for 6 s: the bubble just stays with its normal actions (Explain, Translate, ...), pick one.
-- [ ] Esc or right click cancels. A short click without moving takes nothing.
-- [ ] Settings > General > Highlight with a mouse button: choose Side button: Back (or Forward). Press that button anywhere: the same highlight mode starts. Other mouse buttons and normal clicking are untouched. Choose Off: the side button works as usual again (Back in a browser).
-- [ ] The chosen side button does nothing else while it is on, also after closing Settings and after waking the PC from sleep. Quit Teko: the button works again at once.
-- [ ] Two monitors and 125%/150% scale: the trail lines up with the pointer and the picture is the marked area, not another one.
-- [ ] Without a Gemini key the bubble opens with the actions only (no listening, no error).
-
-## Highlight and ask, take two (0.14.0)
-- [ ] Ctrl+Alt+A (your shortcut): the screen dims, your normal arrow stays with a small pearl dot beside it. Pebble stays in its corner (it is no longer the cursor).
-- [ ] Paint over something and let go: Pebble comes to where you let go and your menu (ring, arc or dial, as in Settings) opens with Explain, Translate, Copy text, Summarize, Save picture, Ask. It does not close by itself while Teko listens.
-- [ ] With the mic unmuted, say "translate it" or any question instead of clicking: the menu folds and the answer comes. "copy the text" copies; "save it" saves the picture.
-- [ ] Copy text and Save picture never send anything to the AI. Explain/Translate/Summarize send the picture only after the choice.
-- [ ] Start it from the menu: Ctrl+Alt+Space with nothing selected, pick Highlight.
-- [ ] Start it by voice: Ctrl+Alt+G, say "highlight this".
-- [ ] Live-checked in dev 2026-11-27 (no voice): picker showed arrow + dot, ring opened with the six choices.
 
 ## Kumo mascot (0.15.0)
 - [ ] Fresh settings (or Settings > Kumo > pick Kumo): the soft cloud floats in its corner, blinks, looks at the cursor.
@@ -326,7 +306,7 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 
 ## Provider fallback (#77)
 - [ ] With a Gemini key out of quota and an OpenAI or Claude key saved: Ask answers, and the bubble status says "Answered by OpenAI (gpt-...)".
-- [ ] Same in chat (Alt+Q): the answer comes, then a small note says who answered.
+- [ ] Same in chat (Ctrl+Alt+Q): the answer comes, then a small note says who answered.
 - [ ] Settings > AI > "Try another provider when busy" off: the quota message shows instead, no other provider is called.
 - [ ] Only a Gemini key, Ollama not installed: the usual quota message, no delay beyond a few seconds.
 
@@ -385,7 +365,7 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Windows high contrast (Settings > Accessibility > Contrast themes, "Night sky" and "Desert"): Settings, bubble, chat and Finder text readable, buttons have edges, no gradients.
 
 ## Chat: Kumo Sky (0.21.0)
-- [ ] Alt+Q: the chat (760x700) opens in the middle of the screen with Kumo beside the close button; it cannot be resized or dragged; Alt+Q again or Esc hides it, and it opens in the middle again.
+- [ ] Ctrl+Alt+Q: the chat (760x700) opens in the middle of the screen with Kumo beside the close button; it cannot be resized or dragged; Ctrl+Alt+Q again or Esc hides it, and it opens in the middle again.
 - [ ] Kumo is your chosen mascot (Settings > Kumo tab), tilts with thought bubbles while answering, hops when done.
 - [ ] Empty box: the round button is a mic; type a letter: it becomes send; while Kumo answers: stop.
 - [ ] Photo button: pick 2 photos: they show as tiles, then as polaroids in your message; click one to zoom, Esc closes it.
@@ -418,10 +398,9 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Voice "show me how to change the wallpaper" still offers the choice screen (or follows Settings); voice "do it for me" jobs skip it.
 - [ ] Two monitors and 150% scale: Kumo lands beside the right control, the frame fits the window.
 
-## Ask: Teko takes the pointer (Comet, Route map, Halo)
+## Ask: Teko takes the pointer (Comet)
 - [ ] Open a web form or a lab page, nothing selected, menu > Ask: "do the lab 1" (or "fill in this form"). Within a moment the spinning arc sits on the pointer; then the pointer glides to each box, clicks, types the answers, picks options, scrolls when needed.
 - [ ] Comet (default): a fading tail behind the pointer, a ring on each click, Kumo waits on the window's top corner. Whoosh on moves, glass tick on clicks, soft ticks while typing.
-- [ ] Settings > Voice > Do it for me look: Route map keeps the path with numbered stops (notes climb); Halo shows only a glow and a "Teko" tag on the pointer (small crisp clicks). Sounds off in Settings: silent.
 - [ ] A Submit / Send button: Teko stops on it and shows "Press “Submit lab”?" beside it. Not now (or Esc) stops with "Everything before it is done"; Press it (or Enter) clicks it.
 - [ ] Move the mouse while Teko works: it lets go at once ("You moved the mouse, so I let go"). Esc does the same.
 - [ ] A box that already has text: Teko adds to the end unless the AI says to replace it. Undo (Ctrl+Z) in the page brings the old text back.
@@ -444,7 +423,7 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 ## Kumo in a corner: choices stay on screen
 - [ ] Kumo docked bottom-right: drag a file onto Kumo. Every drop choice is fully on screen (fanned up-left), the name above the cursor is never cut off.
 - [ ] Same with Kumo docked top-left and bottom-left, and with 6 drop actions in Settings.
-- [ ] Kumo docked in a corner: open the Teko menu in each style (Ring, Arc, Dial). No choice is cut off; the selected choice's name does not cover another choice.
+- [ ] Kumo docked in a corner: open the Teko menu. No choice is cut off; the selected choice's name does not cover another choice.
 
 ## Kumo drop: your own ring actions (0.24.0)
 - [ ] Settings > Kumo > Actions in the ring shows 6 seats in ring order. Click a seat: its editor opens below. Earlier / Later and dragging a seat change the order; the ring follows on the next drag.
@@ -454,7 +433,7 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] New: Ask AI with name "3-line summary" and a prompt. Drop a PDF on it: a small chat rises beside Kumo with the file and the prompt, the answer types in, then "Want to dig deeper? Open in Chat" slides up.
 - [ ] Open in Chat (or the corner button): the small chat grows smoothly into the normal chat in the middle of the screen, same messages, History and the photo/file/screenshot buttons fade in. No flicker or jump at the end.
 - [ ] Ask AI on a picture, a Word file, a text file and a folder; on a video the AI petal is dimmed.
-- [ ] Alt+Q while the small chat is open: closes it; Alt+Q again opens it full size with the same chat.
+- [ ] Ctrl+Alt+Q while the small chat is open: closes it; Ctrl+Alt+Q again opens it full size with the same chat.
 - [ ] New: Open with a program "code" (or "paint"): drop a file on it, it opens in that program. A wrong program name says Kumo couldn't find it.
 - [ ] Kumo docked top-left: the small chat opens below Kumo, inside the screen. At 150% scale it is the same size on screen.
 
@@ -502,7 +481,7 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 ## Meeting notes (0.36.0, #121)
 - [ ] Say "take notes of this meeting": the card asks for a yes (and says to tell the others); after yes a red pill "Teko is taking notes" with a running clock sits at the top centre, over every window, and never takes the keyboard.
 - [ ] Play a video with speech for 2-3 minutes and say a few sentences yourself; press Stop on the pill: it says "Stopping...", disappears, and a notification says the notes are in Chat.
-- [ ] Alt+Q: a new chat named after the meeting holds the transcript ("Others" for the video, "You" for your words) and notes with Summary, Decisions and Action items; a follow-up question about the meeting works.
+- [ ] Ctrl+Alt+Q: a new chat named after the meeting holds the transcript ("Others" for the video, "You" for your words) and notes with Summary, Decisions and Action items; a follow-up question about the meeting works.
 - [ ] Saying "stop the notes" instead of pressing Stop does the same. A meeting where nobody speaks gives "Teko heard nobody speak" and no chat.
 
 ## Routines (0.39.0, #124)
@@ -542,3 +521,11 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Start Teko, open Settings from the tray, close it: Teko is still in the tray (it used to quit).
 - [ ] Open Finder and chat, close them, wait 11 minutes: Task Manager shows Teko's WebView2 processes gone and Teko near 60-90 MB; Finder and chat still open normally after.
 - [ ] `%APPDATA%\Teko\teko.log` lines start with a date; the file rolls over to `teko.log.1` past 1 MB.
+
+## Shortcuts held only when on (#171 #172 #173)
+- [ ] Fresh profile: `teko.log` shows 4 `shortcut registered` lines (Main, Chat, Command, Find), not 9. Ctrl+Alt+R, Ctrl+Alt+T, Ctrl+Alt+J and Ctrl+Alt+M reach the app in front.
+- [ ] Settings > General: switch Read aloud shortcut on: Ctrl+Alt+R reads the selection. Off again: Ctrl+Alt+R reaches the app in front.
+- [ ] Turn voice command off: Ctrl+Alt+G reaches the app in front; on again: Teko answers it.
+- [ ] Start Teko while another app holds 3 of its shortcuts: exactly 1 notification lists all 3; the tray tooltip says the same.
+- [ ] Fresh profile: chat opens with Ctrl+Alt+Q. An older settings file with Alt+Q moves to Ctrl+Alt+Q once; a custom chat shortcut is kept; read aloud, translate and Brook keep their keys after the update.
+- [ ] The menu has no Highlight choice; Settings has no menu style, Do it for me look or Highlight rows (#176 #177 #178).

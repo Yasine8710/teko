@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use tauri_plugin_notification::NotificationExt;
-use teko_core::shortcut::{accelerator, Gesture, Slot, TapHold, HOLD_MS, SLOTS};
+use teko_core::shortcut::{accelerator, conflict_notice, Gesture, Slot, TapHold, HOLD_MS, SLOTS};
 
 static CLASSIFIER: Mutex<TapHold> = Mutex::new(TapHold::new());
 /// Modifier wait (up to 2.5 s) + Ctrl+C answer (400 ms) + UIA, with room for a slow app.
@@ -48,7 +48,6 @@ fn register(app: &AppHandle, slot: Slot, key: Shortcut) -> Result<(), String> {
                     Slot::Command => crate::agent::toggle(&a),
                     Slot::Find => crate::finder::toggle(&a),
                     Slot::Download => crate::brook::toggle_entry(&a),
-                    Slot::Highlight => crate::screen_tools::highlight(&a),
                     Slot::Main | Slot::Dictate => {}
                 });
             }
@@ -59,16 +58,23 @@ fn register(app: &AppHandle, slot: Slot, key: Shortcut) -> Result<(), String> {
         })
 }
 
-/// A conflict at startup leaves the other shortcuts working.
+/// Registers only the shortcuts whose feature is on. A conflict leaves the others working, and
+/// all conflicts share one notification.
 pub fn init(app: &AppHandle, settings: &teko_core::settings::Settings) {
-    for (slot, value) in SLOTS.into_iter().zip(settings.shortcuts()) {
-        if let Err(msg) = parsed(value, slot).and_then(|key| register(app, slot, key)) {
-            let msg = format!("{value}: {msg}");
-            log(&msg);
-            let _ = app.notification().builder().title("Teko").body(&msg).show();
-            if let Some(tray) = app.tray_by_id("teko") {
-                let _ = tray.set_tooltip(Some(&format!("Teko: {msg}")));
+    let mut failed = Vec::new();
+    for (slot, value) in settings.active_shortcuts() {
+        match parsed(value, slot).and_then(|key| register(app, slot, key)) {
+            Ok(()) => log(&format!("shortcut registered: {slot:?}")),
+            Err(msg) => {
+                log(&format!("{value}: {msg}"));
+                failed.push(value);
             }
+        }
+    }
+    if let Some(msg) = conflict_notice(&failed) {
+        let _ = app.notification().builder().title("Teko").body(&msg).show();
+        if let Some(tray) = app.tray_by_id("teko") {
+            let _ = tray.set_tooltip(Some(&format!("Teko: {msg}")));
         }
     }
 }
@@ -100,6 +106,35 @@ pub fn rebind(app: &AppHandle, slot: Slot, old: &str, new: &str) -> Result<(), S
     Ok(())
 }
 
+/// Moves one slot from `before` to `after`; None is a slot Teko does not hold (its feature is off).
+fn apply(
+    app: &AppHandle,
+    slot: Slot,
+    before: Option<&str>,
+    after: Option<&str>,
+) -> Result<(), String> {
+    match (before, after) {
+        (Some(old), Some(new)) => rebind(app, slot, old, new),
+        (None, Some(new)) => {
+            let key = parsed(new, slot)?;
+            if app.global_shortcut().is_registered(key) {
+                return Ok(());
+            }
+            register(app, slot, key)
+        }
+        (Some(old), None) => match parsed(old, slot) {
+            Ok(key) if app.global_shortcut().is_registered(key) => {
+                app.global_shortcut().unregister(key).map_err(|e| {
+                    log(&format!("shortcut release failed: {e}"));
+                    "Windows could not change that shortcut. Try again.".to_string()
+                })
+            }
+            _ => Ok(()),
+        },
+        (None, None) => Ok(()),
+    }
+}
+
 pub fn rebind_all(
     app: &AppHandle,
     old: &teko_core::settings::Settings,
@@ -107,26 +142,23 @@ pub fn rebind_all(
 ) -> Result<(), String> {
     let mut changed = Vec::new();
     for ((slot, before), after) in SLOTS.into_iter().zip(old.shortcuts()).zip(new.shortcuts()) {
+        let before = old.slot_on(slot).then_some(before);
+        let after = new.slot_on(slot).then_some(after);
         if before == after {
             continue;
         }
-        let registered =
-            parsed(before, slot).is_ok_and(|key| app.global_shortcut().is_registered(key));
-        if let Err(e) = rebind(app, slot, before, after) {
-            for (slot, before, after, registered) in changed.into_iter().rev() {
-                if registered {
-                    if let Err(rollback) = rebind(app, slot, after, before) {
-                        log(&rollback);
-                    }
-                } else if let Ok(key) = parsed(after, slot) {
-                    if let Err(rollback) = app.global_shortcut().unregister(key) {
-                        log(&rollback.to_string());
-                    }
+        // A slot that never registered (a conflict at start) has nothing to restore.
+        let held = before
+            .filter(|b| parsed(b, slot).is_ok_and(|key| app.global_shortcut().is_registered(key)));
+        if let Err(e) = apply(app, slot, before, after) {
+            for (slot, held, after) in changed.into_iter().rev() {
+                if let Err(rollback) = apply(app, slot, after, held) {
+                    log(&rollback);
                 }
             }
             return Err(e);
         }
-        changed.push((slot, before, after, registered));
+        changed.push((slot, held, after));
     }
     Ok(())
 }

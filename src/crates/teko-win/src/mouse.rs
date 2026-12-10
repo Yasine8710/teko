@@ -1,67 +1,18 @@
-//! A mouse side button as a trigger. A low-level hook sees every mouse event, so it does the
-//! least it can: only the chosen side button is swallowed (down and up, so no app sees half a
-//! click), everything else passes untouched. The callback runs on the hook thread, so it must
-//! only hand the work to another thread.
-//! The same hook tells a hand on the mouse from Teko moving the pointer (`hand_moves`): Teko's
-//! SetCursorPos never reaches a low-level hook and its clicks come marked injected, so only the
-//! person's own mouse counts.
+//! A low-level mouse hook that tells a hand on the mouse from Teko moving the pointer
+//! (`hand_moves`): Teko's SetCursorPos never reaches a low-level hook and its clicks come marked
+//! injected, so only the person's own mouse counts. It sees every mouse event, so it does the
+//! least it can and passes everything through untouched.
 
-use std::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, AtomicU8, Ordering};
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
 use windows::Win32::Foundation::{HINSTANCE, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetMessageW, SetWindowsHookExW, MSG, MSLLHOOKSTRUCT, WH_MOUSE_LL,
     WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONDOWN,
-    WM_XBUTTONDOWN, WM_XBUTTONUP,
 };
 
-/// Injected events (another program's clicks) never trigger it.
+/// Injected events (Teko's or another program's clicks) never count as a hand.
 const LLMHF_INJECTED: u32 = 0x1;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Button {
-    Off,
-    Back,
-    Forward,
-}
-
-impl Button {
-    /// "back" and "forward" name the side buttons; anything else is off.
-    pub fn parse(value: &str) -> Self {
-        match value {
-            "back" => Self::Back,
-            "forward" => Self::Forward,
-            _ => Self::Off,
-        }
-    }
-
-    /// The XBUTTON number Windows reports: 1 is Back, 2 is Forward.
-    fn xbutton(self) -> u8 {
-        match self {
-            Self::Off => 0,
-            Self::Back => 1,
-            Self::Forward => 2,
-        }
-    }
-}
-
-static WANTED: AtomicU8 = AtomicU8::new(0);
-static ON_PRESS: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
-
-pub fn set_button(button: Button) {
-    WANTED.store(button.xbutton(), Ordering::Relaxed);
-}
-
-/// Which XBUTTON an event carries: the high word of `mouseData`.
-fn xbutton_of(mouse_data: u32) -> u8 {
-    ((mouse_data >> 16) & 0xffff) as u8
-}
-
-/// Whether the hook takes this event: the chosen side button, from a real device.
-fn swallows(wanted: u8, mouse_data: u32, flags: u32) -> bool {
-    wanted != 0 && flags & LLMHF_INJECTED == 0 && xbutton_of(mouse_data) == wanted
-}
 
 /// Physical moves this far apart (ms) belong to one movement of the hand.
 const BURST_GAP_MS: u32 = 120;
@@ -124,28 +75,16 @@ unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRE
             &*(lparam.0 as *const MSLLHOOKSTRUCT)
         });
     }
-    if code >= 0 && matches!(wparam.0 as u32, WM_XBUTTONDOWN | WM_XBUTTONUP) {
-        // SAFETY: for WH_MOUSE_LL with code >= 0, lparam points at a MSLLHOOKSTRUCT.
-        let info = unsafe { &*(lparam.0 as *const MSLLHOOKSTRUCT) };
-        if swallows(WANTED.load(Ordering::Relaxed), info.mouseData, info.flags) {
-            if wparam.0 as u32 == WM_XBUTTONDOWN {
-                if let Some(f) = ON_PRESS.get() {
-                    f();
-                }
-            }
-            return LRESULT(1);
-        }
-    }
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
 }
 
 /// Installs the hook once, on a thread of its own with a message loop (a low-level hook only
-/// works while its thread pumps messages). Until `set_button` picks a button it passes
-/// everything through.
-pub fn start(on_press: impl Fn() + Send + Sync + 'static) -> Result<(), String> {
-    ON_PRESS
-        .set(Box::new(on_press))
-        .map_err(|_| "the mouse hook is already started".to_string())?;
+/// works while its thread pumps messages).
+pub fn start() -> Result<(), String> {
+    static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if STARTED.swap(true, Ordering::Relaxed) {
+        return Err("the mouse hook is already started".into());
+    }
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let module = unsafe { GetModuleHandleW(None) }.map(|m| HINSTANCE(m.0));
@@ -205,27 +144,5 @@ mod tests {
         info.flags = 0;
         note_hand(WM_LBUTTONDOWN, &info);
         assert_eq!(hand_moves(), before + 1, "the person's click");
-    }
-
-    #[test]
-    fn settings_words_name_the_side_buttons() {
-        assert_eq!(Button::parse("back"), Button::Back);
-        assert_eq!(Button::parse("forward"), Button::Forward);
-        assert_eq!(Button::parse("off"), Button::Off);
-        assert_eq!(Button::parse("middle"), Button::Off);
-    }
-
-    #[test]
-    fn only_the_chosen_real_side_button_is_swallowed() {
-        let back = 1 << 16;
-        let forward = 2 << 16;
-        assert!(swallows(1, back, 0));
-        assert!(!swallows(1, forward, 0));
-        assert!(!swallows(0, back, 0), "off passes everything");
-        assert!(
-            !swallows(1, back, LLMHF_INJECTED),
-            "another program's click"
-        );
-        assert!(swallows(2, forward | 0x1234, 0), "the low word is ignored");
     }
 }

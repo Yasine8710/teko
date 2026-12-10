@@ -1083,10 +1083,6 @@ fn run_step(
             minutes,
             app: program,
         } => crate::remind::add(app, text, at.as_deref(), *minutes, program.as_deref()),
-        Step::Highlight => {
-            crate::screen_tools::highlight(app);
-            Ok("Mark it on screen".into())
-        }
         Step::Guide { goal, teko } => {
             let mode = teko.then_some(teko_core::guide::Mode::Teko);
             crate::guide::begin(app, target, goal.clone(), mode);

@@ -197,8 +197,16 @@
       <div class="ctl"><button class="keycap" id="speak_shortcut"></button></div>
     </div>
     <div class="row">
+      <div><label class="label" for="speak_shortcut_on" data-i18n="set.speak_on"></label><div class="help" data-i18n="set.shortcut_on.help"></div></div>
+      <div class="ctl"><input type="checkbox" id="speak_shortcut_on"></div>
+    </div>
+    <div class="row">
       <div><div class="label" data-i18n="set.translate_shortcut"></div><div class="help" data-i18n="set.translate_shortcut.help"></div></div>
       <div class="ctl"><button class="keycap" id="translate_shortcut"></button></div>
+    </div>
+    <div class="row">
+      <div><label class="label" for="translate_shortcut_on" data-i18n="set.translate_on"></label><div class="help" data-i18n="set.shortcut_on.help"></div></div>
+      <div class="ctl"><input type="checkbox" id="translate_shortcut_on"></div>
     </div>
     <div class="row">
       <div><div class="label" data-i18n="set.command_shortcut"></div><div class="help" data-i18n="set.command_shortcut.help"></div></div>
@@ -223,20 +231,6 @@
     <div class="row">
       <div><label class="label" for="dictate_enabled" data-i18n="set.dictate"></label><div class="help" data-i18n="set.dictate.help"></div></div>
       <div class="ctl"><input type="checkbox" id="dictate_enabled"></div>
-    </div>
-    <div class="row">
-      <div><div class="label" data-i18n="set.highlight_shortcut"></div><div class="help" data-i18n="set.highlight_shortcut.help"></div></div>
-      <div class="ctl"><button class="keycap" id="highlight_shortcut"></button></div>
-    </div>
-    <div class="row">
-      <div><div class="label" data-i18n="set.highlight_mouse"></div><div class="help" data-i18n="set.highlight_mouse.help"></div></div>
-      <div class="ctl">
-        <select id="highlight_mouse">
-          <option value="off" data-i18n="set.highlight_mouse.off"></option>
-          <option value="back" data-i18n="set.highlight_mouse.back"></option>
-          <option value="forward" data-i18n="set.highlight_mouse.forward"></option>
-        </select>
-      </div>
     </div>
     <div class="row keyref">
       <div>
@@ -415,14 +409,6 @@
       </div>
     </div>
     <div class="row">
-      <div><div class="label" data-i18n="set.guide_style"></div><div class="help" data-i18n="set.guide_style.help"></div></div>
-      <div class="ctl" role="group" id="guide_style">
-        <button class="btn" data-style="comet" data-i18n="guide_style.comet"></button>
-        <button class="btn" data-style="route" data-i18n="guide_style.route"></button>
-        <button class="btn" data-style="halo" data-i18n="guide_style.halo"></button>
-      </div>
-    </div>
-    <div class="row">
       <div><div class="label" data-i18n="set.guide_text"></div><div class="help" data-i18n="set.guide_text.help"></div>
         <p class="type-demo" id="guide_text_demo" aria-hidden="true"></p></div>
       <div class="ctl" role="group" id="guide_text">
@@ -458,16 +444,6 @@
           <option value="top_right" data-i18n="dock.top_right"></option>
           <option value="bottom_left" data-i18n="dock.bottom_left"></option>
           <option value="bottom_right" data-i18n="dock.bottom_right"></option>
-        </select>
-      </div>
-    </div>
-    <div class="row">
-      <div><div class="label" data-i18n="set.menu"></div><div class="help" data-i18n="set.menu.help"></div></div>
-      <div class="ctl">
-        <select id="menu_style">
-          <option value="ring" data-i18n="menu.ring"></option>
-          <option value="arc" data-i18n="menu.arc"></option>
-          <option value="dial" data-i18n="menu.dial"></option>
         </select>
       </div>
     </div>
@@ -547,6 +523,10 @@
     <div class="row">
       <div><div class="label" data-i18n="set.brook_shortcut"></div><div class="help" data-i18n="set.brook_shortcut.help"></div></div>
       <div class="ctl"><button class="keycap" id="brook_shortcut"></button></div>
+    </div>
+    <div class="row">
+      <div><label class="label" for="brook_shortcut_on" data-i18n="set.brook_on"></label><div class="help" data-i18n="set.shortcut_on.help"></div></div>
+      <div class="ctl"><input type="checkbox" id="brook_shortcut_on"></div>
     </div>
     <div class="row">
       <div><label class="label" for="brook_folder" data-i18n="set.brook_folder"></label><div class="help" data-i18n="set.brook_folder.help"></div></div>

@@ -1,9 +1,7 @@
 // Do it for me, drawn over the screen while Teko moves the real pointer. Rust sends each glide
 // once (guide://move: from, to, the arc's control point, ms); this page runs the same eased curve,
-// so the drawing and the pointer move together. Three looks, chosen in Settings (guide_style):
-//   comet: a fading tail behind the pointer and a ring on each click (the default)
-//   route: the whole path stays drawn, with a numbered stop at each click
-//   halo:  quiet, a soft glow and a name tag that ride on the pointer
+// so the drawing and the pointer move together: a fading comet tail behind the pointer and a ring
+// on each click.
 // The canvas only redraws while something moves; at rest it costs nothing.
 
 const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -11,13 +9,11 @@ const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const A = "#6f8bff";
 const B = "#d98bff";
 const TAIL = 350;
-const STREAK = 90;
 
-export const fx = { style: "comet", glide: null, last: null, trail: [], route: [], stops: [], rings: [], think: null, attn: null, raf: 0 };
+export const fx = { glide: null, last: null, trail: [], rings: [], think: null, attn: null, raf: 0 };
 
 let cv;
 let cx;
-let halo;
 let dpr = 1;
 
 /** Physical pixels from Rust to CSS pixels. */
@@ -39,10 +35,9 @@ export function at(g, now) {
   };
 }
 
-export function setup(canvas, haloEl) {
+export function setup(canvas) {
   cv = canvas;
   cx = cv.getContext("2d");
-  halo = haloEl;
   const size = () => {
     dpr = window.devicePixelRatio || 1;
     cv.width = Math.round(innerWidth * dpr);
@@ -53,49 +48,28 @@ export function setup(canvas, haloEl) {
   size();
 }
 
-function style(s) {
-  if (s && s !== fx.style) {
-    fx.style = s;
-    fx.route = [];
-    fx.stops = [];
-  }
-  document.body.dataset.style = fx.style;
-  if (fx.style !== "halo") halo.classList.remove("on");
-  cv.classList.remove("fade");
-}
-
 export function think(p) {
-  style(p.style);
+  cv.classList.remove("fade");
   fx.think = pt(p.at);
   fx.last = fx.last || fx.think;
   kick();
 }
 
 export function move(p) {
-  style(p.style);
+  cv.classList.remove("fade");
   fx.think = null;
   fx.attn = null;
   const g = { from: pt(p.from), to: pt(p.to), ctrl: pt(p.ctrl), ms: REDUCED ? 0 : p.ms, t0: performance.now() };
   fx.glide = g;
-  if (fx.style === "route") fx.route.push(g.from);
   kick();
 }
 
 export function tap(p) {
-  style(p.style);
+  cv.classList.remove("fade");
   const a = pt(p.at);
   const t = performance.now();
   fx.last = a;
   fx.rings.push({ ...a, t });
-  if (fx.style === "route") {
-    fx.route.push(a);
-    fx.stops.push({ ...a, n: p.n, t });
-  }
-  if (fx.style === "halo") {
-    halo.classList.remove("tap");
-    void halo.offsetWidth; // restart the squeeze
-    halo.classList.add("tap");
-  }
   kick();
 }
 
@@ -115,8 +89,7 @@ export function fadeOut() {
 }
 
 export function clearAll() {
-  Object.assign(fx, { glide: null, last: null, trail: [], route: [], stops: [], rings: [], think: null, attn: null });
-  if (halo) halo.classList.remove("on");
+  Object.assign(fx, { glide: null, last: null, trail: [], rings: [], think: null, attn: null });
   if (cx) cx.clearRect(0, 0, cv.width, cv.height);
 }
 
@@ -143,15 +116,12 @@ export function draw(now) {
       fx.glide = null;
     } else busy = true;
     fx.trail.push({ ...pos, t: now });
-    if (fx.style === "route") fx.route.push(pos);
     fx.last = pos;
   }
   fx.trail = fx.trail.filter((p) => now - p.t < TAIL);
   fx.rings = fx.rings.filter((r) => now - r.t < 500);
   if (fx.trail.length > 1 || fx.rings.length) busy = true;
-  if (fx.style === "comet") busy = comet(now) || busy;
-  else if (fx.style === "route") busy = route(now) || busy;
-  else busy = glow(now, pos) || busy;
+  comet(now);
   if (fx.think) {
     const p = pos || fx.think;
     const a = now / 260;
@@ -213,59 +183,4 @@ function comet(now) {
   cx.globalAlpha = 1;
   cx.shadowBlur = 0;
   rings(now, 480, 30, 2.5);
-  return false;
-}
-
-/** Route map: the path stays, with numbered stops; each stop drops in. */
-function route(now) {
-  let busy = false;
-  if (fx.route.length > 1) {
-    cx.strokeStyle = gradient(0, 0, innerWidth, innerHeight);
-    cx.globalAlpha = 0.8;
-    cx.lineWidth = 2.5;
-    cx.lineCap = "round";
-    cx.lineJoin = "round";
-    cx.beginPath();
-    fx.route.forEach((p, i) => (i ? cx.lineTo(p.x, p.y) : cx.moveTo(p.x, p.y)));
-    cx.stroke();
-    cx.globalAlpha = 1;
-  }
-  for (const s of fx.stops) {
-    const k = Math.min(1, Math.max(0, (now - s.t) / 300));
-    if (k < 1) busy = true;
-    const r = 11 * (1 - Math.pow(1 - k, 3));
-    cx.fillStyle = "#171c24";
-    cx.strokeStyle = A;
-    cx.lineWidth = 2;
-    cx.beginPath();
-    cx.arc(s.x, s.y, r, 0, 7);
-    cx.fill();
-    cx.stroke();
-    if (k > 0.6) {
-      cx.fillStyle = "#ffffff";
-      cx.font = "700 11px Figtree, 'Segoe UI', sans-serif";
-      cx.textAlign = "center";
-      cx.textBaseline = "middle";
-      cx.fillText(String(s.n), s.x, s.y + 0.5);
-    }
-  }
-  return busy;
-}
-
-/** Halo: a short streak, and the glow + name tag (DOM) sit on the pointer. */
-function glow(now, pos) {
-  const tr = fx.trail.filter((p) => now - p.t < STREAK);
-  if (tr.length > 1) {
-    cx.strokeStyle = "rgba(111, 139, 255, 0.35)";
-    cx.lineWidth = 5;
-    cx.lineCap = "round";
-    cx.beginPath();
-    tr.forEach((p, i) => (i ? cx.lineTo(p.x, p.y) : cx.moveTo(p.x, p.y)));
-    cx.stroke();
-  }
-  if (pos) {
-    halo.classList.add("on");
-    halo.style.transform = `translate(${pos.x}px, ${pos.y}px)`;
-  }
-  return false;
 }

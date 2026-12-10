@@ -1,8 +1,8 @@
 //! Guide: the voice command "show me how", and Ask's "do it for me". Teko reads the names of the
 //! controls in the window in front (never what is typed in them), asks the AI for the next steps,
 //! and either points at them (Show me: the person clicks) or drives the person's real pointer to
-//! them (Do it for me): it glides, clicks, types and scrolls while the overlay draws the chosen
-//! style (setting `guide_style`: Comet, Route map or Halo) and plays its sounds. Do it for me also
+//! them (Do it for me): it glides, clicks, types and scrolls while the overlay draws a comet tail
+//! behind the pointer and plays its sounds. Do it for me also
 //! sends a picture of that one window so the AI can read the page. Buttons that send, submit, pay
 //! or delete wait for the person's yes; bank and sign-in windows stay the person's. Moving the
 //! mouse or pressing Esc takes the pointer back at once.
@@ -21,7 +21,7 @@ use tauri::{
 };
 use teko_ai::{stream_resilient, CancellationToken, Part};
 use teko_core::glide;
-use teko_core::guide::{self, Act, Allowed, Element, Mode, ParseError, Raw, Reply, Step, Style};
+use teko_core::guide::{self, Act, Allowed, Element, Mode, ParseError, Raw, Reply, Step};
 use teko_core::settings::{self as settings_file, Settings};
 use teko_core::sfx::Sfx;
 use teko_win::{control, foreground, input, mouse, pointer, screen, uia};
@@ -363,7 +363,6 @@ fn drive(
     let mut d = Drive {
         app,
         id,
-        style: Style::from_setting(&s.guide_style),
         text: guide::text_style(&s.guide_text),
         presses: 0,
         hands: mouse::hand_moves(),
@@ -455,7 +454,7 @@ fn drive(
             Err(end) => return end,
         };
         if round == 0 {
-            perch(app, d.style, seen.frame);
+            perch(app, seen.frame);
         }
         let (h, title, frame, els) = (seen.h, seen.title.as_str(), seen.frame, &seen.els);
         let mut first = true;
@@ -699,12 +698,11 @@ fn drive(
     End::Notice("That took more steps than I can follow. Try a smaller goal.".into())
 }
 
-/// One Do it for me run: the style, how many presses so far, the person's mouse count (to
+/// One Do it for me run: how many presses so far, the person's mouse count (to
 /// notice the person taking the mouse back), and the overlay's screen origin.
 struct Drive<'a> {
     app: &'a AppHandle,
     id: u64,
-    style: Style,
     /// How the step text writes itself in (setting `guide_text`).
     text: &'static str,
     presses: usize,
@@ -811,11 +809,7 @@ impl Drive<'_> {
     fn thinking(&mut self) {
         let at = input::cursor_pos().unwrap_or((0, 0));
         self.stage(at);
-        emit(
-            self.app,
-            "guide://think",
-            json!({"at": self.rel(at), "style": self.style.name()}),
-        );
+        emit(self.app, "guide://think", json!({"at": self.rel(at)}));
     }
 
     fn show(
@@ -838,7 +832,6 @@ impl Drive<'_> {
                 "to": el.map_or(Value::Null, |e| json!({"x": e.x - o.x, "y": e.y - o.y, "w": e.w, "h": e.h})),
                 "by": "teko",
                 "drive": true,
-                "style": self.style.name(),
                 "text": self.text,
                 "type_ms": guide::type_ms(&step.say),
                 "read": 0,
@@ -861,10 +854,10 @@ impl Drive<'_> {
         emit(
             self.app,
             "guide://move",
-            json!({"from": self.rel(g.from), "to": self.rel(g.to), "ctrl": self.rel(g.ctrl), "ms": g.ms, "style": self.style.name()}),
+            json!({"from": self.rel(g.from), "to": self.rel(g.to), "ctrl": self.rel(g.ctrl), "ms": g.ms}),
         );
-        if let Some(sound) = self.style.move_sound().filter(|_| g.ms > 0) {
-            sfx::play(self.app, sound);
+        if g.ms > 0 {
+            sfx::play(self.app, Sfx::Whoosh);
         }
         let start = Instant::now();
         loop {
@@ -884,7 +877,7 @@ impl Drive<'_> {
         }
     }
 
-    /// A left click where the pointer is, with the style's ripple or stop and sound.
+    /// A left click where the pointer is, with its ring and sound.
     fn press(&mut self, at: (i32, i32)) -> Result<(), End> {
         if let Some(end) = self.check() {
             return Err(end);
@@ -893,9 +886,9 @@ impl Drive<'_> {
         emit(
             self.app,
             "guide://tap",
-            json!({"at": self.rel(at), "n": self.presses, "style": self.style.name()}),
+            json!({"at": self.rel(at), "n": self.presses}),
         );
-        sfx::play(self.app, self.style.click_sound(self.presses - 1));
+        sfx::play(self.app, Sfx::Glass);
         if pointer::click() {
             Ok(())
         } else {
@@ -974,14 +967,9 @@ impl Drive<'_> {
     }
 }
 
-/// Where Kumo waits while Teko drives: on the window's top corner (Comet), its bottom-left corner
-/// (Route map), or at home (Halo: the name tag on the pointer is enough).
-fn perch(app: &AppHandle, style: Style, frame: Option<(i32, i32, i32, i32)>) {
-    let at = match (style, frame) {
-        (Style::Halo, _) | (_, None) => None,
-        (Style::Comet, Some((x, y, w, _))) => Some((x + w - PEBBLE - 8, y - PEBBLE + 18)),
-        (Style::Route, Some((x, y, _, h))) => Some((x + 8, y + h - PEBBLE - 8)),
-    };
+/// Where Kumo waits while Teko drives: on the window's top corner, or at home without a window.
+fn perch(app: &AppHandle, frame: Option<(i32, i32, i32, i32)>) {
+    let at = frame.map(|(x, y, w, _)| (x + w - PEBBLE - 8, y - PEBBLE + 18));
     let at = at.map(|(x, y)| {
         match app
             .monitor_from_point(f64::from(x), f64::from(y))

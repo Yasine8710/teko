@@ -6,28 +6,27 @@ use crate::settings::Settings;
 /// How long Ctrl+Alt must be held alone before the sheet shows.
 pub const HOLD_MS: u64 = 1000;
 
-/// The rows of the sheet: an i18n id and the person's current shortcut, in menu order. Turned-off
-/// features are left out.
+/// The rows of the sheet: an i18n id and the person's current shortcut, in menu order. Shortcuts
+/// Teko does not hold (their feature is off) are left out.
 pub fn rows(s: &Settings) -> Vec<(&'static str, String)> {
-    let mut out = vec![
-        ("sheet.ask", s.shortcut.clone()),
-        ("sheet.chat", s.chat_shortcut.clone()),
-        ("sheet.speak", s.speak_shortcut.clone()),
-        ("sheet.translate", s.translate_shortcut.clone()),
-    ];
-    if s.command_enabled {
-        out.push(("sheet.command", s.command_shortcut.clone()));
-    }
-    if s.find_enabled {
-        out.push(("sheet.find", s.find_shortcut.clone()));
-    }
-    out.push(("sheet.brook", s.brook_shortcut.clone()));
-    if s.dictate_enabled {
-        out.push(("sheet.dictate", s.dictate_shortcut.clone()));
-    }
-    out.push(("sheet.highlight", s.highlight_shortcut.clone()));
-    out.retain(|(_, k)| !k.trim().is_empty());
-    out
+    use crate::shortcut::Slot;
+    s.active_shortcuts()
+        .into_iter()
+        .filter(|(_, k)| !k.trim().is_empty())
+        .map(|(slot, k)| {
+            let id = match slot {
+                Slot::Main => "sheet.ask",
+                Slot::Chat => "sheet.chat",
+                Slot::Speak => "sheet.speak",
+                Slot::Translate => "sheet.translate",
+                Slot::Command => "sheet.command",
+                Slot::Find => "sheet.find",
+                Slot::Download => "sheet.brook",
+                Slot::Dictate => "sheet.dictate",
+            };
+            (id, k.to_string())
+        })
+        .collect()
 }
 
 /// Turns "only Ctrl+Alt is down" samples into show and hide.
@@ -79,11 +78,13 @@ mod tests {
         let mut s = Settings::default();
         let r = rows(&s);
         assert_eq!(r[0], ("sheet.ask", s.shortcut.clone()));
-        assert_eq!(r.len(), 9);
+        assert_eq!(r.len(), 4, "menu, chat, voice command, Finder");
+        s.speak_shortcut_on = true;
+        assert!(rows(&s).contains(&("sheet.speak", "Ctrl+Alt+R".into())));
         s.find_enabled = false;
         s.chat_shortcut = "Ctrl+Shift+K".into();
         let r = rows(&s);
-        assert_eq!(r.len(), 8);
+        assert_eq!(r.len(), 4);
         assert!(r.contains(&("sheet.chat", "Ctrl+Shift+K".into())));
         assert!(!r.iter().any(|(id, _)| *id == "sheet.find"));
     }

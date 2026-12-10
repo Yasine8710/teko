@@ -2,9 +2,7 @@
 
 <div align="center">
 
-<img src="data/readme/kumo.png" width="112" alt="Kumo, Teko's mascot">
-
-# Teko
+<img src="data/readme/banner.gif" width="100%" alt="Teko: Kumo the cloud mascot next to the teko wordmark">
 
 **The AI companion for Windows.**<br>
 Run your PC by voice, download faster, find any file and fix your writing in any app, from a few shortcuts.

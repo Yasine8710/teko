@@ -261,15 +261,10 @@ pub fn from_text(app: &AppHandle, text: String, target: isize) {
     }
     watch_escape(app, id);
     if !s.command_enabled {
-        return notice(
-            app,
-            id,
-            "Commands are switched off in Settings > Voice.",
-            Sfx::Oops,
-        );
+        return notice(app, id, &teko_core::i18n::t("eng.commands_off"), Sfx::Oops);
     }
     if bubble::ai_config(&s).is_err() {
-        return notice(app, id, "Add an AI key in Settings first.", Sfx::Oops);
+        return notice(app, id, &teko_core::i18n::t("eng.need_key"), Sfx::Oops);
     }
     state(app, id, "thinking", "");
     pebble::mood(Mood::Thinking);
@@ -311,7 +306,7 @@ fn start(app: &AppHandle) {
         return notice(
             app,
             id,
-            "Voice commands are switched off in Settings.",
+            &teko_core::i18n::t("eng.voice_commands_off"),
             Sfx::Oops,
         );
     }
@@ -320,7 +315,7 @@ fn start(app: &AppHandle) {
         return notice(
             app,
             id,
-            "Voice commands need Gemini, or the voice engine on this PC (Settings > Voice).",
+            &teko_core::i18n::t("eng.voice_needs_gemini"),
             Sfx::Oops,
         );
     }
@@ -328,9 +323,9 @@ fn start(app: &AppHandle) {
         Ok(c) => c,
         Err(code) => {
             let msg = if code == "no_key" {
-                "Add your Gemini key in Settings first."
+                &teko_core::i18n::t("eng.need_gemini_key")
             } else {
-                "Teko couldn't read your key."
+                &teko_core::i18n::t("eng.key_unreadable")
             };
             return notice(app, id, msg, Sfx::Oops);
         }
@@ -358,7 +353,7 @@ fn start(app: &AppHandle) {
             log(&format!("microphone failed: {e}"));
             let said = match e {
                 teko_win::audio::AudioError::Muted => e.to_string(),
-                _ => "I couldn't open the microphone. Check it in Settings > Voice.".to_string(),
+                _ => teko_core::i18n::t("eng.mic_open_failed"),
             };
             notice(app, id, &said, Sfx::Oops);
         }
@@ -498,9 +493,9 @@ fn finish_listening(app: &AppHandle, id: u64, silent: bool) {
             let dead = matches!(&other, Some(Ok(w)) if teko_win::audio::wav_peak(w) < 0.0005);
             log(&format!("heard nothing (silent microphone: {dead})"));
             let said = if dead {
-                "Your microphone sends no sound at all. Check that it is not muted (Settings > System > Sound > Input) and that the right one is chosen in Settings > Voice."
+                &teko_core::i18n::t("eng.mic_silent")
             } else {
-                "I didn't hear anything. Press the shortcut and try again."
+                &teko_core::i18n::t("eng.heard_nothing")
             };
             return notice(app, id, said, Sfx::Oops);
         }
@@ -530,7 +525,12 @@ fn plain_error(e: &teko_ai::AiError, lang: &str) -> String {
 async fn plan_and_run(app: &AppHandle, id: u64, wav: Vec<u8>, typed: Option<String>) {
     let s = settings(app);
     let Ok(cfg) = bubble::ai_config(&s) else {
-        return notice(app, id, "Add your Gemini key in Settings first.", Sfx::Oops);
+        return notice(
+            app,
+            id,
+            &teko_core::i18n::t("eng.need_gemini_key"),
+            Sfx::Oops,
+        );
     };
     let token = match run().as_ref().filter(|r| r.id == id) {
         Some(r) => r.token.clone(),
@@ -569,7 +569,12 @@ async fn plan_and_run(app: &AppHandle, id: u64, wav: Vec<u8>, typed: Option<Stri
                 None => match crate::voice::local_words(&wav, &s.ui_lang).await {
                     Ok(w) => w,
                     Err(m) if m == "no_speech" => {
-                        return notice(app, id, "I didn't hear anything.", Sfx::Oops)
+                        return notice(
+                            app,
+                            id,
+                            &teko_core::i18n::t("eng.heard_nothing_short"),
+                            Sfx::Oops,
+                        )
                     }
                     Err(m) => return notice(app, id, &m, Sfx::Oops),
                 },
@@ -649,7 +654,7 @@ async fn plan_and_run(app: &AppHandle, id: u64, wav: Vec<u8>, typed: Option<Stri
         return notice(
             app,
             id,
-            "I didn't understand that. Try saying it another way.",
+            &teko_core::i18n::t("eng.not_understood"),
             Sfx::Oops,
         );
     };
@@ -679,14 +684,7 @@ async fn plan_and_run(app: &AppHandle, id: u64, wav: Vec<u8>, typed: Option<Stri
             }
             return refuse(app, id, &reason);
         }
-        Err(_) => {
-            return notice(
-                app,
-                id,
-                "Something went wrong while checking that.",
-                Sfx::Oops,
-            )
-        }
+        Err(_) => return notice(app, id, &teko_core::i18n::t("eng.check_failed"), Sfx::Oops),
     };
     if !current(id) {
         return;
@@ -880,7 +878,7 @@ async fn execute(app: &AppHandle, id: u64, prepared: Prepared) {
         return;
     }
     let Ok((done, failure)) = outcome else {
-        return notice(app, id, "Something went wrong while doing that.", Sfx::Oops);
+        return notice(app, id, &teko_core::i18n::t("eng.do_failed"), Sfx::Oops);
     };
     let undoable = run().as_ref().is_some_and(|r| !r.undo.is_empty());
     set_phase(id, Phase::Finished);
@@ -906,9 +904,12 @@ async fn execute(app: &AppHandle, id: u64, prepared: Prepared) {
             pebble::mood(Mood::Oops);
             pebble::react(app, TekoEvent::Error);
             let did = if done.is_empty() {
-                "Nothing was changed.".to_string()
+                teko_core::i18n::t("eng.nothing_changed")
             } else {
-                format!("Already done: {}.", done.join(", ").to_lowercase())
+                teko_core::i18n::tf(
+                    "eng.already_done",
+                    &[("list", &done.join(", ").to_lowercase())],
+                )
             };
             emit(
                 app,
@@ -936,13 +937,16 @@ fn run_step(
     undo: &mut Vec<Undo>,
     work: &mut Work,
 ) -> Result<String, String> {
-    let folder = work.folder.clone().ok_or("I lost track of the folder.");
+    let folder = work
+        .folder
+        .clone()
+        .ok_or_else(|| teko_core::i18n::t("eng.lost_folder"));
     match step {
         Step::Folder { place, name } => {
             let (dir, made) = control::make_folder(*place, name)?;
             undo.extend(made);
             work.folder = Some(dir);
-            Ok(format!("Made the folder {name}"))
+            Ok(teko_core::i18n::tf("eng.made_folder", &[("name", name)]))
         }
         Step::WriteFile { name, content } => {
             let dir = folder?;
@@ -961,7 +965,7 @@ fn run_step(
             let dir = folder?;
             let (port, started) = crate::serve::serve(&dir).map_err(|e| {
                 log(&format!("local website failed: {e}"));
-                "I couldn't start the local website."
+                teko_core::i18n::t("eng.site_failed")
             })?;
             if started {
                 undo.push(Undo::StopServer(dir));
@@ -1013,52 +1017,51 @@ fn run_step(
             Ok(uia::Pressed::NotFound { seen }) => {
                 let some: Vec<String> = seen.into_iter().take(5).collect();
                 Err(if some.is_empty() {
-                    format!("I couldn't find “{name}” in that window.")
+                    teko_core::i18n::tf("eng.press_not_found", &[("name", name)])
                 } else {
-                    format!(
-                        "I couldn't find “{name}” in that window. I can see: {}.",
-                        some.join(", ")
+                    teko_core::i18n::tf(
+                        "eng.press_not_found_see",
+                        &[("name", name), ("list", &some.join(", "))],
                     )
                 })
             }
-            Ok(uia::Pressed::Password) => Err("I don't press things on password fields.".into()),
+            Ok(uia::Pressed::Password) => Err(teko_core::i18n::t("eng.password_field")),
             Err(e) => {
                 log(&format!("press failed: {e}"));
-                Err("Windows wouldn't let me press that.".into())
+                Err(teko_core::i18n::t("eng.press_denied"))
             }
         },
         Step::Files {
             action, new_name, ..
         } => {
             let paths: Vec<PathBuf> = files.iter().map(PathBuf::from).collect();
-            let first = paths.first().ok_or("I lost track of the file.")?;
+            let first = paths.first().ok_or(&teko_core::i18n::t("eng.lost_file"))?;
             match action {
                 FileAction::Open => control::open_file(first),
                 FileAction::Reveal => control::reveal(first),
                 FileAction::Rename => {
                     let u = control::rename(first, new_name.as_deref().unwrap_or_default())?;
                     let text = match &u {
-                        Undo::Rename { to, .. } => format!(
-                            "Renamed to {}",
-                            to.file_name()
-                                .and_then(|n| n.to_str())
-                                .unwrap_or("the new name")
+                        Undo::Rename { to, .. } => teko_core::i18n::tf(
+                            "eng.renamed",
+                            &[(
+                                "name",
+                                to.file_name().and_then(|n| n.to_str()).unwrap_or(""),
+                            )],
                         ),
-                        _ => "Renamed".into(),
+                        _ => teko_core::i18n::t("eng.renamed_plain"),
                     };
                     undo.push(u);
                     Ok(text)
                 }
                 FileAction::Recycle => {
                     control::recycle(&paths)?;
-                    Ok(format!(
-                        "Moved {} to the Recycle Bin",
-                        if paths.len() == 1 {
-                            "1 file".to_string()
-                        } else {
-                            format!("{} files", paths.len())
-                        }
-                    ))
+                    let what = if paths.len() == 1 {
+                        teko_core::i18n::t("eng.one_file")
+                    } else {
+                        teko_core::i18n::tf("eng.n_files", &[("count", &paths.len().to_string())])
+                    };
+                    Ok(teko_core::i18n::tf("eng.recycled", &[("name", &what)]))
                 }
             }
         }
@@ -1066,7 +1069,7 @@ fn run_step(
             start_timer(app, *seconds, label.clone());
             Ok(step.describe())
         }
-        Step::Lock => control::lock().map(|_| "Locked the PC".into()),
+        Step::Lock => control::lock().map(|_| teko_core::i18n::t("eng.locked")),
         Step::Focus(Some(m)) => crate::focus::start(app, *m),
         Step::Focus(None) => crate::focus::stop(app),
         Step::Routine {
@@ -1086,7 +1089,7 @@ fn run_step(
         Step::Guide { goal, teko } => {
             let mode = teko.then_some(teko_core::guide::Mode::Teko);
             crate::guide::begin(app, target, goal.clone(), mode);
-            Ok("Showing you how".into())
+            Ok(teko_core::i18n::t("eng.showing_how"))
         }
         Step::Heard(_) | Step::Refuse(_) => Ok(String::new()),
     }
@@ -1108,9 +1111,9 @@ fn start_timer(app: &AppHandle, seconds: u32, label: String) {
         pebble::react(&app, TekoEvent::Answer);
         use tauri_plugin_notification::NotificationExt;
         let body = if label.is_empty() {
-            "Your timer is done.".to_string()
+            teko_core::i18n::t("eng.timer_done")
         } else {
-            format!("Timer done: {label}")
+            teko_core::i18n::tf("eng.timer_done_label", &[("label", &label)])
         };
         let _ = app
             .notification()
@@ -1202,7 +1205,7 @@ pub fn agent_undo(app: AppHandle) {
         &app,
         id,
         "agent://result",
-        json!({"ok": !failed, "text": if failed { format!("Undone, except: {}", kept.join(" ")) } else { "Undone.".to_string() }, "undoable": false}),
+        json!({"ok": !failed, "text": if failed { teko_core::i18n::tf("eng.undone_except", &[("list", &kept.join(" "))]) } else { teko_core::i18n::t("eng.undone") }, "undoable": false}),
     );
     linger(&app, id);
 }

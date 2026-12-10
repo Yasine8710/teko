@@ -25,7 +25,7 @@ fn classifier() -> std::sync::MutexGuard<'static, TapHold> {
 fn parsed(value: &str, slot: Slot) -> Result<Shortcut, String> {
     accelerator(value, slot)?
         .parse::<Shortcut>()
-        .map_err(|_| format!("Teko cannot read the shortcut \"{value}\"."))
+        .map_err(|_| teko_core::i18n::tf("eng.shortcut.unreadable", &[("value", value)]))
 }
 
 fn register(app: &AppHandle, slot: Slot, key: Shortcut) -> Result<(), String> {
@@ -54,7 +54,7 @@ fn register(app: &AppHandle, slot: Slot, key: Shortcut) -> Result<(), String> {
         })
         .map_err(|e| {
             log(&format!("shortcut registration failed: {e}"));
-            "That shortcut is used by another app. Pick another shortcut.".into()
+            teko_core::i18n::t("eng.shortcut.taken")
         })
 }
 
@@ -100,7 +100,7 @@ pub fn rebind(app: &AppHandle, slot: Slot, old: &str, new: &str) -> Result<(), S
         if let Err(e) = app.global_shortcut().unregister(old_key) {
             let _ = app.global_shortcut().unregister(new_key);
             log(&format!("shortcut release failed: {e}"));
-            return Err("Windows could not change that shortcut. Try again.".into());
+            return Err(teko_core::i18n::t("eng.shortcut.change_failed"));
         }
     }
     Ok(())
@@ -126,7 +126,7 @@ fn apply(
             Ok(key) if app.global_shortcut().is_registered(key) => {
                 app.global_shortcut().unregister(key).map_err(|e| {
                     log(&format!("shortcut release failed: {e}"));
-                    "Windows could not change that shortcut. Try again.".to_string()
+                    teko_core::i18n::t("eng.shortcut.change_failed")
                 })
             }
             _ => Ok(()),

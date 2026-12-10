@@ -67,12 +67,12 @@ impl ChatState {
         if g.is_none() {
             *g = Some(Store::open(&history::default_path()).map_err(|e| {
                 log(&format!("history open failed: {e}"));
-                "Teko could not open your history.".to_string()
+                teko_core::i18n::t("eng.history_open")
             })?);
         }
         f(g.as_ref().expect("opened above")).map_err(|e| {
             log(&format!("history error: {e}"));
-            "Teko could not read or save your history.".to_string()
+            teko_core::i18n::t("eng.history_save")
         })
     }
 
@@ -588,7 +588,7 @@ pub(crate) fn attachments_for(paths: &[PathBuf], any: bool) -> Result<Vec<Attach
         }
         out.push(AttachmentIn {
             kind: "text".into(),
-            name: "Dropped items".into(),
+            name: teko_core::i18n::t("eng.dropped_items"),
             mime: None,
             data: cut_bytes(list, MAX_TEXT_BYTES),
             dur_ms: None,
@@ -773,7 +773,7 @@ pub fn chat_open(
     let p = current_provider(&state);
     let (t, msgs) = chat
         .with_store(|s| s.thread(id))?
-        .ok_or("That chat no longer exists.")?;
+        .ok_or(&teko_core::i18n::t("eng.chat_gone"))?;
     Ok(OpenDto {
         thread: thread_dto(t, &p),
         messages: msgs
@@ -808,7 +808,7 @@ pub fn chat_search(chat: tauri::State<ChatState>, query: String) -> Result<Vec<H
 pub fn chat_rename(chat: tauri::State<ChatState>, id: i64, title: String) -> Result<(), String> {
     let title = title.trim();
     if title.is_empty() || title.chars().count() > 120 {
-        return Err("Pick a title between 1 and 120 characters.".into());
+        return Err(teko_core::i18n::t("eng.title_length"));
     }
     chat.with_store(|s| s.rename_thread(id, title)).map(|_| ())
 }
@@ -1102,7 +1102,7 @@ pub async fn chat_screenshot(app: AppHandle) -> Result<AttachmentIn, String> {
     .map_err(|e| e.to_string())?
     .map_err(|e| {
         log(&format!("screenshot failed: {e}"));
-        "Teko could not capture the screen.".to_string()
+        teko_core::i18n::t("eng.capture_failed")
     })?;
     let mut edge = SHOT_EDGE;
     loop {

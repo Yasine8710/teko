@@ -30,7 +30,7 @@ fn settings(app: &AppHandle) -> teko_core::settings::Settings {
 /// Voice command `meeting` with start.
 pub fn start(app: &AppHandle) -> Result<String, String> {
     if ON.swap(true, SeqCst) {
-        return Ok("Teko is already taking notes.".into());
+        return Ok(teko_core::i18n::t("eng.meeting.already"));
     }
     STOP.store(false, SeqCst);
     let s = settings(app);
@@ -39,7 +39,7 @@ pub fn start(app: &AppHandle) -> Result<String, String> {
     let first = open(mic.clone());
     if first.0.is_none() && first.1.is_none() {
         ON.store(false, SeqCst);
-        return Err("Teko can't hear the microphone or the speakers.".into());
+        return Err(teko_core::i18n::t("eng.meeting.no_audio"));
     }
     *SINCE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
     log("meeting: notes started");
@@ -81,13 +81,13 @@ pub fn start(app: &AppHandle) -> Result<String, String> {
         *SINCE.lock().unwrap_or_else(|e| e.into_inner()) = None;
         ON.store(false, SeqCst);
     });
-    Ok("Teko is taking notes. Say \"stop the notes\" or press Stop on the red pill.".into())
+    Ok(teko_core::i18n::t("eng.meeting.started"))
 }
 
 /// Voice command `meeting` with stop, and the pill's Stop.
 pub fn stop() -> Result<String, String> {
     if !ON.load(SeqCst) {
-        return Ok("Teko isn't taking notes.".into());
+        return Ok(teko_core::i18n::t("eng.meeting.not_on"));
     }
     STOP.store(true, SeqCst);
     Ok("Stopping. Your notes will be in Chat in a moment.".into())
@@ -121,7 +121,7 @@ fn hear(app: &AppHandle, wav: Option<Vec<u8>>) -> String {
 fn finish(app: &AppHandle, pieces: &[Piece]) {
     let transcript = meeting::transcript(pieces);
     if transcript.trim().is_empty() {
-        return notify(app, "Teko heard nobody speak, so there are no notes.");
+        return notify(app, &teko_core::i18n::t("eng.meeting.nobody"));
     }
     let s = settings(app);
     let notes = crate::bubble::ai_config(&s)
@@ -145,7 +145,7 @@ fn finish(app: &AppHandle, pieces: &[Piece]) {
     ) {
         Ok(_) => {
             log(&format!("meeting: notes saved ({} minutes)", pieces.len()));
-            notify(app, "Your meeting notes are in Chat (Alt+Q).");
+            notify(app, &teko_core::i18n::t("eng.meeting.in_chat"));
         }
         Err(e) => notify(app, &e),
     }

@@ -19,10 +19,10 @@ fn known(provider: &str) -> Result<(), String> {
 
 fn plain(e: keys::KeyError) -> String {
     match e {
-        keys::KeyError::Invalid => "That key looks empty or too long.".into(),
+        keys::KeyError::Invalid => teko_core::i18n::t("eng.key_invalid"),
         keys::KeyError::Os(m) => {
             log(&format!("credential manager: {m}"));
-            "Windows could not save the key.".into()
+            teko_core::i18n::t("eng.key_save")
         }
     }
 }
@@ -82,16 +82,16 @@ fn validate(s: &Settings) -> Result<(), String> {
         return Err(format!("unknown tone {}", s.rewrite_tone));
     }
     if s.translate_target.chars().count() > 40 {
-        return Err("That language name is too long.".into());
+        return Err(teko_core::i18n::t("eng.lang_long"));
     }
     if s.mic.chars().count() > 300 {
-        return Err("That microphone id is too long.".into());
+        return Err(teko_core::i18n::t("eng.mic_id_long"));
     }
     if !s.tts_speed.is_finite() || !(0.5..=2.0).contains(&s.tts_speed) {
-        return Err("Choose a reading speed between 0.5 and 2.".into());
+        return Err(teko_core::i18n::t("eng.speed_range"));
     }
     if s.tts_voice.chars().count() > 1000 {
-        return Err("That voice id is too long.".into());
+        return Err(teko_core::i18n::t("eng.voice_id_long"));
     }
     teko_core::shortcut::validate_all(s.shortcuts())?;
     Ok(())
@@ -108,7 +108,7 @@ fn keep_server_fields(old: &Settings, new: Settings) -> Settings {
 fn exe() -> Result<std::path::PathBuf, String> {
     std::env::current_exe().map_err(|e| {
         log(&format!("current_exe failed: {e}"));
-        "Teko could not find itself.".to_string()
+        teko_core::i18n::t("eng.self_missing")
     })
 }
 
@@ -129,7 +129,7 @@ pub fn set_autostart(on: bool) -> Result<(), String> {
     use teko_win::autostart::{set_enabled, RUN_KEY, VALUE};
     set_enabled(RUN_KEY, VALUE, &exe()?, on).map_err(|e| {
         log(&format!("autostart: {e}"));
-        "Windows would not change the startup entry.".to_string()
+        teko_core::i18n::t("eng.startup_failed")
     })
 }
 
@@ -165,8 +165,9 @@ pub fn save_settings(
             log(&rollback);
         }
         log(&format!("settings save failed: {e}"));
-        return Err("Windows could not save your settings.".into());
+        return Err(teko_core::i18n::t("eng.settings_save"));
     }
+    teko_core::i18n::set_lang(&new.ui_lang);
     *state.0.lock().unwrap_or_else(|e| e.into_inner()) = new.clone();
     shortcut::clear_conflict_notice(&app);
     crate::sync_tray(&app, &new);
@@ -206,41 +207,51 @@ fn run_check(name: &str, provider: &str) -> Check {
     use teko_win::{audio, ocr, screen, search, tts};
     let (ok, detail) = match name {
         "capture" => match screen::capture_rect(0, 0, 16, 16) {
-            Ok(_) => (true, "Teko can see the screen.".to_string()),
-            Err(e) => (false, format!("Screen capture failed: {e}")),
+            Ok(_) => (true, teko_core::i18n::t("eng.check.screen_ok")),
+            Err(e) => (
+                false,
+                teko_core::i18n::tf("eng.check.screen_failed", &[("error", &e.to_string())]),
+            ),
         },
         "ocr" => match ocr::languages() {
-            Ok(l) if !l.is_empty() => (true, format!("Text reading: {}.", l.join(", "))),
-            Ok(_) => (false, "No text-reading language is installed.".into()),
-            Err(e) => (false, format!("Text reading failed: {e:?}")),
+            Ok(l) if !l.is_empty() => (
+                true,
+                teko_core::i18n::tf("eng.check.ocr_ok", &[("list", &l.join(", "))]),
+            ),
+            Ok(_) => (false, teko_core::i18n::t("eng.check.ocr_none")),
+            Err(e) => (
+                false,
+                teko_core::i18n::tf("eng.check.ocr_failed", &[("error", &format!("{e:?}"))]),
+            ),
         },
         // Opens the mic and waits for samples; no loudness test (a quiet room is fine).
         "mic" => match audio::Recorder::start(None, |_| {}) {
             Ok(r) => {
                 std::thread::sleep(Duration::from_millis(300));
                 match r.stop() {
-                    Ok(wav) if wav.len() > 1000 => (true, "The microphone works.".into()),
-                    Ok(_) => (false, "The microphone gave no sound data.".into()),
-                    Err(e) => (false, format!("Microphone failed: {e:?}")),
+                    Ok(wav) if wav.len() > 1000 => (true, teko_core::i18n::t("eng.check.mic_ok")),
+                    Ok(_) => (false, teko_core::i18n::t("eng.check.mic_silent")),
+                    Err(e) => (
+                        false,
+                        teko_core::i18n::tf(
+                            "eng.check.mic_failed",
+                            &[("error", &format!("{e:?}"))],
+                        ),
+                    ),
                 }
             }
             Err(e) => (
                 false,
-                format!(
-                    "No microphone, or Windows blocks it (Settings > Privacy > Microphone): {e:?}"
-                ),
+                teko_core::i18n::tf("eng.check.mic_blocked", &[("error", &format!("{e:?}"))]),
             ),
         },
         "speaker" => match tts::list_voices() {
             Ok(v) if !v.is_empty() => (true, format!("{} voices installed.", v.len())),
-            _ => (false, "No Windows voice is installed.".into()),
+            _ => (false, teko_core::i18n::t("eng.check.no_voice")),
         },
         "search" => match search::find_indexed("a", 1, Duration::from_secs(3)) {
-            Some(_) => (true, "Windows Search answers.".into()),
-            None => (
-                false,
-                "Windows Search is off. Find still works, but slower.".into(),
-            ),
+            Some(_) => (true, teko_core::i18n::t("eng.check.search_ok")),
+            None => (false, teko_core::i18n::t("eng.check.search_off")),
         },
         "provider" => provider_check(provider),
         "internet" => {
@@ -251,9 +262,9 @@ fn run_check(name: &str, provider: &str) -> Check {
                 .and_then(|mut a| a.next())
                 .is_some_and(|a| TcpStream::connect_timeout(&a, Duration::from_secs(4)).is_ok());
             if up {
-                (true, "The internet is reachable.".into())
+                (true, teko_core::i18n::t("eng.check.net_ok"))
             } else {
-                (false, "Teko cannot reach the internet.".into())
+                (false, teko_core::i18n::t("eng.check.net_down"))
             }
         }
         _ => (false, format!("unknown check {name}")),
@@ -352,12 +363,12 @@ fn provider_check(provider: &str) -> (bool, String) {
         Err(e) => return (false, plain(e)),
     };
     if key.is_none() && provider != "ollama" {
-        return (false, "No AI key yet. Add one in the AI tab.".into());
+        return (false, teko_core::i18n::t("eng.check.no_key"));
     }
     let cfg = teko_ai::ProviderConfig::new(p, key);
     match tauri::async_runtime::block_on(teko_ai::validate_key(&cfg)) {
-        Ok(()) => (true, "The AI answered.".into()),
-        Err(e) => (false, e.user_message("en")),
+        Ok(()) => (true, teko_core::i18n::t("eng.check.ai_ok")),
+        Err(e) => (false, e.user_message(teko_core::i18n::lang())),
     }
 }
 
@@ -381,7 +392,7 @@ pub async fn check_pc(state: tauri::State<'_, State>, name: String) -> Result<Ch
     tauri::async_runtime::spawn_blocking(move || {
         rx.recv_timeout(Duration::from_secs(20)).unwrap_or(Check {
             ok: false,
-            detail: "This test did not answer in time.".into(),
+            detail: teko_core::i18n::t("eng.check.timeout"),
         })
     })
     .await

@@ -358,7 +358,7 @@ pub fn bubble_close(app: AppHandle) {
 pub fn copy_text(app: AppHandle, text: String) -> Result<(), String> {
     teko_win::clipboard::set_text(&text).map_err(|e| {
         log(&format!("copy failed: {e:?}"));
-        "Windows could not copy the text.".to_string()
+        teko_core::i18n::t("eng.copy_failed")
     })?;
     crate::sfx::play(&app, teko_core::sfx::Sfx::Copy);
     pebble::react(&app, teko_core::life::TekoEvent::Copied);

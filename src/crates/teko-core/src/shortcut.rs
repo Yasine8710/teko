@@ -54,7 +54,7 @@ pub fn accelerator(value: &str, slot: Slot) -> Result<String, String> {
         };
         if let Some(i) = modifier {
             if mods[i] {
-                return Err("Use each modifier only once.".into());
+                return Err(crate::i18n::t("eng.keys.modifier_twice"));
             }
             mods[i] = true;
         } else {
@@ -99,13 +99,13 @@ pub fn accelerator(value: &str, slot: Slot) -> Result<String, String> {
                         | "BACKQUOTE"
                 );
             if !valid || key.replace((part, function)).is_some() {
-                return Err("Choose one letter, number, function key or navigation key.".into());
+                return Err(crate::i18n::t("eng.keys.one_key"));
             }
         }
     }
-    let (key, function) = key.ok_or("Add a key after the modifiers.")?;
+    let (key, function) = key.ok_or(&crate::i18n::t("eng.keys.add_key"))?;
     if !mods.iter().any(|m| *m) && !(slot == Slot::Chat && function) {
-        return Err("Hold Ctrl, Alt, Shift or Win with the key.".into());
+        return Err(crate::i18n::t("eng.keys.need_modifier"));
     }
     let mut parts: Vec<&str> = ["CTRL", "ALT", "SHIFT", "SUPER"]
         .into_iter()
@@ -126,7 +126,7 @@ pub fn accelerator(value: &str, slot: Slot) -> Result<String, String> {
     ]
     .contains(&canonical.as_str())
     {
-        return Err("That shortcut is reserved by Windows. Choose another.".into());
+        return Err(crate::i18n::t("eng.keys.reserved"));
     }
     if let Some((chord, what)) = ANSWER_CHORDS
         .iter()
@@ -144,7 +144,7 @@ pub fn validate_all(values: [&str; 8]) -> Result<(), String> {
     for (slot, value) in SLOTS.into_iter().zip(values) {
         let value = accelerator(value, slot)?;
         if seen.contains(&value) {
-            return Err("Choose a different shortcut for each action.".into());
+            return Err(crate::i18n::t("eng.keys.duplicate"));
         }
         seen.push(value);
     }
@@ -155,13 +155,13 @@ pub fn validate_all(values: [&str; 8]) -> Result<(), String> {
 pub fn conflict_notice(failed: &[&str]) -> Option<String> {
     match failed {
         [] => None,
-        [one] => Some(format!(
-            "1 shortcut is used by another app: {one}. Change it in Settings > Shortcuts."
-        )),
-        many => Some(format!(
-            "{} shortcuts are used by other apps: {}. Change them in Settings > Shortcuts.",
-            many.len(),
-            many.join(", ")
+        [one] => Some(crate::i18n::tf("eng.shortcut.clash_one", &[("keys", one)])),
+        many => Some(crate::i18n::tf(
+            "eng.shortcut.clash_many",
+            &[
+                ("count", &many.len().to_string()),
+                ("keys", &many.join(", ")),
+            ],
         )),
     }
 }

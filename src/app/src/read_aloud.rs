@@ -622,11 +622,11 @@ pub async fn list_voices() -> Result<Vec<Voice>, String> {
             })
             .map_err(|e| {
                 log(&format!("list voices: {e:?}"));
-                "Windows could not list voices. Check your Windows speech settings.".into()
+                teko_core::i18n::t("eng.voices_failed_settings")
             })
     })
     .await
-    .map_err(|_| "Windows could not list voices.".to_string())?
+    .map_err(|_| teko_core::i18n::t("eng.voices_failed"))?
 }
 
 /// The voices of the chosen AI provider, for Settings. `available` is false for providers with
@@ -661,7 +661,7 @@ pub fn provider_voices(app: AppHandle) -> ProviderVoices {
 #[tauri::command]
 pub fn preview_speech(app: AppHandle, text: String) -> Result<(), String> {
     if text.trim().is_empty() || text.chars().count() > 300 {
-        return Err("Choose a short preview sentence.".into());
+        return Err(teko_core::i18n::t("eng.preview_short"));
     }
     let s = settings(&app);
     let run = begin(&app);

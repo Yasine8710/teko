@@ -105,7 +105,7 @@ pub fn finish_onboarding(app: AppHandle, state: tauri::State<State>) -> Result<(
     };
     if let Err(e) = settings::save(&settings::default_path(), &snapshot) {
         log(&format!("settings save failed: {e}"));
-        return Err("Windows could not save your settings.".into());
+        return Err(teko_core::i18n::t("eng.settings_save"));
     }
     if let Some(w) = app.get_webview_window(LABEL) {
         let _ = w.close();
@@ -136,7 +136,7 @@ pub fn open_target(kind: String) -> Result<(), String> {
         .map(|_| ())
         .map_err(|e| {
             log(&format!("open {url} failed: {e}"));
-            "Windows could not open that page.".to_string()
+            teko_core::i18n::t("eng.page_failed")
         })
 }
 

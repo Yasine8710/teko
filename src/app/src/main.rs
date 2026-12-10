@@ -20,6 +20,8 @@ mod local_voice;
 mod lock;
 #[cfg(test)]
 mod log_audit;
+#[cfg(test)]
+mod main_thread_audit;
 mod meeting;
 mod memory;
 mod onboarding;

@@ -10,3 +10,9 @@ license = "GPL-3.0-or-later"
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+# Function names and line numbers go into teko.pdb, next to teko.exe (the exe itself does not
+# grow), so a hang.dmp from a release build can name the function that waited (#188). Keep the
+# PDB of every release: scripts/update_manifest.py copies it next to the installer.
+[profile.release]
+debug = "line-tables-only"

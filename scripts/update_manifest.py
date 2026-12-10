@@ -2,15 +2,18 @@
 
 Usage (repo root, after an installer build with the signing key set):
     python scripts/update_manifest.py 0.19.0 "Short notes"
-Then upload the installer, its .sig and latest.json to the GitHub release v<version>.
+Then upload the installer, its .sig, latest.json and teko_<version>.pdb to the GitHub release
+v<version>. The PDB names the functions in a hang.dmp or crash dump from that build (#188).
 """
 import datetime
 import json
 import pathlib
+import shutil
 import sys
 
 REPO = "Yasine8710/teko"
 NSIS = pathlib.Path("src/target/release/bundle/nsis")
+PDB = pathlib.Path("src/target/release/teko.pdb")
 
 
 def manifest(version: str, notes: str, signature: str, now: datetime.datetime) -> dict:
@@ -33,6 +36,9 @@ def main() -> None:
     sig = NSIS / f"Teko_{version}_x64-setup.exe.sig"
     if not sig.exists():
         sys.exit(f"{sig} missing: build the installer with TAURI_SIGNING_PRIVATE_KEY set")
+    if not PDB.exists():
+        sys.exit(f"{PDB} missing: the release build must keep it (#188)")
+    print(shutil.copyfile(PDB, NSIS / f"teko_{version}.pdb"))
     now = datetime.datetime.now(datetime.timezone.utc)
     out = NSIS / "latest.json"
     out.write_text(json.dumps(manifest(version, notes, sig.read_text(), now), indent=2))

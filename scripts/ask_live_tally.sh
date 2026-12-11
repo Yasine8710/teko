@@ -1,7 +1,7 @@
 # Runs each Ask live probe N times on the owner's provider and prints pass counts. Usage: bash scripts/ask_live_tally.sh 5 (TESTS="open read" to pick).
 cd "$(dirname "$0")/../src"
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-target}
-for t in ${TESTS:-open follow_up switch mixed check read jobs}; do
+for t in ${TESTS:-open follow_up switch mixed check read jobs plan}; do
   ok=0
   for i in $(seq 1 $1); do
     sleep 6; timeout 200 cargo test -q -p teko --bin teko "ask_live_$t" -- --ignored --exact "guide::tests::ask_live_$t" > /tmp/tally_out.txt 2>&1

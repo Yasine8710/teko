@@ -653,6 +653,7 @@
   "find.off": "Finder ist in den Einstellungen ausgeschaltet.",
   "guide.step": "Schritt {n}",
   "guide.stop": "stoppen",
+  "guide.plan.now": "{n} von {total} · {part}",
   "guide.driving": "Teko erledigt es · Esc zum Stoppen",
   "set.guide_enabled": "Zeig mir, wie (Anleitung)",
   "set.guide_enabled.help": "Wenn du fragst, wie etwas geht, zeigt Teko Schritt für Schritt auf die Bedienelemente deines Bildschirms. Die KI bekommt dein Ziel, den Fenstertitel und die Namen der sichtbaren Schaltflächen und Felder (nie Passwortfelder). Bei „Mach es für mich“ bekommt sie auch ein Bild dieses einen Fensters, um die Seite zu lesen. Du klickst jeden Schritt, oder Teko bewegt deinen Mauszeiger und erledigt es (unten).",

@@ -653,6 +653,7 @@
   "find.off": "Finder is switched off in Settings.",
   "guide.step": "Step {n}",
   "guide.stop": "stop",
+  "guide.plan.now": "{n} of {total} · {part}",
   "guide.driving": "Teko is doing it · Esc to stop",
   "set.guide_enabled": "Show me how (Guide)",
   "set.guide_enabled.help": "When you ask how to do something, Teko points at the controls on your screen, step by step. It sends the AI your goal, the window title and the names of the visible buttons and boxes (never password fields). In Do it for me it also sends a picture of that one window, so it can read the page. You click each step, or Teko moves your pointer and does it (below).",

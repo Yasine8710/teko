@@ -653,6 +653,7 @@
   "find.off": "Finder está desactivado en Ajustes.",
   "guide.step": "Paso {n}",
   "guide.stop": "detener",
+  "guide.plan.now": "{n} de {total} · {part}",
   "guide.driving": "Teko lo está haciendo · Esc para parar",
   "set.guide_enabled": "Enséñame cómo (Guía)",
   "set.guide_enabled.help": "Cuando preguntas cómo hacer algo, Teko señala los controles en tu pantalla, paso a paso. Envía a la IA tu objetivo, el título de la ventana y los nombres de los botones y cuadros visibles (nunca las contraseñas). En «Hazlo por mí» también envía una imagen de esa única ventana, para leer la página. Tú haces clic en cada paso, o Teko mueve tu puntero y lo hace (abajo).",

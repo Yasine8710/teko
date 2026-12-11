@@ -129,8 +129,30 @@ function placeTip(r, from) {
   tip.style.left = `${Math.min(Math.max(GAP, r.x + r.w / 2 - w / 2), innerWidth - w - GAP)}px`;
 }
 
+/** Ask, a job with parts (#230): "2 of 3 · Open Spotify" and a dot per part on the frame label;
+ * a job without a plan keeps the usual label. */
+function plan(p) {
+  const dots = $("dots");
+  const text = $("frame-text");
+  const parts = p && Array.isArray(p.parts) ? p.parts : [];
+  if (parts.length < 2) {
+    dots.hidden = true;
+    text.textContent = t("guide.driving");
+    return;
+  }
+  const now = Math.min(Math.max(Number(p.part) || 1, 1), parts.length);
+  dots.replaceChildren(...parts.map((_, i) => {
+    const d = document.createElement("i");
+    d.className = i + 1 < now ? "done" : i + 1 === now ? "now" : "";
+    return d;
+  }));
+  dots.hidden = false;
+  text.textContent = t("guide.plan.now", { n: now, total: parts.length, part: parts[now - 1] });
+}
+
 function show(p) {
   clear();
+  plan(p.plan);
   $("num").textContent = t("guide.step", { n: p.n });
   // the step text writes itself in (setting guide_text), finishing in type_ms like Rust expects
   stopType = typeOut($("say"), p.say, p.text, p.type_ms);

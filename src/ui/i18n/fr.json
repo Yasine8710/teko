@@ -962,6 +962,7 @@
   "eng.mic.none": "Aucun micro trouvé. Branchez-en un et réessayez.",
   "eng.mic.blocked": "Teko ne peut pas utiliser le micro. Activez l'accès au micro dans Paramètres Windows > Confidentialité.",
   "eng.mic.muted": "Votre micro est coupé dans Windows. Réactivez-le dans Paramètres > Système > Son > Entrée, ou avec la touche micro du clavier.",
+  "eng.quota.local_voice": "Pour la parole, le moteur vocal gratuit de ce PC n'a pas de limite : Paramètres > Voix.",
   "eng.win.keys_denied": "Windows ne m'a pas laissé appuyer sur des touches là.",
   "eng.win.lock_failed": "Windows n'a pas verrouillé le PC.",
   "eng.win.no_window": "Il n'y a aucune fenêtre sur laquelle faire ça.",

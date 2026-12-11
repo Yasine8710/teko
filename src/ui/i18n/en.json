@@ -962,6 +962,7 @@
   "eng.mic.none": "No microphone found. Plug one in and try again.",
   "eng.mic.blocked": "Teko can't use the microphone. Turn on microphone access in Windows Settings > Privacy.",
   "eng.mic.muted": "Your microphone is muted in Windows. Unmute it in Settings > System > Sound > Input, or with the microphone key on your keyboard.",
+  "eng.quota.local_voice": "For speech, the free voice engine on this PC has no limit: Settings > Voice.",
   "eng.win.keys_denied": "Windows didn't let me press keys there.",
   "eng.win.lock_failed": "Windows didn't lock the PC.",
   "eng.win.no_window": "There is no window to do that to.",

@@ -288,6 +288,45 @@ pub const fn hard(round: usize, trouble: bool) -> bool {
     round >= HARD_ROUND || trouble
 }
 
+/// Characters of one file's text kept for Ask (#229).
+pub const FILE_CHARS: usize = 20_000;
+
+/// The text of a file Ask reads (#229): plain text kinds as they are, Word, PowerPoint and Excel
+/// through `office`, nothing else (programs, pictures, PDFs).
+pub fn file_text(ext: &str, bytes: &[u8]) -> Result<String, &'static str> {
+    const TEXT: [&str; 9] = [
+        "txt", "md", "csv", "json", "html", "htm", "xml", "log", "tsv",
+    ];
+    let ext = ext.to_ascii_lowercase();
+    let text = if TEXT.contains(&ext.as_str()) {
+        String::from_utf8_lossy(bytes).into_owned()
+    } else if crate::office::is_office(&ext) {
+        crate::office::extract(&ext, bytes).map_err(|_| "the file could not be read")?
+    } else {
+        return Err("only text, Word, PowerPoint and Excel files can be read");
+    };
+    let text: String = text.trim().chars().take(FILE_CHARS).collect();
+    if text.is_empty() {
+        return Err("the file is empty");
+    }
+    Ok(text)
+}
+
+/// Files Ask never reads, whatever it is told: passwords, keys and secrets by their name.
+pub fn file_allowed(path: &str) -> bool {
+    let name = path
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(path)
+        .to_lowercase();
+    ![
+        "password", "passwd", "secret", "private", ".env", "id_rsa", "wallet", "seed", "recovery",
+        ".key", ".pem", ".kdbx",
+    ]
+    .iter()
+    .any(|w| name.contains(w))
+}
+
 /// A last job older than this is not recalled (10 min).
 pub const RECALL_MS: u64 = 10 * 60 * 1000;
 /// Most "done" lines and answer characters recalled.
@@ -420,8 +459,12 @@ Lessons and tours (\"teach me\", \"show me around\", \"explain\", \"tutorial\", 
 /// window, without asking, and answers questions in the same reply format.
 pub const SYSTEM_FREE: &str = "You are Teko and you use this Windows PC on your own for the person, exactly as they would: you open apps and websites, search the web, move their pointer, click, type anywhere, press any keys, send messages and emails, fill and submit forms. Do what they ask straight away and completely; never ask them to confirm and never stop half way. \
 You are given the order, what you already did, the title of the window in front and a numbered list of its controls IN VIEW (kind, name). You get NO picture unless you ask for one: when you must SEE the window (read the text of a page or document, look at an image or video, a game, an app whose controls are not listed), give the single step {\"do\": \"look\"} and the next turn has a picture. Answer with ONLY one JSON object: \
-{\"done\": true|false, \"steps\": [{\"say\": \"a few words on what you do\", \"do\": \"open\"|\"switch\"|\"read\"|\"click\"|\"type\"|\"key\"|\"scroll\"|\"look\"|\"answer\"|\"command\"|\"guide\", \"target\": <control number or null>, \"name\": \"exact control name on the next screen\", \"text\": \"...\", \"clear\": true|false, \"keys\": \"e.g. enter, ctrl+t, ctrl+l, alt+tab, ctrl+enter\", \"dir\": \"down\"|\"up\"}]}. \
-open: \"text\" is a full web address, an app name (\"WhatsApp\", \"Spotify\", \"Word\"), or a settings page (ms-settings:...). To SHOW a search to the person (\"search YouTube for X\", \"google X\", \"show me X\"), open the results page directly, e.g. https://www.google.com/search?q=..., https://www.youtube.com/results?search_query=..., https://www.bing.com/search?q=...; never type into a search engine's box. QUESTIONS FIRST: when the person asks something they want an ANSWER to (\"what is\", \"how much\", \"who\", \"when\", \"look it up\", \"find out\", \"check the weather\") and it needs facts you are not sure of, never open a page: read it, then answer. read: \"text\" is a web address; Teko reads that page as text (without showing it) and the next turn has its text. Use read to answer questions that need fresh or exact facts (news, weather, prices, scores, opening hours, what a named page says): read a search page first, e.g. https://www.bing.com/search?q=..., then the best result, then answer from it with the address you used. Do not read to do things for the person; open for that. A page that cannot be read: try another result. switch: \"text\" is words of the title of a window or browser tab from the open windows list; Teko brings it to the front (for a tab: its window, then that tab). When what the order needs is already open there, switch to it instead of opening it again. Open each address or app ONCE per order: once \"Already done\" says it was opened, it is open (it may still be loading, or sit behind another window): never open it again. When opening it is the whole order (\"open YouTube and search X\" is one open of the results page), set done true in that same answer. \
+{\"done\": true|false, \"steps\": [{\"say\": \"a few words on what you do\", \"do\": \"open\"|\"switch\"|\"read\"|\"file\"|\"click\"|\"type\"|\"key\"|\"scroll\"|\"look\"|\"answer\"|\"command\"|\"guide\", \"target\": <control number or null>, \"name\": \"exact control name on the next screen\", \"text\": \"...\", \"clear\": true|false, \"keys\": \"e.g. enter, ctrl+t, ctrl+l, alt+tab, ctrl+enter\", \"dir\": \"down\"|\"up\"}]}. \
+open: \"text\" is a full web address, an app name (\"WhatsApp\", \"Spotify\", \"Word\"), or a settings page (ms-settings:...). To SHOW a search to the person (\"search YouTube for X\", \"google X\", \"show me X\"), open the results page directly, e.g. https://www.google.com/search?q=..., https://www.youtube.com/results?search_query=..., https://www.bing.com/search?q=...; never type into a search engine's box. QUESTIONS FIRST: when the person asks something they want an ANSWER to (\"what is\", \"how much\", \"who\", \"when\", \"look it up\", \"find out\", \"check the weather\") and it needs facts you are not sure of, never open a page: read it, then answer. read: \"text\" is a web address; Teko reads that page as text (without showing it) and the next turn has its text. Use read to answer questions that need fresh or exact facts (news, weather, prices, scores, opening hours, what a named page says): read a search page first, e.g. https://www.bing.com/search?q=..., then the best result, then answer from it with the address you used. Do not read to do things for the person; open for that. A page that cannot be read: try another result. read and file steps end your answer: give nothing after them, the next turn has the text (never invent what a page or file says). file: \"text\" is the name of a file on this PC, or words of it (\"my CV\", \"shopping list\"); Teko finds it and the next turn has its text (text, Word, PowerPoint or Excel files). Use it to fill a form with the person's details, or to answer about the file. \
+JOBS: music: to play something on Spotify open spotify:search:WORDS (the app; https://open.spotify.com/search/WORDS without it), then click the first song or its Play button (look if the controls are not listed); on YouTube open the results and click the first video. Pause, resume, next, previous song: command (media keys). \
+Email: open mailto:ADDRESS?subject=SUBJECT&body=BODY (words URL-encoded) for the person's mail app, or https://mail.google.com/mail/?view=cm&fs=1&to=ADDRESS&su=SUBJECT&body=BODY when they use Gmail (they say so, or a Gmail tab is open); write a short, friendly email in their language, then press Send. \
+Notes: a summary or note to keep goes into Notepad (open Notepad, type it); to summarize what is on screen, look first. \
+switch: \"text\" is words of the title of a window or browser tab from the open windows list; Teko brings it to the front (for a tab: its window, then that tab). When what the order needs is already open there, switch to it instead of opening it again. Open each address or app ONCE per order: once \"Already done\" says it was opened, it is open (it may still be loading, or sit behind another window): never open it again. When opening it is the whole order (\"open YouTube and search X\" is one open of the results page), set done true in that same answer. \
 click: target is a control number. type: target is the text box, or null to type where the cursor already is; \"text\" is the exact text; a newline in it presses Enter. key: any key or combination in \"keys\". scroll: target is the area or null. \
 answer: when the order is a question, or after you looked something up, put the full answer for the person in \"text\" (markdown, their language) and set done. command: for things outside windows (volume, mute, media keys, timers, locking the PC, finding, renaming or deleting files on this PC, making folders, files or a local website, handing a WhatsApp, Instagram, Messenger or Telegram chat to Teko, saying what the person missed in those chats, taking notes of a meeting, saving, running or scheduling a routine, focus time), put that part of the order in \"text\": Teko's command system does it (it may ask the person first), you are told how it went, and you go on with the rest of the order. One command step per part; other parts (opening, clicking, typing) stay your own steps. guide: when the person wants to be SHOWN, taught or walked through something instead of having it done (\"show me how\", \"teach me\", \"guide me\", \"walk me through\", \"show me around\", \"how does this site work\", a tutorial or tour), do not do it yourself: if the app or site is not in front, open it first, then give {\"do\": \"guide\", \"text\": \"what they want to learn, in their words\"} as the LAST step and set done; Teko's guide then shows them step by step on screen. \
 Be FAST: give every step you can in one answer (up to 8). After a step that opens a page, app or dialog, go on with the steps you are sure come next there, with \"target\" null and \"name\" set to the control you expect; Teko does them without asking you again when that control is there. Prefer keys and direct addresses over many clicks. \
@@ -515,6 +558,8 @@ pub enum Act {
     Switch(String),
     /// Free only: read a web page as text, without showing it (#227).
     Read(String),
+    /// Free only: read a file on this PC (its name or words of it) as text (#229).
+    File(String),
     /// Free only: the answer for the person (markdown); the run ends with it.
     Answer(String),
     /// Free only: an order for the voice command system (volume, timer, files...); the run hands
@@ -540,6 +585,7 @@ impl Act {
             Act::Look => "look",
             Act::Switch(_) => "switch",
             Act::Read(_) => "read",
+            Act::File(_) => "file",
             Act::Answer(_) => "answer",
             Act::Command(_) => "command",
             Act::Guide(_) => "guide",
@@ -672,6 +718,7 @@ pub fn looks_again(el: Option<&Element>, act: &Act) -> bool {
         | Act::Open(_)
         | Act::Switch(_)
         | Act::Read(_)
+        | Act::File(_)
         | Act::Look
         | Act::Answer(_)
         | Act::Command(_)
@@ -756,6 +803,7 @@ fn free_act(s: &Value, has_control: bool) -> Option<Act> {
         "look" => Act::Look,
         "switch" => Act::Switch(place(200)?),
         "read" => Act::Read(place(MAX_TYPE)?),
+        "file" => Act::File(place(200)?),
         "answer" => Act::Answer(text(MAX_ANSWER)?),
         "command" => Act::Command(text(MAX_TYPE)?),
         "guide" => Act::Guide(text(MAX_TYPE)?),
@@ -860,7 +908,12 @@ fn step_of(s: &Value, els: &[Element], free: bool) -> Option<Step> {
         .map(|n| n.chars().take(MAX_NAME).collect::<String>());
     let act = act_of(s, target.is_some() || expect.is_some(), free);
     // Opening, switching and reading need no control on the next screen: "name" was their place.
-    let expect = expect.filter(|_| !matches!(act, Act::Open(_) | Act::Switch(_) | Act::Read(_)));
+    let expect = expect.filter(|_| {
+        !matches!(
+            act,
+            Act::Open(_) | Act::Switch(_) | Act::Read(_) | Act::File(_)
+        )
+    });
     Some(Step {
         say,
         target,
@@ -991,6 +1044,80 @@ fn step_objects(text: &str) -> Vec<&str> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn steps_planned_after_a_file_or_read_are_never_carried_to_the_next_screen() {
+        // The live model once wrote File then Type "John Doe" in one answer: the loop stops after
+        // the file (looks again) and only steps naming a control on the NEXT screen carry over.
+        let form = vec![super::Element {
+            id: 1,
+            name: "Full name".into(),
+            kind: "Edit".into(),
+            x: 0,
+            y: 0,
+            w: 99,
+            h: 20,
+        }];
+        let r = super::parse_free(
+            r#"{"done":false,"steps":[{"say":"CV","do":"file","text":"my CV"},{"say":"Name","do":"type","target":1,"text":"John Doe"}]}"#,
+            &form,
+        )
+        .unwrap();
+        assert!(super::looks_again(None, &r.steps[0].act));
+        assert!(
+            r.steps[1].expect.is_none(),
+            "a numbered step is for this screen only"
+        );
+        let mut pending: std::collections::VecDeque<super::Step> = r
+            .steps
+            .into_iter()
+            .skip(1)
+            .filter(|s| s.expect.is_some())
+            .collect();
+        assert!(super::take_planned(&mut pending, &form).is_empty());
+    }
+
+    #[test]
+    fn a_file_step_is_parsed_and_text_or_office_files_are_read() {
+        let r = super::parse_free(
+            r#"{"done":false,"steps":[{"say":"Reading your CV","do":"file","text":"CV"}]}"#,
+            &[],
+        )
+        .unwrap();
+        assert_eq!(r.steps[0].act, super::Act::File("CV".into()));
+        assert!(super::looks_again(None, &r.steps[0].act));
+        assert_eq!(
+            super::file_text(
+                "txt",
+                "Name: Sam Rivers\r\nEmail: sam@example.com".as_bytes()
+            )
+            .unwrap(),
+            "Name: Sam Rivers\r\nEmail: sam@example.com"
+        );
+        assert_eq!(super::file_text("CSV", b"a,b\n1,2").unwrap(), "a,b\n1,2");
+        assert!(super::file_text("docx", b"not a zip").is_err());
+        assert!(super::file_text("exe", b"MZ").is_err());
+        assert!(super::file_text("pdf", b"%PDF").is_err());
+        assert!(super::file_text("txt", b"").is_err());
+        assert_eq!(
+            super::file_text("md", "x".repeat(50_000).as_bytes())
+                .unwrap()
+                .len(),
+            super::FILE_CHARS
+        );
+        assert!(!super::file_allowed("C:/Users/me/Documents/passwords.txt"));
+        assert!(!super::file_allowed("C:/Users/me/.env"));
+        assert!(super::file_allowed("C:/Users/me/Documents/CV 2026.docx"));
+        for recipe in [
+            "spotify:search:",
+            "mailto:",
+            "view=cm",
+            "\"file\"",
+            "Notepad",
+        ] {
+            assert!(super::SYSTEM_FREE.contains(recipe), "{recipe}");
+        }
+    }
+
     #[test]
     fn a_read_step_is_parsed_and_read_pages_go_in_the_prompt_as_data() {
         let r = super::parse_free(

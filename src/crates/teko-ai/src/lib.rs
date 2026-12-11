@@ -371,6 +371,22 @@ pub fn fallback_models(provider: Provider, current: &str) -> Vec<&'static str> {
     all.iter().copied().filter(|m| *m != current).collect()
 }
 
+/// The stronger model of the same provider for a hard job (#228), or None when `current` is not
+/// one of the light defaults (a model the person picked is kept; OpenAI's names are not settled,
+/// Ollama runs what is installed).
+pub fn stronger_model(provider: Provider, current: &str) -> Option<&'static str> {
+    let current = if current.trim().is_empty() {
+        provider.default_model()
+    } else {
+        current.trim()
+    };
+    match (provider, current) {
+        (Provider::Gemini, "gemini-flash-lite-latest") => Some("gemini-flash-latest"),
+        (Provider::Anthropic, "claude-haiku-5-5") => Some("claude-sonnet-5-5"),
+        _ => None,
+    }
+}
+
 /// A finished answer and which model wrote it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Answer {

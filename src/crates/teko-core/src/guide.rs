@@ -279,6 +279,15 @@ pub fn read_block(pages: &[(String, String)]) -> String {
     s
 }
 
+/// From this round on, an Ask job counts as hard (#228).
+pub const HARD_ROUND: usize = 6;
+
+/// Whether an Ask job has become hard enough for the stronger model: many rounds, or trouble
+/// (the same step again, a done check that said no).
+pub const fn hard(round: usize, trouble: bool) -> bool {
+    round >= HARD_ROUND || trouble
+}
+
 /// A last job older than this is not recalled (10 min).
 pub const RECALL_MS: u64 = 10 * 60 * 1000;
 /// Most "done" lines and answer characters recalled.
@@ -1135,6 +1144,14 @@ mod tests {
             r.steps.iter().all(|s| s.expect.is_none()),
             "no planned-control wait for these"
         );
+    }
+
+    #[test]
+    fn a_job_turns_hard_after_many_rounds_or_trouble() {
+        assert!(!super::hard(0, false));
+        assert!(!super::hard(super::HARD_ROUND - 1, false));
+        assert!(super::hard(super::HARD_ROUND, false));
+        assert!(super::hard(1, true));
     }
 
     #[test]

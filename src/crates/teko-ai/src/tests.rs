@@ -2031,3 +2031,27 @@ async fn a_typed_plan_falls_through_to_the_next_provider_on_quota() {
     .unwrap();
     assert_eq!(calls[0].name, "volume");
 }
+
+#[test]
+fn a_hard_job_moves_a_light_default_up_and_keeps_a_picked_model() {
+    assert_eq!(
+        stronger_model(Provider::Gemini, ""),
+        Some("gemini-flash-latest")
+    );
+    assert_eq!(
+        stronger_model(Provider::Gemini, "gemini-flash-lite-latest"),
+        Some("gemini-flash-latest")
+    );
+    assert_eq!(
+        stronger_model(Provider::Anthropic, "claude-haiku-5-5"),
+        Some("claude-sonnet-5-5")
+    );
+    // Already strong, picked by the person, or no settled name: unchanged.
+    assert_eq!(
+        stronger_model(Provider::Gemini, "gemini-flash-latest"),
+        None
+    );
+    assert_eq!(stronger_model(Provider::Gemini, "gemini-3.8-pro"), None);
+    assert_eq!(stronger_model(Provider::OpenAI, "gpt-6-luna"), None);
+    assert_eq!(stronger_model(Provider::Ollama, "llama3.2"), None);
+}

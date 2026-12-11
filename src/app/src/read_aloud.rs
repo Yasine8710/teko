@@ -23,6 +23,52 @@ struct Run {
 static ACTIVE: Mutex<Option<Run>> = Mutex::new(None);
 static NEXT: AtomicU64 = AtomicU64::new(1);
 static QUOTA: Mutex<teko_core::speech::QuotaRest> = Mutex::new(teko_core::speech::QuotaRest::new());
+/// Languages already told to install a Windows voice since Teko started (#190).
+static TOLD: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// True the first time `lang` is seen here: each missing voice is mentioned once per run.
+fn first_time(told: &mut Vec<String>, lang: &str) -> bool {
+    let new = !told.iter().any(|l| l == lang);
+    if new {
+        told.push(lang.to_string());
+    }
+    new
+}
+
+/// When Windows has no voice for `lang`, another language's voice reads it and sounds wrong:
+/// say once how to add one (the bubble has a button to Windows speech settings).
+fn missing_voice(app: &AppHandle, lang: &str) {
+    let base = lang
+        .split(['-', '_'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let Ok(voices) = tts::list_voices() else {
+        return;
+    };
+    if base.is_empty() || tts::pick_voice(&voices, None, &base).is_some() {
+        return;
+    }
+    if !first_time(&mut TOLD.lock().unwrap_or_else(|e| e.into_inner()), &base) {
+        return;
+    }
+    log("read aloud: no Windows voice for this language");
+    if bubble::is_open() {
+        let _ = app.emit_to("bubble", "bubble://notice", format!("no_voice:{base}"));
+        return;
+    }
+    use tauri_plugin_notification::NotificationExt;
+    let name = languages::find(&base).map_or(base.as_str(), |l| l.native);
+    let _ = app
+        .notification()
+        .builder()
+        .title("Teko")
+        .body(teko_core::i18n::tf(
+            "eng.voice.missing",
+            &[("language", name)],
+        ))
+        .show();
+}
 
 fn settings(app: &AppHandle) -> Settings {
     app.state::<State>()
@@ -481,6 +527,7 @@ fn speak_windows(
         if text.trim().is_empty() {
             return finish(&app, &run, Some("empty"));
         }
+        missing_voice(&app, &lang);
         let result = tts::speak_marked(&run.speech, &text, Some(&s.tts_voice), &lang, s.tts_speed);
         let marks = match result {
             Ok(m) => m,
@@ -673,6 +720,14 @@ pub fn preview_speech(app: AppHandle, text: String) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_missing_voice_is_mentioned_once_per_language() {
+        let mut told = Vec::new();
+        assert!(first_time(&mut told, "ar"));
+        assert!(!first_time(&mut told, "ar"));
+        assert!(first_time(&mut told, "de"));
+    }
     fn settings(ui: &str, target: &str) -> Settings {
         Settings {
             ui_lang: ui.into(),

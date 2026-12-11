@@ -143,6 +143,31 @@ fn open_windows() -> Vec<(isize, guide::OpenWin)> {
         .collect()
 }
 
+/// The first file on this PC matching `name` that Ask may read, with its text (#229).
+fn read_file(name: &str) -> Result<(String, String), String> {
+    const MAX_FILE: u64 = 20 * 1024 * 1024;
+    let mut why = "no such file on this PC".to_string();
+    for p in control::find(name, 8) {
+        let path = p.to_string_lossy().into_owned();
+        if !guide::file_allowed(&path) {
+            why = "that file is private (passwords, keys)".into();
+            continue;
+        }
+        if std::fs::metadata(&p).map_or(true, |m| !m.is_file() || m.len() > MAX_FILE) {
+            continue;
+        }
+        let ext = p.extension().and_then(|e| e.to_str()).unwrap_or_default();
+        match std::fs::read(&p)
+            .map_err(|_| "the file could not be opened".to_string())
+            .and_then(|b| guide::file_text(ext, &b).map_err(str::to_string))
+        {
+            Ok(text) => return Ok((path, text)),
+            Err(e) => why = e,
+        }
+    }
+    Err(why)
+}
+
 /// Brings the open window or tab `want` names to the front (#224). False when none has those
 /// words, or Windows would not bring it forward.
 fn switch_to(want: &str) -> bool {
@@ -700,6 +725,25 @@ fn drive(
                             l
                         }
                         Err(why) => format!("{} (could not read {url}: {why})", step.say),
+                    });
+                }
+                (Act::File(name), _) => {
+                    // A file the person named, read for the next look (#229).
+                    d.show(n, step, None, frame, anchor.unwrap_or((0, 0)));
+                    let got = read_file(name);
+                    log(&format!("guide: read a file ok={}", got.is_ok()));
+                    line = Some(match got {
+                        Ok((path, text)) => {
+                            let l =
+                                format!("{} (read the file {path}: its text is below)", step.say);
+                            READ.lock()
+                                .unwrap_or_else(|e| e.into_inner())
+                                .push((format!("file {path}"), text));
+                            l
+                        }
+                        Err(why) => {
+                            format!("{} (could not read a file named {name}: {why})", step.say)
+                        }
                     });
                 }
                 (Act::Type { text, .. }, None) if free => {
@@ -1587,7 +1631,7 @@ enum Wait {
 /// title in front (up to 4 s after opening something, 400 ms after a click or key), then a
 /// moment for it to draw. A scroll only needs the page to stop moving.
 fn settle(before: (isize, String), act: &Act) {
-    if matches!(act, Act::Look | Act::Read(_)) {
+    if matches!(act, Act::Look | Act::Read(_) | Act::File(_)) {
         return;
     }
     if matches!(act, Act::Scroll(_)) {
@@ -2234,6 +2278,120 @@ mod tests {
             guide::pick_open(&list, want),
             Some(guide::Found::Tab(1, 1)),
             "{want}"
+        );
+    }
+
+    /// Live (#229): finds and reads a throwaway file in Documents, refuses a "passwords" one.
+    #[test]
+    #[ignore]
+    fn ask_live_file_read() {
+        let docs =
+            std::path::PathBuf::from(std::env::var("USERPROFILE").unwrap()).join("Documents");
+        let ok = docs.join("teko-probe-cv-7781.txt");
+        let secret = docs.join("teko-probe-passwords-7781.txt");
+        std::fs::write(&ok, "Name: Sam Rivers\nEmail: sam@example.com").unwrap();
+        std::fs::write(&secret, "hunter2").unwrap();
+        let got = super::read_file("teko-probe-cv-7781");
+        let refused = super::read_file("teko-probe-passwords-7781");
+        let _ = std::fs::remove_file(&ok);
+        let _ = std::fs::remove_file(&secret);
+        let (path, text) = got.expect("found and read");
+        eprintln!(
+            "file: found={} text_ok={}",
+            path.ends_with("teko-probe-cv-7781.txt"),
+            text.contains("Sam Rivers")
+        );
+        assert!(text.contains("Sam Rivers"));
+        assert!(refused.unwrap_err().contains("private"));
+    }
+
+    /// Live (#229): music, pause, email, form from a file, summary into a note.
+    #[test]
+    #[ignore]
+    fn ask_live_jobs() {
+        use super::{guide, Act};
+        let desk = [el(1, "ListItem", "Recycle Bin")];
+        let first = |goal: &str, title: &str, ctx: Option<&str>, els: &[super::Element]| {
+            let (steps, _) = look_free(
+                &guide::prompt_free(goal, "en", title, &[], None, ctx, els),
+                els,
+            );
+            eprintln!(
+                "{goal}: {:?}",
+                steps.iter().map(|s| &s.act).collect::<Vec<_>>()
+            );
+            steps
+        };
+        let s = first("play lofi on Spotify", "Desktop", None, &desk);
+        assert!(
+            matches!(s.first().map(|s| &s.act), Some(Act::Open(w)) if w.to_lowercase().contains("spotify") && w.to_lowercase().contains("lofi")),
+            "music"
+        );
+        let s = first("pause the music", "Spotify Premium", None, &desk);
+        assert!(
+            matches!(
+                s.first().map(|s| &s.act),
+                Some(Act::Command(_) | Act::Combo(_))
+            ),
+            "pause by media key or command"
+        );
+        let s = first(
+            "email karim@example.com that I will be 10 minutes late",
+            "Desktop",
+            None,
+            &desk,
+        );
+        assert!(
+            matches!(s.first().map(|s| &s.act), Some(Act::Open(w)) if (w.starts_with("mailto:karim@example.com") || w.contains("view=cm")) && w.to_lowercase().contains("late")),
+            "email"
+        );
+        let form = [
+            el(1, "Edit", "Full name"),
+            el(2, "Edit", "Email address"),
+            el(3, "Button", "Submit"),
+        ];
+        let s = first(
+            "fill this form with my details from my CV",
+            "Job application - Google Chrome",
+            None,
+            &form,
+        );
+        assert!(
+            matches!(s.first().map(|s| &s.act), Some(Act::File(_))),
+            "reads the CV first"
+        );
+        let cv = guide::read_block(&[(
+            "file C:/Users/me/Documents/CV.docx".into(),
+            "Sam Rivers\nsam.rivers@example.com\nTunis".into(),
+        )]);
+        let s = first(
+            "fill this form with my details from my CV",
+            "Job application - Google Chrome",
+            Some(&cv),
+            &form,
+        );
+        let typed: Vec<(Option<u32>, String)> = s
+            .iter()
+            .filter_map(|s| match &s.act {
+                Act::Type { text, .. } => Some((s.target, text.clone())),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            typed.contains(&(Some(1), "Sam Rivers".into()))
+                && typed.contains(&(Some(2), "sam.rivers@example.com".into())),
+            "fills both: {typed:?}"
+        );
+        let page = [el(1, "Hyperlink", "Home"), el(2, "Hyperlink", "World")];
+        let s = first(
+            "summarize this article into a note",
+            "Climate report 2026 - BBC News - Google Chrome",
+            None,
+            &page,
+        );
+        assert!(
+            matches!(s.first().map(|s| &s.act), Some(Act::Look)),
+            "looks at the article first"
         );
     }
 }

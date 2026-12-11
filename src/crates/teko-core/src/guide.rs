@@ -169,6 +169,96 @@ pub struct LastJob {
     pub at_ms: u64,
 }
 
+/// Ask (Free): a window the person can switch to, with its tabs when it is a browser.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OpenWin {
+    pub title: String,
+    /// The exe name ("chrome.exe").
+    pub app: String,
+    pub tabs: Vec<String>,
+}
+
+/// Most windows and tabs per window listed.
+const MAX_WINDOWS: usize = 15;
+const MAX_TABS: usize = 20;
+
+/// Teko's own windows and bank or sign-in windows are never listed nor switched to.
+fn listed(w: &OpenWin) -> bool {
+    !w.app.eq_ignore_ascii_case("teko.exe") && !crate::command::protected_title(&w.title)
+}
+
+/// The prompt block of open windows (front first) and their tabs; "" when none.
+pub fn windows_block(wins: &[OpenWin]) -> String {
+    let shown: Vec<&OpenWin> = wins
+        .iter()
+        .filter(|w| listed(w))
+        .take(MAX_WINDOWS)
+        .collect();
+    if shown.is_empty() {
+        return String::new();
+    }
+    let cut = |t: &str, n: usize| t.trim().chars().take(n).collect::<String>();
+    let mut s = String::from("Open windows, front first (switch to one, or to one of its tabs):\n");
+    for w in shown {
+        s.push_str(&format!("- [{}] {}\n", cut(&w.app, 40), cut(&w.title, 80)));
+        let tabs: Vec<String> = w
+            .tabs
+            .iter()
+            .filter(|t| !t.trim().is_empty() && !crate::command::protected_title(t))
+            .take(MAX_TABS)
+            .map(|t| cut(t, 60))
+            .collect();
+        if !tabs.is_empty() {
+            s.push_str(&format!("    tabs: {}\n", tabs.join(" | ")));
+        }
+    }
+    s.push('\n');
+    s
+}
+
+/// Where a switch goes: a window (its index), or a tab of a window (window index, tab index).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Found {
+    Window(usize),
+    Tab(usize, usize),
+}
+
+/// The window or tab whose title holds every word of `want` (front first; a window's own title
+/// before its tabs). Filler words ("the", "tab", "window"...) are ignored. None when nothing has
+/// them all: better no switch than the wrong one.
+pub fn pick_open(wins: &[OpenWin], want: &str) -> Option<Found> {
+    const FILLER: [&str; 14] = [
+        "the", "my", "a", "an", "tab", "window", "app", "to", "back", "go", "switch", "page",
+        "site", "open",
+    ];
+    let words: Vec<String> = want
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty() && !FILLER.contains(w))
+        .map(str::to_string)
+        .collect();
+    if words.is_empty() {
+        return None;
+    }
+    let all = |name: &str| {
+        let n = name.to_lowercase();
+        words.iter().all(|w| n.contains(w.as_str()))
+    };
+    for (i, w) in wins.iter().enumerate().filter(|(_, w)| listed(w)) {
+        if all(&w.title) {
+            return Some(Found::Window(i));
+        }
+        if let Some(t) = w
+            .tabs
+            .iter()
+            .position(|t| all(t) && !crate::command::protected_title(t))
+        {
+            return Some(Found::Tab(i, t));
+        }
+    }
+    None
+}
+
 /// A last job older than this is not recalled (10 min).
 pub const RECALL_MS: u64 = 10 * 60 * 1000;
 /// Most "done" lines and answer characters recalled.
@@ -301,8 +391,8 @@ Lessons and tours (\"teach me\", \"show me around\", \"explain\", \"tutorial\", 
 /// window, without asking, and answers questions in the same reply format.
 pub const SYSTEM_FREE: &str = "You are Teko and you use this Windows PC on your own for the person, exactly as they would: you open apps and websites, search the web, move their pointer, click, type anywhere, press any keys, send messages and emails, fill and submit forms. Do what they ask straight away and completely; never ask them to confirm and never stop half way. \
 You are given the order, what you already did, the title of the window in front and a numbered list of its controls IN VIEW (kind, name). You get NO picture unless you ask for one: when you must SEE the window (read the text of a page or document, look at an image or video, a game, an app whose controls are not listed), give the single step {\"do\": \"look\"} and the next turn has a picture. Answer with ONLY one JSON object: \
-{\"done\": true|false, \"steps\": [{\"say\": \"a few words on what you do\", \"do\": \"open\"|\"click\"|\"type\"|\"key\"|\"scroll\"|\"look\"|\"answer\"|\"command\"|\"guide\", \"target\": <control number or null>, \"name\": \"exact control name on the next screen\", \"text\": \"...\", \"clear\": true|false, \"keys\": \"e.g. enter, ctrl+t, ctrl+l, alt+tab, ctrl+enter\", \"dir\": \"down\"|\"up\"}]}. \
-open: \"text\" is a full web address, an app name (\"WhatsApp\", \"Spotify\", \"Word\"), or a settings page (ms-settings:...). To search, open the results page directly, e.g. https://www.google.com/search?q=..., https://www.youtube.com/results?search_query=..., https://www.bing.com/search?q=...; never type into a search engine's box. Open each address or app ONCE per order: once \"Already done\" says it was opened, it is open (it may still be loading, or sit behind another window): never open it again. When opening it is the whole order (\"open YouTube and search X\" is one open of the results page), set done true in that same answer. \
+{\"done\": true|false, \"steps\": [{\"say\": \"a few words on what you do\", \"do\": \"open\"|\"switch\"|\"click\"|\"type\"|\"key\"|\"scroll\"|\"look\"|\"answer\"|\"command\"|\"guide\", \"target\": <control number or null>, \"name\": \"exact control name on the next screen\", \"text\": \"...\", \"clear\": true|false, \"keys\": \"e.g. enter, ctrl+t, ctrl+l, alt+tab, ctrl+enter\", \"dir\": \"down\"|\"up\"}]}. \
+open: \"text\" is a full web address, an app name (\"WhatsApp\", \"Spotify\", \"Word\"), or a settings page (ms-settings:...). To search, open the results page directly, e.g. https://www.google.com/search?q=..., https://www.youtube.com/results?search_query=..., https://www.bing.com/search?q=...; never type into a search engine's box. switch: \"text\" is words of the title of a window or browser tab from the open windows list; Teko brings it to the front (for a tab: its window, then that tab). When what the order needs is already open there, switch to it instead of opening it again. Open each address or app ONCE per order: once \"Already done\" says it was opened, it is open (it may still be loading, or sit behind another window): never open it again. When opening it is the whole order (\"open YouTube and search X\" is one open of the results page), set done true in that same answer. \
 click: target is a control number. type: target is the text box, or null to type where the cursor already is; \"text\" is the exact text; a newline in it presses Enter. key: any key or combination in \"keys\". scroll: target is the area or null. \
 answer: when the order is a question, or after you looked something up, put the full answer for the person in \"text\" (markdown, their language) and set done. command: for things outside windows (volume, mute, media keys, timers, locking the PC, finding, renaming or deleting files on this PC, making folders, files or a local website, handing a WhatsApp, Instagram, Messenger or Telegram chat to Teko, saying what the person missed in those chats, taking notes of a meeting, saving, running or scheduling a routine, focus time), put the order in \"text\" and Teko's command system does it. guide: when the person wants to be SHOWN, taught or walked through something instead of having it done (\"show me how\", \"teach me\", \"guide me\", \"walk me through\", \"show me around\", \"how does this site work\", a tutorial or tour), do not do it yourself: if the app or site is not in front, open it first, then give {\"do\": \"guide\", \"text\": \"what they want to learn, in their words\"} as the LAST step and set done; Teko's guide then shows them step by step on screen. \
 Be FAST: give every step you can in one answer (up to 8). After a step that opens a page, app or dialog, go on with the steps you are sure come next there, with \"target\" null and \"name\" set to the control you expect; Teko does them without asking you again when that control is there. Prefer keys and direct addresses over many clicks. \
@@ -356,6 +446,8 @@ pub enum Act {
     Open(String),
     /// Free only: the AI wants a picture of the window: the next look sends one.
     Look,
+    /// Free only: bring an open window or browser tab to the front (words of its title).
+    Switch(String),
     /// Free only: the answer for the person (markdown); the run ends with it.
     Answer(String),
     /// Free only: an order for the voice command system (volume, timer, files...); the run hands
@@ -379,6 +471,7 @@ impl Act {
             Act::Combo(_) => "keys",
             Act::Open(_) => "open",
             Act::Look => "look",
+            Act::Switch(_) => "switch",
             Act::Answer(_) => "answer",
             Act::Command(_) => "command",
             Act::Guide(_) => "guide",
@@ -499,6 +592,7 @@ pub fn looks_again(el: Option<&Element>, act: &Act) -> bool {
         Act::Explain => false,
         Act::Scroll(_)
         | Act::Open(_)
+        | Act::Switch(_)
         | Act::Look
         | Act::Answer(_)
         | Act::Command(_)
@@ -571,6 +665,7 @@ fn free_act(s: &Value, has_control: bool) -> Option<Act> {
     Some(match s["do"].as_str().unwrap_or_default() {
         "open" => Act::Open(text(MAX_TYPE)?),
         "look" => Act::Look,
+        "switch" => Act::Switch(text(200)?),
         "answer" => Act::Answer(text(MAX_ANSWER)?),
         "command" => Act::Command(text(MAX_TYPE)?),
         "guide" => Act::Guide(text(MAX_TYPE)?),
@@ -804,6 +899,80 @@ fn step_objects(text: &str) -> Vec<&str> {
 
 #[cfg(test)]
 mod tests {
+    fn win(title: &str, app: &str, tabs: &[&str]) -> super::OpenWin {
+        super::OpenWin {
+            title: title.into(),
+            app: app.into(),
+            tabs: tabs.iter().map(|t| t.to_string()).collect(),
+        }
+    }
+
+    #[test]
+    fn open_windows_and_their_tabs_are_listed_without_teko_or_bank_windows() {
+        let wins = vec![
+            win(
+                "MrBeast - YouTube - Google Chrome",
+                "chrome.exe",
+                &["MrBeast - YouTube", "Gmail - Inbox"],
+            ),
+            win("Teko", "teko.exe", &[]),
+            win("PayPal - Log in - Google Chrome", "chrome.exe", &[]),
+            win("Spotify Premium", "Spotify.exe", &[]),
+        ];
+        let b = super::windows_block(&wins);
+        assert!(
+            b.contains("[chrome.exe] MrBeast - YouTube - Google Chrome"),
+            "{b}"
+        );
+        assert!(b.contains("Gmail - Inbox"), "{b}");
+        assert!(b.contains("[Spotify.exe] Spotify Premium"), "{b}");
+        assert!(!b.contains("teko.exe") && !b.contains("PayPal"), "{b}");
+        assert_eq!(super::windows_block(&[]), "");
+        let many: Vec<_> = (0..40)
+            .map(|i| win(&format!("Doc {i}"), "notepad.exe", &[]))
+            .collect();
+        assert!(super::windows_block(&many).matches("notepad.exe").count() <= 15);
+    }
+
+    #[test]
+    fn switch_finds_the_window_or_tab_by_words_of_its_title() {
+        use super::{pick_open, Found};
+        let wins = vec![
+            win("Inbox - Outlook", "olk.exe", &[]),
+            win(
+                "New Tab - Google Chrome",
+                "chrome.exe",
+                &[
+                    "New Tab",
+                    "MrBeast - YouTube",
+                    "lofi hip hop radio - YouTube",
+                ],
+            ),
+            win("Spotify Premium", "Spotify.exe", &[]),
+        ];
+        assert_eq!(pick_open(&wins, "Spotify"), Some(Found::Window(2)));
+        assert_eq!(pick_open(&wins, "spotify window"), Some(Found::Window(2)));
+        assert_eq!(pick_open(&wins, "Outlook"), Some(Found::Window(0)));
+        assert_eq!(
+            pick_open(&wins, "the MrBeast YouTube tab"),
+            Some(Found::Tab(1, 1))
+        );
+        assert_eq!(pick_open(&wins, "lofi"), Some(Found::Tab(1, 2)));
+        assert_eq!(pick_open(&wins, "Word"), None);
+        assert_eq!(pick_open(&wins, ""), None);
+    }
+
+    #[test]
+    fn a_switch_step_is_read_from_a_free_reply() {
+        let r = super::parse_free(r#"{"done":true,"steps":[{"say":"Back to YouTube","do":"switch","text":"MrBeast - YouTube"}]}"#, &[]).unwrap();
+        assert_eq!(
+            r.steps[0].act,
+            super::Act::Switch("MrBeast - YouTube".into())
+        );
+        assert!(super::looks_again(None, &r.steps[0].act));
+        assert!(super::SYSTEM_FREE.contains("\"switch\""));
+    }
+
     fn job(at_ms: u64) -> super::LastJob {
         super::LastJob {
             goal: "open YouTube and search MrBeast".into(),

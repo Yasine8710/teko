@@ -147,6 +147,53 @@ pub fn input_blocked(h: isize) -> bool {
     is_elevated(h) == Some(true) && token_elevated(unsafe { GetCurrentProcess() }) != Some(true)
 }
 
+/// The windows a person can switch to, front first: visible, titled, not owned by another
+/// window, not a tool window and not cloaked (a suspended Store app or one on another desktop).
+/// Each is (handle, title, exe name).
+pub fn windows() -> Vec<(isize, String, String)> {
+    use windows::core::BOOL;
+    use windows::Win32::Foundation::LPARAM;
+    use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindow, GetWindowLongW, IsWindowVisible, GWL_EXSTYLE, GW_OWNER,
+        WS_EX_TOOLWINDOW,
+    };
+    unsafe extern "system" fn each(h: HWND, out: LPARAM) -> BOOL {
+        let list = unsafe { &mut *(out.0 as *mut Vec<isize>) };
+        list.push(h.0 as isize);
+        BOOL(1)
+    }
+    let mut all: Vec<isize> = Vec::new();
+    let _ = unsafe { EnumWindows(Some(each), LPARAM(&mut all as *mut Vec<isize> as isize)) };
+    all.into_iter()
+        .filter(|&h| {
+            let w = hwnd(h);
+            let mut cloaked = 0u32;
+            let cloaked = unsafe {
+                DwmGetWindowAttribute(
+                    w,
+                    DWMWA_CLOAKED,
+                    (&mut cloaked as *mut u32).cast(),
+                    std::mem::size_of::<u32>() as u32,
+                )
+            }
+            .is_ok()
+                && cloaked != 0;
+            let shown = unsafe {
+                IsWindowVisible(w).as_bool()
+                    && GetWindow(w, GW_OWNER).is_err()
+                    && (GetWindowLongW(w, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0) == 0
+            };
+            shown && !cloaked
+        })
+        .filter_map(|h| {
+            let t = title(h);
+            (!t.trim().is_empty() && t != "Program Manager")
+                .then(|| (h, t, process_name(h).unwrap_or_default()))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

@@ -114,6 +114,53 @@ static STEPS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// The last Ask job, for follow-ups in the next order (#223). Memory only: gone on restart.
 static JOB: Mutex<Option<guide::LastJob>> = Mutex::new(None);
 
+/// Browsers whose tabs Ask lists and switches to.
+const BROWSERS: [&str; 5] = [
+    "chrome.exe",
+    "msedge.exe",
+    "firefox.exe",
+    "brave.exe",
+    "opera.exe",
+];
+/// Browser windows whose tabs are read per look (about 100 ms each).
+const TAB_WINDOWS: usize = 3;
+
+/// The windows a person can switch to, front first, with the tabs of the first browser windows.
+fn open_windows() -> Vec<(isize, guide::OpenWin)> {
+    let mut browsers = 0;
+    foreground::windows()
+        .into_iter()
+        .map(|(h, title, app)| {
+            let browser = BROWSERS.contains(&app.to_lowercase().as_str());
+            let tabs = if browser && browsers < TAB_WINDOWS {
+                browsers += 1;
+                uia::tabs(h).unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+            (h, guide::OpenWin { title, app, tabs })
+        })
+        .collect()
+}
+
+/// Brings the open window or tab `want` names to the front (#224). False when none has those
+/// words, or Windows would not bring it forward.
+fn switch_to(want: &str) -> bool {
+    let wins = open_windows();
+    let list: Vec<guide::OpenWin> = wins.iter().map(|(_, w)| w.clone()).collect();
+    match guide::pick_open(&list, want) {
+        Some(guide::Found::Window(i)) => {
+            foreground::restore(wins[i].0, Duration::from_millis(1500))
+        }
+        Some(guide::Found::Tab(i, tab)) => {
+            let h = wins[i].0;
+            foreground::restore(h, Duration::from_millis(1500))
+                && uia::select_tab(h, tab).unwrap_or(false)
+        }
+        None => false,
+    }
+}
+
 fn now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -590,6 +637,18 @@ fn drive(
                     d.show(n, step, None, frame, anchor.unwrap_or((0, 0)));
                     if let Err(e) = control::open(what) {
                         return End::Notice(e);
+                    }
+                }
+                (Act::Switch(want), _) => {
+                    d.show(n, step, None, frame, anchor.unwrap_or((0, 0)));
+                    if !switch_to(want) {
+                        log("guide: switch found no window or tab");
+                        stuck = Some(format!(
+                            "switch to {want} (no open window or tab has all those words: use the exact title from the list, or open it)"
+                        ));
+                        (ahead, carry) = (None, None);
+                        pending.clear();
+                        continue 'rounds;
                     }
                 }
                 (Act::Type { text, .. }, None) if free => {
@@ -1206,6 +1265,8 @@ impl Feed {
         let (tx, rx) = mpsc::channel();
         let (cfg, goal, lang) = (cfg.clone(), goal.to_string(), lang.to_string());
         std::thread::spawn(move || {
+            // Free: the open windows and tabs, read while the window in front is read (#224).
+            let wins = free.then(|| std::thread::spawn(open_windows));
             let seen = seen.unwrap_or_else(|| {
                 let s = read_window(h, !free);
                 // Free: a window with next to no named controls (a game, a canvas, a picture)
@@ -1224,7 +1285,17 @@ impl Feed {
                     &seen.title,
                     &shown,
                     stuck.as_deref(),
-                    recalled().as_deref(),
+                    Some(&format!(
+                        "{}{}",
+                        recalled().unwrap_or_default(),
+                        wins.and_then(|t| t.join().ok())
+                            .map(|w| guide::windows_block(
+                                &w.into_iter().map(|(_, w)| w).collect::<Vec<_>>()
+                            ))
+                            .unwrap_or_default()
+                    ))
+                    .filter(|c| !c.is_empty())
+                    .map(String::as_str),
                     &seen.els,
                 )
             } else {
@@ -1801,5 +1872,65 @@ mod tests {
             first.act
         );
         assert_eq!(first.target, Some(4), "the first video");
+
+        // 4. #224: the video is open in a background Chrome tab: switch to it, never open it.
+        let wins = guide::windows_block(&[
+            guide::OpenWin {
+                title: "Inbox - Outlook".into(),
+                app: "olk.exe".into(),
+                tabs: vec![],
+            },
+            guide::OpenWin {
+                title: "Gmail - Google Chrome".into(),
+                app: "chrome.exe".into(),
+                tabs: vec![
+                    "Gmail".into(),
+                    "$1 vs $1,000,000,000 Yacht! - YouTube".into(),
+                ],
+            },
+        ]);
+        let mail = [
+            el(1, "Button", "New mail"),
+            el(2, "ListItem", "Weekly report"),
+        ];
+        let (steps, done) = look_free(
+            &guide::prompt_free(
+                "go back to the MrBeast yacht video",
+                "en",
+                "Inbox - Outlook",
+                &[],
+                None,
+                Some(&wins),
+                &mail,
+            ),
+            &mail,
+        );
+        eprintln!(
+            "4: {:?} done={done}",
+            steps.iter().map(|s| &s.act).collect::<Vec<_>>()
+        );
+        let Some(Act::Switch(want)) = steps.first().map(|s| &s.act) else {
+            panic!("switches first: {:?}", steps.first().map(|s| &s.act));
+        };
+        let list = [
+            guide::OpenWin {
+                title: "Inbox - Outlook".into(),
+                app: "olk.exe".into(),
+                tabs: vec![],
+            },
+            guide::OpenWin {
+                title: "Gmail - Google Chrome".into(),
+                app: "chrome.exe".into(),
+                tabs: vec![
+                    "Gmail".into(),
+                    "$1 vs $1,000,000,000 Yacht! - YouTube".into(),
+                ],
+            },
+        ];
+        assert_eq!(
+            guide::pick_open(&list, want),
+            Some(guide::Found::Tab(1, 1)),
+            "{want}"
+        );
     }
 }

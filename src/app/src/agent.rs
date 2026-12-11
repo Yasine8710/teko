@@ -226,6 +226,45 @@ fn notice(app: &AppHandle, id: u64, text: &str, sound: Sfx) {
     linger(app, id);
 }
 
+/// How a finished command went, from what its card was told: Ok(what was done) or Err(why).
+fn outcome(log: &[(String, Value)]) -> Result<String, String> {
+    for (event, p) in log.iter().rev() {
+        let text = p["text"].as_str().unwrap_or_default().to_string();
+        match event.as_str() {
+            "agent://result" if p["ok"].as_bool() == Some(true) => return Ok(text),
+            "agent://result" => return Err(text),
+            "agent://state"
+                if matches!(p["state"].as_str(), Some("notice" | "refused" | "stopped")) =>
+            {
+                return Err(text)
+            }
+            _ => {}
+        }
+    }
+    Err(teko_core::i18n::t("eng.do_failed"))
+}
+
+/// Ask (#225): runs `text` through the command system, card and question included, and waits
+/// until it ends, so the Ask job goes on with the rest of the order. Never on the main thread.
+pub fn run_and_wait(app: &AppHandle, text: String, target: isize) -> Result<String, String> {
+    from_text(app, text, target);
+    let Some(id) = run().as_ref().map(|r| r.id) else {
+        return Err(teko_core::i18n::t("eng.do_failed"));
+    };
+    // The question waits up to 120 s for the person; a step can take a few more.
+    let until = std::time::Instant::now() + Duration::from_secs(180);
+    while std::time::Instant::now() < until {
+        match run().as_ref() {
+            Some(r) if r.id == id && r.phase == Phase::Finished => return outcome(&r.log),
+            Some(r) if r.id == id => {}
+            _ => return Err(teko_core::i18n::t("eng.do_failed")),
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    cancel(app);
+    Err(teko_core::i18n::t("eng.do_failed"))
+}
+
 fn next_id() -> u64 {
     let mut n = NEXT.lock().unwrap_or_else(|e| e.into_inner());
     *n += 1;
@@ -1213,6 +1252,36 @@ pub fn agent_undo(app: AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_finished_command_says_how_it_went_from_what_its_card_was_told() {
+        let ev = |e: &str, v: Value| (e.to_string(), v);
+        let ok = vec![
+            ev("agent://state", json!({"state": "working", "text": ""})),
+            ev(
+                "agent://step",
+                json!({"i": 0, "state": "done", "how": "Volume 30%"}),
+            ),
+            ev(
+                "agent://result",
+                json!({"ok": true, "text": "Volume 30%", "undoable": false}),
+            ),
+        ];
+        assert_eq!(outcome(&ok), Ok("Volume 30%".to_string()));
+        let failed = vec![ev(
+            "agent://result",
+            json!({"ok": false, "text": "No such file. Nothing was changed.", "undoable": false}),
+        )];
+        assert_eq!(
+            outcome(&failed),
+            Err("No such file. Nothing was changed.".to_string())
+        );
+        for state in ["notice", "refused", "stopped"] {
+            let log = vec![ev("agent://state", json!({"state": state, "text": "why"}))];
+            assert_eq!(outcome(&log), Err("why".to_string()), "{state}");
+        }
+        assert!(outcome(&[]).is_err());
+    }
 
     #[test]
     fn the_window_fits_the_card_and_pebble_with_room_to_spare() {

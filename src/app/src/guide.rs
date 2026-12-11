@@ -88,8 +88,6 @@ enum End {
     Superseded,
     /// Ask (Free): the answer for the person, shown in the bubble.
     Answer(String),
-    /// Ask (Free): an order for the voice command system (volume, timer, files...).
-    Command(String),
     /// Ask (Free): the person wants to be shown or taught: the guide takes over.
     Guide(String),
 }
@@ -212,7 +210,7 @@ fn start(app: &AppHandle, target: isize, goal: String, mode: Option<Mode>, reply
         if mode == Some(Mode::Free) && !matches!(end, End::Superseded) {
             remember_job(&goal, answer.as_ref().map(|(_, t)| t.clone()));
         }
-        if matches!(end, End::Answer(_) | End::Command(_) | End::Guide(_))
+        if matches!(end, End::Answer(_) | End::Guide(_))
             && RUN.compare_exchange(id, 0, SeqCst, SeqCst).is_ok()
         {
             hide(&app);
@@ -221,9 +219,6 @@ fn start(app: &AppHandle, target: isize, goal: String, mode: Option<Mode>, reply
         crate::bubble::agent_end(&app, reply, answer);
         let text = match end {
             End::Superseded | End::Answer(_) => return,
-            End::Command(order) => {
-                return crate::agent::from_text(&app, order, foreground::get());
-            }
             // Show me or Do it for me (choice screen or the guide_mode setting), with its tour.
             End::Guide(what) => return begin(&app, foreground::get(), what, None),
             End::Stopped => None,
@@ -602,10 +597,24 @@ fn drive(
                 let f = foreground::get();
                 (f, foreground::title(f))
             });
+            // A step's own "already done" line, when it has more to say than its words.
+            let mut line: Option<String> = None;
             match (&step.act, el.as_ref()) {
                 (Act::Answer(t), _) => return End::Answer(t.clone()),
                 (Act::Look, _) => look = true,
-                (Act::Command(t), _) => return End::Command(t.clone()),
+                (Act::Command(t), _) => {
+                    // Volume, timers, files...: the command system does this part (its card,
+                    // and its question when one is needed), then the job goes on (#225).
+                    d.show(n, step, None, frame, anchor.unwrap_or((0, 0)));
+                    let how = crate::agent::run_and_wait(app, t.clone(), h);
+                    log(&format!("guide: command part ok={}", how.is_ok()));
+                    // the person's clicks on the command card are not taking the mouse
+                    d.hands = mouse::hand_moves();
+                    if let Some(end) = d.check() {
+                        return end;
+                    }
+                    line = Some(guide::done_command(&step.say, &how));
+                }
                 (Act::Guide(t), _) => return End::Guide(t.clone()),
                 (Act::Combo(keys), _) => {
                     if yours_now(h) {
@@ -791,6 +800,7 @@ fn drive(
             push_done(
                 &mut done,
                 match &step.act {
+                    _ if line.is_some() => line.take().unwrap_or_default(),
                     Act::Open(what) => guide::done_open(&step.say, what),
                     _ => step.say.clone(),
                 },
@@ -1872,6 +1882,47 @@ mod tests {
             first.act
         );
         assert_eq!(first.target, Some(4), "the first video");
+
+        // 5. #225: a mixed order: a command part for the volume, and its own steps for the rest.
+        let desk = [el(1, "ListItem", "Recycle Bin")];
+        let order = "set the volume to 30, then open Spotify and play lofi";
+        let (steps, done) = look_free(
+            &guide::prompt_free(order, "en", "Desktop", &[], None, None, &desk),
+            &desk,
+        );
+        eprintln!(
+            "5: {:?} done={done}",
+            steps.iter().map(|s| &s.act).collect::<Vec<_>>()
+        );
+        assert!(
+            matches!(steps.first().map(|s| &s.act), Some(Act::Command(c)) if c.contains("30")),
+            "the volume goes to the command system first"
+        );
+        // 5b. After the command part: no second volume command, Spotify comes next.
+        let did = [guide::done_command(
+            "Setting the volume to 30",
+            &Ok("Volume 30%".into()),
+        )];
+        let (steps, done) = look_free(
+            &guide::prompt_free(order, "en", "Desktop", &did, None, None, &desk),
+            &desk,
+        );
+        eprintln!(
+            "5b: {:?} done={done}",
+            steps.iter().map(|s| &s.act).collect::<Vec<_>>()
+        );
+        assert!(
+            !steps
+                .iter()
+                .any(|s| matches!(&s.act, Act::Command(c) if c.to_lowercase().contains("volume"))),
+            "the volume is not set twice"
+        );
+        assert!(
+            steps
+                .iter()
+                .any(|s| matches!(&s.act, Act::Open(w) if w.to_lowercase().contains("spotify"))),
+            "opens Spotify"
+        );
 
         // 4. #224: the video is open in a background Chrome tab: switch to it, never open it.
         let wins = guide::windows_block(&[

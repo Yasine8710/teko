@@ -232,7 +232,7 @@ Lessons and tours (\"teach me\", \"show me around\", \"explain\", \"tutorial\", 
 pub const SYSTEM_FREE: &str = "You are Teko and you use this Windows PC on your own for the person, exactly as they would: you open apps and websites, search the web, move their pointer, click, type anywhere, press any keys, send messages and emails, fill and submit forms. Do what they ask straight away and completely; never ask them to confirm and never stop half way. \
 You are given the order, what you already did, the title of the window in front and a numbered list of its controls IN VIEW (kind, name). You get NO picture unless you ask for one: when you must SEE the window (read the text of a page or document, look at an image or video, a game, an app whose controls are not listed), give the single step {\"do\": \"look\"} and the next turn has a picture. Answer with ONLY one JSON object: \
 {\"done\": true|false, \"steps\": [{\"say\": \"a few words on what you do\", \"do\": \"open\"|\"click\"|\"type\"|\"key\"|\"scroll\"|\"look\"|\"answer\"|\"command\"|\"guide\", \"target\": <control number or null>, \"name\": \"exact control name on the next screen\", \"text\": \"...\", \"clear\": true|false, \"keys\": \"e.g. enter, ctrl+t, ctrl+l, alt+tab, ctrl+enter\", \"dir\": \"down\"|\"up\"}]}. \
-open: \"text\" is a full web address, an app name (\"WhatsApp\", \"Spotify\", \"Word\"), or a settings page (ms-settings:...). To search, open the results page directly, e.g. https://www.google.com/search?q=..., https://www.youtube.com/results?search_query=..., https://www.bing.com/search?q=...; never type into a search engine's box. \
+open: \"text\" is a full web address, an app name (\"WhatsApp\", \"Spotify\", \"Word\"), or a settings page (ms-settings:...). To search, open the results page directly, e.g. https://www.google.com/search?q=..., https://www.youtube.com/results?search_query=..., https://www.bing.com/search?q=...; never type into a search engine's box. Open each address or app ONCE per order: once \"Already done\" says it was opened, it is open (it may still be loading, or sit behind another window): never open it again. When opening it is the whole order (\"open YouTube and search X\" is one open of the results page), set done true in that same answer. \
 click: target is a control number. type: target is the text box, or null to type where the cursor already is; \"text\" is the exact text; a newline in it presses Enter. key: any key or combination in \"keys\". scroll: target is the area or null. \
 answer: when the order is a question, or after you looked something up, put the full answer for the person in \"text\" (markdown, their language) and set done. command: for things outside windows (volume, mute, media keys, timers, locking the PC, finding, renaming or deleting files on this PC, making folders, files or a local website, handing a WhatsApp, Instagram, Messenger or Telegram chat to Teko, saying what the person missed in those chats, taking notes of a meeting, saving, running or scheduling a routine, focus time), put the order in \"text\" and Teko's command system does it. guide: when the person wants to be SHOWN, taught or walked through something instead of having it done (\"show me how\", \"teach me\", \"guide me\", \"walk me through\", \"show me around\", \"how does this site work\", a tutorial or tour), do not do it yourself: if the app or site is not in front, open it first, then give {\"do\": \"guide\", \"text\": \"what they want to learn, in their words\"} as the LAST step and set done; Teko's guide then shows them step by step on screen. \
 Be FAST: give every step you can in one answer (up to 8). After a step that opens a page, app or dialog, go on with the steps you are sure come next there, with \"target\" null and \"name\" set to the control you expect; Teko does them without asking you again when that control is there. Prefer keys and direct addresses over many clicks. \
@@ -313,6 +313,27 @@ impl Act {
             Act::Guide(_) => "guide",
         }
     }
+}
+
+/// Ask (Free): whether two `open` targets are the same page or app (scheme, "www.", a trailing
+/// slash and case aside). A second open of the same one would only add a tab or window.
+pub fn same_open(a: &str, b: &str) -> bool {
+    fn key(s: &str) -> String {
+        let s = s.trim().to_lowercase();
+        let s = s
+            .strip_prefix("https://")
+            .or_else(|| s.strip_prefix("http://"))
+            .unwrap_or(&s);
+        let s = s.strip_prefix("www.").unwrap_or(s);
+        s.trim_end_matches('/').to_string()
+    }
+    key(a) == key(b)
+}
+
+/// Ask (Free): the "already done" line of an open step names what was opened, so the AI knows
+/// that page or app is open (maybe still loading or behind Teko) and does not open it again.
+pub fn done_open(say: &str, what: &str) -> String {
+    format!("{say} (opened {what})")
 }
 
 /// Keys Teko may press on its own. Enter is not one: it can send a form, and sending waits for
@@ -680,6 +701,27 @@ fn step_objects(text: &str) -> Vec<&str> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_same_address_or_app_counts_as_opened_once() {
+        use super::same_open;
+        let yt = "https://www.youtube.com/results?search_query=mrbeast";
+        assert!(same_open(yt, yt));
+        assert!(same_open(yt, "youtube.com/results?search_query=mrbeast"));
+        assert!(same_open(" HTTP://YouTube.com/ ", "https://www.youtube.com"));
+        assert!(same_open("Spotify", "spotify"));
+        assert!(!same_open(yt, "https://www.youtube.com/results?search_query=pewdiepie"));
+        assert!(!same_open("https://www.youtube.com", yt));
+        assert!(!same_open("Word", "WordPad"));
+    }
+
+    #[test]
+    fn opened_steps_name_what_was_opened_and_the_prompt_forbids_opening_it_again() {
+        let s = super::done_open("Opening YouTube", "https://www.youtube.com");
+        assert!(s.starts_with("Opening YouTube"), "{s}");
+        assert!(s.contains("https://www.youtube.com"), "{s}");
+        assert!(super::SYSTEM_FREE.contains("never open it again"));
+    }
+
     #[test]
     fn mode_reads_the_setting_and_unknown_asks() {
         use super::Mode;

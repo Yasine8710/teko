@@ -369,6 +369,8 @@ fn drive(
     };
     sfx::play(app, Sfx::TakeOn);
     let mut done: Vec<String> = Vec::new();
+    // Free: what was opened this run, and how often the AI asked to open one of them again.
+    let (mut opened, mut reopen): (Vec<String>, u8) = (Vec::new(), 0);
     // The same click or typing again on a screen that did not change: the AI is told once, then
     // Teko stops.
     let (mut last, mut stuck): (Option<String>, Option<String>) = (None, None);
@@ -526,10 +528,25 @@ fn drive(
                     }
                 }
                 (Act::Open(what), _) => {
+                    if opened.iter().any(|o| guide::same_open(o, what)) {
+                        // Opening it again only adds one more tab or window: it is open already.
+                        // The AI is told once; a second time, the order is taken as done.
+                        if reopen > 0 {
+                            log("guide: same open again, taken as done");
+                            break Some(true);
+                        }
+                        log("guide: same open again, skipped");
+                        reopen += 1;
+                        stuck = Some(guide::done_open(&step.say, what));
+                        (ahead, carry) = (None, None);
+                        pending.clear();
+                        continue 'rounds;
+                    }
                     d.show(n, step, None, frame, anchor.unwrap_or((0, 0)));
                     if let Err(e) = control::open(what) {
                         return End::Notice(e);
                     }
+                    opened.push(what.clone());
                 }
                 (Act::Type { text, .. }, None) if free => {
                     // No box named: type where the cursor already is.
@@ -668,7 +685,10 @@ fn drive(
                     }
                 }
             }
-            done.push(step.say.clone());
+            done.push(match &step.act {
+                Act::Open(what) => guide::done_open(&step.say, what),
+                _ => step.say.clone(),
+            });
             if guide::looks_again(el.as_ref(), &step.act) {
                 match before {
                     Some(b) => settle(b, &step.act),

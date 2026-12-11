@@ -477,10 +477,22 @@ fn drive(
     } else {
         guide::MAX_ROUNDS
     };
+    // Ask: the stronger model once the job turns hard, for the rest of it (#228); `trouble`: a
+    // done check said not finished.
+    let (mut strong, mut trouble): (Option<teko_ai::ProviderConfig>, bool) = (None, false);
     'rounds: for round in 0..rounds {
         if let Some(end) = d.check() {
             return end;
         }
+        if free && strong.is_none() && guide::hard(round, trouble || stuck.is_some()) {
+            let mut c = cfg.clone();
+            if let Some(m) = teko_ai::stronger_model(c.provider, &c.model) {
+                log("guide: hard job, stronger model for the rest of it");
+                c.model = m.to_string();
+            }
+            strong = Some(c);
+        }
+        let cfg = strong.as_ref().unwrap_or(cfg);
         // Do it for me always sends a picture; Free only when the AI asked for one (it costs
         // the AI 2 to 3 s of the look).
         let pic = !free || std::mem::take(&mut look);
@@ -504,6 +516,7 @@ fn drive(
                                 {
                                     return end;
                                 }
+                                trouble = true;
                             }
                             Ok((more, _)) => pending.extend(more),
                             Err(end) => return end,
@@ -850,6 +863,7 @@ fn drive(
             if let Some(end) = d.finish(cfg, goal, &mut done, &mut checks, None, target) {
                 return end;
             }
+            trouble = true;
             continue;
         }
         if finished.is_none() {
@@ -1870,7 +1884,13 @@ mod tests {
         let path = std::path::PathBuf::from(std::env::var("APPDATA").unwrap())
             .join("Teko")
             .join("settings.json");
-        crate::bubble::ai_config(&teko_core::settings::load(&path)).expect("a key in Teko")
+        let mut cfg =
+            crate::bubble::ai_config(&teko_core::settings::load(&path)).expect("a key in Teko");
+        // TEKO_PROBE_MODEL=gemini-flash-latest tries the model a hard job moves to (#228).
+        if let Ok(m) = std::env::var("TEKO_PROBE_MODEL") {
+            cfg.model = m;
+        }
+        cfg
     }
 
     /// One Ask look against the real AI: the steps it gives and whether it said done.

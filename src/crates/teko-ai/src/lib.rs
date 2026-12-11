@@ -8,6 +8,7 @@ use reqwest::{Client, Response};
 pub use tokio_util::sync::CancellationToken;
 
 pub mod agent;
+pub mod quota;
 pub mod speech;
 #[cfg(test)]
 mod tests;
@@ -177,13 +178,7 @@ impl AiError {
                 "Tu clave de IA no funciona.",
                 "Dein KI-Schlüssel funktioniert nicht.",
             ),
-            AiError::Quota => pick(
-                "The AI is busy or you hit your limit. Try again soon or switch provider.",
-                "L'IA est occupée ou ta limite est atteinte. Réessaie bientôt ou change de fournisseur.",
-                "الذكاء الاصطناعي مشغول أو بلغت الحد. حاول بعد قليل أو غيّر المزوّد.",
-                "La IA está ocupada o llegaste a tu límite. Inténtalo pronto o cambia de proveedor.",
-                "Die KI ist ausgelastet oder dein Limit ist erreicht. Versuch es gleich nochmal oder wechsle den Anbieter.",
-            ),
+            AiError::Quota => quota_message(quota::last_back(), lang),
             AiError::Busy => pick(
                 "The AI is busy right now. Try again in a moment.",
                 "L'IA est très sollicitée en ce moment. Réessaie dans un instant.",
@@ -198,7 +193,13 @@ impl AiError {
                 "No se puede conectar con la IA. Revisa tu conexión a internet.",
                 "Die KI ist nicht erreichbar. Prüf deine Internetverbindung.",
             ),
-            AiError::Cancelled => pick("Stopped.", "Arrêté.", "تم الإيقاف.", "Detenido.", "Gestoppt."),
+            AiError::Cancelled => pick(
+                "Stopped.",
+                "Arrêté.",
+                "تم الإيقاف.",
+                "Detenido.",
+                "Gestoppt.",
+            ),
             AiError::Other(detail) => {
                 let prefix = pick(
                     "Something went wrong",
@@ -210,6 +211,52 @@ impl AiError {
                 format!("{prefix}: {detail}")
             }
         }
+    }
+}
+
+/// The quota message: when the refusal said when it comes back, that time (#191).
+fn quota_message(back: Option<quota::QuotaBack>, lang: &str) -> String {
+    let pick = |en: &str, fr: &str, ar: &str, es: &str, de: &str| {
+        match lang.split(['-', '_']).next().unwrap_or("en") {
+            "fr" => fr,
+            "ar" => ar,
+            "es" => es,
+            "de" => de,
+            _ => en,
+        }
+        .to_string()
+    };
+    match back {
+        // In the person's local time.
+        Some(b) if b.daily => {
+            let at = quota::local_hhmm(b.at);
+            pick(
+                "You used today's free AI. It comes back at {at}.",
+                "Tu as utilisé l'IA gratuite du jour. Elle revient à {at}.",
+                "استخدمت حصة الذكاء الاصطناعي المجانية لليوم. تعود عند {at}.",
+                "Usaste la IA gratuita de hoy. Vuelve a las {at}.",
+                "Du hast die kostenlose KI für heute aufgebraucht. Sie ist um {at} wieder da.",
+            )
+            .replace("{at}", &at)
+        }
+        Some(b) => {
+            let at = quota::local_hhmm(b.at);
+            pick(
+                "You hit the AI's per-minute limit. Try again at {at}.",
+                "Tu as atteint la limite par minute de l'IA. Réessaie à {at}.",
+                "بلغت حد الذكاء الاصطناعي في الدقيقة. حاول مجددًا عند {at}.",
+                "Llegaste al límite por minuto de la IA. Inténtalo de nuevo a las {at}.",
+                "Du hast das Minutenlimit der KI erreicht. Versuch es um {at} noch einmal.",
+            )
+            .replace("{at}", &at)
+        }
+        None => pick(
+        "The AI is busy or you hit your limit. Try again soon or switch provider.",
+        "L'IA est occupée ou ta limite est atteinte. Réessaie bientôt ou change de fournisseur.",
+        "الذكاء الاصطناعي مشغول أو بلغت الحد. حاول بعد قليل أو غيّر المزوّد.",
+        "La IA está ocupada o llegaste a tu límite. Inténtalo pronto o cambia de proveedor.",
+        "Die KI ist ausgelastet oder dein Limit ist erreicht. Versuch es gleich nochmal oder wechsle den Anbieter.",
+    ),
     }
 }
 

@@ -266,7 +266,13 @@ pub(crate) async fn transcribe_with(
         }
         Err(e) => {
             log(&format!("transcription failed: {e:?}"));
-            return Err(e.user_message(&lang));
+            let mut msg = e.user_message(&lang);
+            // #191: the engine on this PC has no quota; point to it when it is not installed yet.
+            if e == AiError::Quota {
+                msg.push(' ');
+                msg.push_str(&teko_core::i18n::t("eng.quota.local_voice"));
+            }
+            return Err(msg);
         }
     };
     clean_transcript(&out).ok_or_else(|| "no_speech".to_string())

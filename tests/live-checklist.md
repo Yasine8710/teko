@@ -538,3 +538,6 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 
 ## Meeting consent line (#185)
 - [ ] Start meeting notes in French: the approval card and, for the first 10 s, the red pill say to tell the others (no clock during those 10 s); then the pill shows the time.
+
+## Quota says when it comes back (#191)
+- [ ] Use up the free Gemini quota (or wait for a per-minute 429): Ask, chat and voice say "You used today's free AI. It comes back at HH:MM." in local time and in the UI language; for voice without the local engine, the line points to Settings > Voice.

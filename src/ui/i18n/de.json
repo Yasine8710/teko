@@ -962,6 +962,7 @@
   "eng.mic.none": "Kein Mikrofon gefunden. Schließ eins an und versuch es noch einmal.",
   "eng.mic.blocked": "Teko kann das Mikrofon nicht nutzen. Schalte den Mikrofonzugriff in den Windows-Einstellungen > Datenschutz ein.",
   "eng.mic.muted": "Dein Mikrofon ist in Windows stummgeschaltet. Schalte es in Einstellungen > System > Sound > Eingabe ein oder mit der Mikrofontaste deiner Tastatur.",
+  "eng.quota.local_voice": "Für Sprache hat die kostenlose Spracherkennung auf diesem PC kein Limit: Einstellungen > Stimme.",
   "eng.win.keys_denied": "Windows hat mich dort keine Tasten drücken lassen.",
   "eng.win.lock_failed": "Windows hat den PC nicht gesperrt.",
   "eng.win.no_window": "Es gibt kein Fenster, mit dem ich das machen kann.",

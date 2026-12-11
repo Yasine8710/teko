@@ -299,6 +299,8 @@ fn main() {
             let mut s = settings::load(&settings::default_path());
             // Messages written in Rust follow the chosen language (#170).
             teko_core::i18n::set_lang(&s.ui_lang);
+            // A used-up quota says when it comes back in local time (#191).
+            teko_ai::quota::set_local_clock(teko_win::control::local_seconds_of_day);
             let version = env!("CARGO_PKG_VERSION");
             let whats_new = s.whats_new_due(version);
             if s.last_version != version {

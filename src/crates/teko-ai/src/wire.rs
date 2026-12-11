@@ -398,7 +398,11 @@ pub(crate) fn classify(status: Option<u16>, body: &str) -> AiError {
     ]);
     match status {
         Some(401 | 403) => AiError::BadKey,
-        Some(429 | 529) => AiError::Quota,
+        Some(429) => {
+            crate::quota::note(body);
+            AiError::Quota
+        }
+        Some(529) => AiError::Quota,
         Some(500 | 502 | 503 | 504) => AiError::Busy,
         _ if bad_key => AiError::BadKey,
         _ if quota => AiError::Quota,

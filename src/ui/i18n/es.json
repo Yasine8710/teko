@@ -962,6 +962,7 @@
   "eng.mic.none": "No se encontró ningún micrófono. Conecta uno y vuelve a intentarlo.",
   "eng.mic.blocked": "Teko no puede usar el micrófono. Activa el acceso al micrófono en Configuración de Windows > Privacidad.",
   "eng.mic.muted": "Tu micrófono está silenciado en Windows. Actívalo en Configuración > Sistema > Sonido > Entrada, o con la tecla de micrófono del teclado.",
+  "eng.quota.local_voice": "Para la voz, el motor de voz gratuito de este PC no tiene límite: Ajustes > Voz.",
   "eng.win.keys_denied": "Windows no me dejó pulsar teclas allí.",
   "eng.win.lock_failed": "Windows no bloqueó el PC.",
   "eng.win.no_window": "No hay ninguna ventana a la que hacerle eso.",

@@ -541,3 +541,6 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 
 ## Quota says when it comes back (#191)
 - [ ] Use up the free Gemini quota (or wait for a per-minute 429): Ask, chat and voice say "You used today's free AI. It comes back at HH:MM." in local time and in the UI language; for voice without the local engine, the line points to Settings > Voice.
+
+## Install a voice prompt (#190)
+- [ ] Pick Arabic (or any language with no Windows voice) and read an answer aloud: the bubble says Windows has no Arabic voice, once per Teko start; Install a voice opens Windows Settings > Speech. Read aloud with Ctrl+Alt+R and no bubble: one Windows notification says the same.

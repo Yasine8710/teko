@@ -116,8 +116,24 @@ function addKeyButton() {
   return b;
 }
 
+/** No Windows voice for the language that was read (#190): name it, offer Windows' speech page. */
+function noVoice(lang) {
+  const b = document.createElement("button");
+  b.className = "btn primary";
+  b.style.paddingInlineEnd = "12px";
+  b.textContent = t("button.install_voice");
+  b.addEventListener("click", () => invoke("open_target", { kind: "speech" }));
+  notice("err.no_voice", "oops", b);
+  let language = lang;
+  try {
+    language = new Intl.DisplayNames([document.documentElement.lang || "en"], { type: "language" }).of(lang) || lang;
+  } catch {}
+  $("notice-text").textContent = t("err.no_voice", { language });
+}
+
 function showNotice(code) {
   if (code === "no_key") notice("err.no_key", "oops", addKeyButton());
+  else if (typeof code === "string" && code.startsWith("no_voice:")) noVoice(code.slice(9));
   else if (code === "shot_copied" || code === "shot_saved") notice(`err.${code}`, "ok");
   else if (code) notice(`err.${code}`);
   else notice(null);

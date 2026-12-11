@@ -424,6 +424,15 @@ def test_screenshot_and_screen_text_start_their_pickers_from_the_ring(browser, b
         assert b.calls("run_action") == []
 
 
+def test_a_missing_windows_voice_names_the_language_and_opens_speech_settings(browser, base):
+    b = Bubble(browser, base, text_state())
+    b.emit("bubble://notice", "no_voice:ar")
+    b.page.wait_for_selector(".notice.on")
+    assert "Windows has no Arabic voice" in b.page.inner_text("#notice-text")
+    b.page.click("#notice button")
+    assert b.calls("open_target") == [{"kind": "speech"}]
+
+
 def test_a_copied_screenshot_says_so_without_the_ring(browser, base):
     b = Bubble(browser, base, ask_state(notice="shot_copied"))
     b.page.wait_for_selector(".notice.on.ok")

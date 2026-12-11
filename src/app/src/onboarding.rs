@@ -119,6 +119,7 @@ fn target(kind: &str) -> Option<&'static str> {
     match kind {
         "aistudio" => Some("https://aistudio.google.com/app/apikey"),
         "mic" => Some("ms-settings:privacy-microphone"),
+        "speech" => Some("ms-settings:speech"),
         _ => None,
     }
 }

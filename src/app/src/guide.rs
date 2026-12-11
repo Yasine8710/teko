@@ -456,6 +456,8 @@ fn drive(
     STEPS.lock().unwrap_or_else(|e| e.into_inner()).clear();
     // Free: what was opened this run, and how often the AI asked to open one of them again.
     let mut opens = guide::Opens::default();
+    // Ask: how many times the screen was checked before "done" (#226).
+    let mut checks = 0u8;
     // The same click or typing again on a screen that did not change: the AI is told once, then
     // Teko stops.
     let (mut last, mut stuck): (Option<String>, Option<String>) = (None, None);
@@ -492,7 +494,15 @@ fn drive(
                     let seen = Arc::new(read_window(h, pic));
                     if let Some(mut c) = carry.take() {
                         match d.planned_rest(&mut c) {
-                            Ok(more) => pending.extend(more),
+                            // Every step of a "done" reply ran: check the screen, not plan again.
+                            Ok((more, true)) if more.is_empty() && pending.is_empty() && free => {
+                                if let Some(end) =
+                                    d.finish(cfg, goal, &mut done, &mut checks, Some(&seen), target)
+                                {
+                                    return end;
+                                }
+                            }
+                            Ok((more, _)) => pending.extend(more),
                             Err(end) => return end,
                         }
                     }
@@ -814,11 +824,14 @@ fn drive(
             }
         };
         if finished == Some(true) {
-            sfx::play(app, Sfx::AllDone);
-            if d.free {
-                *LAST_DONE.lock().unwrap_or_else(|e| e.into_inner()) = done.clone();
+            if !free {
+                sfx::play(app, Sfx::AllDone);
+                return End::Done;
             }
-            return End::Done;
+            if let Some(end) = d.finish(cfg, goal, &mut done, &mut checks, None, target) {
+                return end;
+            }
+            continue;
         }
         if finished.is_none() {
             // The screen changed mid-answer: the rest of it may plan the new screen.
@@ -910,15 +923,58 @@ impl Drive<'_> {
 
     /// The rest of a look whose screen changed under it: the steps it planned for the new
     /// screen (named, not numbered), once it has ended.
-    fn planned_rest(&mut self, f: &mut Feed) -> Result<Vec<Step>, End> {
+    /// The rest of a reply: the steps it planned for the new screen, and whether it said done.
+    fn planned_rest(&mut self, f: &mut Feed) -> Result<(Vec<Step>, bool), End> {
         let mut out = Vec::new();
         loop {
             match self.next(f)? {
                 Msg::Step(st) if st.expect.is_some() => out.push(st),
                 Msg::Step(_) | Msg::Seen(_) => {}
-                Msg::End(_) => return Ok(out),
+                Msg::End(fin) => return Ok((out, fin == Ok(true))),
             }
         }
+    }
+
+    /// Ask, the AI says done (#226): one look checks the screen shows it. Some(Done) when it
+    /// does (or the checks are used up, or the check cannot be read); None, with what is missing
+    /// added to `done`, when the job goes on.
+    fn finish(
+        &mut self,
+        cfg: &teko_ai::ProviderConfig,
+        goal: &str,
+        done: &mut Vec<String>,
+        checks: &mut u8,
+        seen: Option<&Arc<Seen>>,
+        target: isize,
+    ) -> Option<End> {
+        if !done.is_empty() && *checks < guide::MAX_CHECKS {
+            *checks += 1;
+            self.thinking();
+            let started = Instant::now();
+            let seen = seen.cloned().unwrap_or_else(|| {
+                let h = match foreground::get() {
+                    0 => target,
+                    h => h,
+                };
+                Arc::new(read_window(h, false))
+            });
+            let verdict = check_done(cfg, goal, done, &seen);
+            log(&format!(
+                "guide: done check took {} ms, finished={}",
+                started.elapsed().as_millis(),
+                verdict.is_ok()
+            ));
+            if let Some(end) = self.check() {
+                return Some(end);
+            }
+            if let Err(missing) = verdict {
+                push_done(done, guide::not_finished(&missing));
+                return None;
+            }
+        }
+        sfx::play(self.app, Sfx::AllDone);
+        *LAST_DONE.lock().unwrap_or_else(|e| e.into_inner()) = done.clone();
+        Some(End::Done)
     }
 
     /// Waits `ms` while still noticing Esc, the mouse and newer runs.
@@ -1377,6 +1433,32 @@ impl Feed {
 /// Asks the AI for the next steps, one more try when the answer cannot be read. Do it for me
 /// (`doing`) hands each step to `on_step` as soon as it is written; Show me after the whole
 /// reply. Returns whether the goal is reached.
+/// Ask (#226): asks the AI whether the screen shows `goal` carried out. Err(what is missing)
+/// only on a clear no; a check that fails or cannot be read lets "done" stand.
+fn check_done(
+    cfg: &teko_ai::ProviderConfig,
+    goal: &str,
+    done: &[String],
+    seen: &Seen,
+) -> Result<(), String> {
+    let prompt = guide::prompt_check(goal, done, &seen.title, &seen.els);
+    let mut req = ai_request(guide::SYSTEM_CHECK.to_string(), prompt);
+    if let (Some(png), Some(m)) = (seen.pic.clone(), req.messages.last_mut()) {
+        m.content.push(Part::Image {
+            mime: "image/png".into(),
+            data_b64: crate::chat::base64(&png),
+        });
+    }
+    let token = CancellationToken::new();
+    let text = tauri::async_runtime::block_on(stream_resilient(cfg, &req, &token, |_| {}))
+        .map(|a| a.text)
+        .map_err(|e| log(&format!("guide: done check failed: {e:?}")));
+    match text.ok().as_deref().and_then(guide::parse_check) {
+        Some(Err(missing)) => Err(missing),
+        _ => Ok(()),
+    }
+}
+
 fn ask(
     cfg: &teko_ai::ProviderConfig,
     prompt: &str,
@@ -1882,6 +1964,58 @@ mod tests {
             first.act
         );
         assert_eq!(first.target, Some(4), "the first video");
+
+        // 6. #226: the done check: yes on the results page, no on an empty new tab.
+        let seen = |title: &str, els: Vec<super::Element>| super::Seen {
+            h: 0,
+            title: title.into(),
+            frame: None,
+            els,
+            pic: None,
+        };
+        let did = [guide::done_open(
+            "Opening YouTube",
+            "https://www.youtube.com/results?search_query=MrBeast",
+        )];
+        let yes = super::check_done(
+            &owner_cfg(),
+            "open YouTube and search for MrBeast",
+            &did,
+            &seen("MrBeast - YouTube - Google Chrome", youtube_results()),
+        );
+        eprintln!("6: {yes:?}");
+        assert_eq!(yes, Ok(()));
+        let did = [
+            guide::done_open("Opening Spotify", "Spotify"),
+            "Typing lofi".to_string(),
+        ];
+        let no = super::check_done(
+            &owner_cfg(),
+            "open Spotify and play lofi",
+            &did,
+            &seen(
+                "Untitled - Notepad",
+                vec![el(1, "MenuItem", "File"), el(2, "MenuItem", "Edit")],
+            ),
+        );
+        eprintln!("6b: {no:?}");
+        assert!(
+            no.is_err(),
+            "lofi typed into Notepad is not Spotify playing"
+        );
+        // 6c. Opened, but the browser is not in front yet: still finished (no reopen loop).
+        let did = [guide::done_open(
+            "Opening YouTube",
+            "https://www.youtube.com/results?search_query=MrBeast",
+        )];
+        let behind = super::check_done(
+            &owner_cfg(),
+            "open YouTube and search for MrBeast",
+            &did,
+            &seen("Inbox - Outlook", vec![el(1, "Button", "New mail")]),
+        );
+        eprintln!("6c: {behind:?}");
+        assert_eq!(behind, Ok(()));
 
         // 5. #225: a mixed order: a command part for the volume, and its own steps for the rest.
         let desk = [el(1, "ListItem", "Recycle Bin")];

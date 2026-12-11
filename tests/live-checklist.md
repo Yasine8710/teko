@@ -470,6 +470,7 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Moving the mouse or Esc stops Teko at once. A bank, PayPal or sign-in page stays yours: Teko points and waits.
 - [ ] 0.31.1: after you press Enter in Ask, Teko's first move comes in about 1 s ("Looking at your screen" barely shows). Ask "summarize this page" on a web page: Teko takes one extra look with a picture (a few seconds) and answers.
 - [ ] Repeat-open fix: Ask (typed, then by voice) "open YouTube and search for MrBeast" 3 times in a row, and once more while the browser is minimized: each time exactly ONE new tab with the results, never 2 or more. teko.log shows at most one "guide: same open again" line per run.
+- [ ] Follow-ups (#223): Ask "open YouTube and search for MrBeast", then within 10 min Ask "play the first one": Teko clicks the first video on the open page, no new search or tab. Then Ask "what is the capital of Peru?", then "and its population?": the second answer is about Lima/Peru. Restart Teko: "play the first one" no longer knows the old job.
 
 ## Voice reminders (0.35.0, #120)
 - [ ] Say "remind me to drink water in 2 minutes": the card says "I'll remind you: drink water in 2 min"; 2 minutes later a chime, Kumo reacts, a Windows notification "Teko reminder".

@@ -109,6 +109,45 @@ pub fn begin_free(app: &AppHandle, target: isize, goal: String, reply: u64) {
 
 /// The steps of the last Ask job that reached its goal, for "save that as a routine" (#124).
 static LAST_DONE: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+/// The steps of the Ask job running now, kept however it ends (#223).
+static STEPS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// The last Ask job, for follow-ups in the next order (#223). Memory only: gone on restart.
+static JOB: Mutex<Option<guide::LastJob>> = Mutex::new(None);
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
+/// A step of the Ask job is done: the run's list and the job's copy both get it.
+fn push_done(done: &mut Vec<String>, line: String) {
+    done.push(line);
+    STEPS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone_from(done);
+}
+
+/// Keeps the Ask job that just ended for the next order's follow-ups.
+fn remember_job(goal: &str, answer: Option<String>) {
+    let done = std::mem::take(&mut *STEPS.lock().unwrap_or_else(|e| e.into_inner()));
+    *JOB.lock().unwrap_or_else(|e| e.into_inner()) = Some(guide::LastJob {
+        goal: goal.to_string(),
+        done,
+        answer,
+        window: foreground::title(foreground::get()),
+        at_ms: now_ms(),
+    });
+}
+
+/// The last Ask job as a prompt block, while it is recent.
+fn recalled() -> Option<String> {
+    guide::recall(
+        JOB.lock().unwrap_or_else(|e| e.into_inner()).as_ref(),
+        now_ms(),
+    )
+}
 
 fn start(app: &AppHandle, target: isize, goal: String, mode: Option<Mode>, reply: u64) {
     let id = RUN.fetch_add(1, SeqCst) + 1;
@@ -123,6 +162,9 @@ fn start(app: &AppHandle, target: isize, goal: String, mode: Option<Mode>, reply
             End::Answer(t) => Some((goal.clone(), t.clone())),
             _ => None,
         };
+        if mode == Some(Mode::Free) && !matches!(end, End::Superseded) {
+            remember_job(&goal, answer.as_ref().map(|(_, t)| t.clone()));
+        }
         if matches!(end, End::Answer(_) | End::Command(_) | End::Guide(_))
             && RUN.compare_exchange(id, 0, SeqCst, SeqCst).is_ok()
         {
@@ -369,8 +411,9 @@ fn drive(
     };
     sfx::play(app, Sfx::TakeOn);
     let mut done: Vec<String> = Vec::new();
+    STEPS.lock().unwrap_or_else(|e| e.into_inner()).clear();
     // Free: what was opened this run, and how often the AI asked to open one of them again.
-    let (mut opened, mut reopen): (Vec<String>, u8) = (Vec::new(), 0);
+    let mut opens = guide::Opens::default();
     // The same click or typing again on a screen that did not change: the AI is told once, then
     // Teko stops.
     let (mut last, mut stuck): (Option<String>, Option<String>) = (None, None);
@@ -528,25 +571,26 @@ fn drive(
                     }
                 }
                 (Act::Open(what), _) => {
-                    if opened.iter().any(|o| guide::same_open(o, what)) {
-                        // Opening it again only adds one more tab or window: it is open already.
-                        // The AI is told once; a second time, the order is taken as done.
-                        if reopen > 0 {
+                    // Opening it again only adds one more tab or window: it is open already.
+                    // The AI is told once; a second time, the order is taken as done.
+                    match opens.check(what) {
+                        guide::Reopen::Open => {}
+                        guide::Reopen::Done => {
                             log("guide: same open again, taken as done");
                             break Some(true);
                         }
-                        log("guide: same open again, skipped");
-                        reopen += 1;
-                        stuck = Some(guide::done_open(&step.say, what));
-                        (ahead, carry) = (None, None);
-                        pending.clear();
-                        continue 'rounds;
+                        guide::Reopen::Skip => {
+                            log("guide: same open again, skipped");
+                            stuck = Some(guide::done_open(&step.say, what));
+                            (ahead, carry) = (None, None);
+                            pending.clear();
+                            continue 'rounds;
+                        }
                     }
                     d.show(n, step, None, frame, anchor.unwrap_or((0, 0)));
                     if let Err(e) = control::open(what) {
                         return End::Notice(e);
                     }
-                    opened.push(what.clone());
                 }
                 (Act::Type { text, .. }, None) if free => {
                     // No box named: type where the cursor already is.
@@ -643,7 +687,7 @@ fn drive(
                                 }
                                 Wait::Superseded => return End::Superseded,
                             }
-                            done.push(step.say.clone());
+                            push_done(&mut done, step.say.clone());
                             break None; // the person's click changes the screen
                         }
                         Allowed::AskFirst => {
@@ -685,10 +729,13 @@ fn drive(
                     }
                 }
             }
-            done.push(match &step.act {
-                Act::Open(what) => guide::done_open(&step.say, what),
-                _ => step.say.clone(),
-            });
+            push_done(
+                &mut done,
+                match &step.act {
+                    Act::Open(what) => guide::done_open(&step.say, what),
+                    _ => step.say.clone(),
+                },
+            );
             if guide::looks_again(el.as_ref(), &step.act) {
                 match before {
                     Some(b) => settle(b, &step.act),
@@ -1170,14 +1217,26 @@ impl Feed {
                 })
             });
             let _ = tx.send(Msg::Seen(seen.clone()));
-            let prompt = guide::prompt_do(
-                &goal,
-                &lang,
-                &seen.title,
-                &shown,
-                stuck.as_deref(),
-                &seen.els,
-            );
+            let prompt = if free {
+                guide::prompt_free(
+                    &goal,
+                    &lang,
+                    &seen.title,
+                    &shown,
+                    stuck.as_deref(),
+                    recalled().as_deref(),
+                    &seen.els,
+                )
+            } else {
+                guide::prompt_do(
+                    &goal,
+                    &lang,
+                    &seen.title,
+                    &shown,
+                    stuck.as_deref(),
+                    &seen.els,
+                )
+            };
             let end = ask(
                 &cfg,
                 &prompt,
@@ -1589,5 +1648,158 @@ fn wait(id: u64, el: Option<&Element>, due: Option<Duration>) -> Wait {
             return Wait::TimedOut;
         }
         std::thread::sleep(Duration::from_millis(30));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn an_ask_job_that_ended_is_recalled_by_the_next_order() {
+        super::STEPS.lock().unwrap().clear();
+        let mut done = Vec::new();
+        super::push_done(
+            &mut done,
+            "Opening YouTube (opened https://www.youtube.com/results?search_query=mrbeast)".into(),
+        );
+        super::remember_job("open YouTube and search MrBeast", None);
+        let r = super::recalled().expect("a job that just ended is recalled");
+        assert!(r.contains("Order: open YouTube and search MrBeast"), "{r}");
+        assert!(r.contains("search_query=mrbeast"), "{r}");
+        assert!(
+            super::STEPS.lock().unwrap().is_empty(),
+            "the next job starts with no steps"
+        );
+    }
+    fn el(id: u32, kind: &str, name: &str) -> super::Element {
+        super::Element {
+            id,
+            name: name.into(),
+            kind: kind.into(),
+            x: 100,
+            y: 100 + 60 * id as i32,
+            w: 400,
+            h: 40,
+        }
+    }
+
+    /// The owner's own provider, key and model, as the installed Teko uses them.
+    fn owner_cfg() -> teko_ai::ProviderConfig {
+        let path = std::path::PathBuf::from(std::env::var("APPDATA").unwrap())
+            .join("Teko")
+            .join("settings.json");
+        crate::bubble::ai_config(&teko_core::settings::load(&path)).expect("a key in Teko")
+    }
+
+    /// One Ask look against the real AI: the steps it gives and whether it said done.
+    fn look_free(prompt: &str, els: &[super::Element]) -> (Vec<super::Step>, bool) {
+        let mut steps = Vec::new();
+        let done = super::ask(&owner_cfg(), prompt, els, None, true, true, &mut |st| {
+            steps.push(st)
+        })
+        .expect("the AI answered");
+        (steps, done)
+    }
+
+    fn youtube_results() -> Vec<super::Element> {
+        vec![
+            el(1, "Edit", "Search"),
+            el(2, "Button", "Search"),
+            el(3, "Hyperlink", "MrBeast"),
+            el(4, "Hyperlink", "$1 vs $1,000,000,000 Yacht!"),
+            el(5, "Hyperlink", "I Survived 7 Days In An Abandoned City"),
+            el(6, "Hyperlink", "Ages 1 - 100 Decide Who Wins $250,000"),
+        ]
+    }
+
+    /// Live (#220 #223): run with `cargo test -p teko --bin teko ask_live -- --ignored --nocapture`.
+    /// Sends three made-up Ask looks to the owner's AI (no personal data) and checks the steps.
+    #[test]
+    #[ignore]
+    fn ask_live_follow_up_and_open_once() {
+        use super::{guide, Act};
+        // 1. First order: one open of the results page, and done in the same answer.
+        let (steps, done) = look_free(
+            &guide::prompt_free(
+                "open YouTube and search for MrBeast",
+                "en",
+                "New Tab - Google Chrome",
+                &[],
+                None,
+                None,
+                &[el(1, "Edit", "Address and search bar")],
+            ),
+            &[el(1, "Edit", "Address and search bar")],
+        );
+        let opens = steps
+            .iter()
+            .filter(|s| matches!(s.act, Act::Open(_)))
+            .count();
+        eprintln!(
+            "1: {:?} done={done}",
+            steps.iter().map(|s| &s.act).collect::<Vec<_>>()
+        );
+        assert_eq!(opens, 1, "one open");
+        assert!(done, "the open is the whole order: done at once");
+
+        // 2. The page did not show yet (still on the old window): no second open.
+        let opened = guide::done_open(
+            "Opening YouTube",
+            "https://www.youtube.com/results?search_query=MrBeast",
+        );
+        let (steps, done) = look_free(
+            &guide::prompt_free(
+                "open YouTube and search for MrBeast",
+                "en",
+                "New Tab - Google Chrome",
+                &[opened],
+                None,
+                None,
+                &[el(1, "Edit", "Address and search bar")],
+            ),
+            &[el(1, "Edit", "Address and search bar")],
+        );
+        eprintln!(
+            "2: {:?} done={done}",
+            steps.iter().map(|s| &s.act).collect::<Vec<_>>()
+        );
+        // The AI still asks again now and then (1 in 5 runs on 2026-12-11): `Opens` skips it.
+
+        // 3. Follow-up with the last job recalled: plays a video on the open page, no new search.
+        let job = guide::LastJob {
+            goal: "open YouTube and search for MrBeast".into(),
+            done: vec![guide::done_open(
+                "Opening YouTube",
+                "https://www.youtube.com/results?search_query=MrBeast",
+            )],
+            answer: None,
+            window: "MrBeast - YouTube - Google Chrome".into(),
+            at_ms: 1_000,
+        };
+        let recall = guide::recall(Some(&job), 61_000);
+        let els = youtube_results();
+        let (steps, done) = look_free(
+            &guide::prompt_free(
+                "play the first one",
+                "en",
+                "MrBeast - YouTube - Google Chrome",
+                &[],
+                None,
+                recall.as_deref(),
+                &els,
+            ),
+            &els,
+        );
+        eprintln!(
+            "3: {:?} {:?} done={done}",
+            steps.iter().map(|s| &s.act).collect::<Vec<_>>(),
+            steps.iter().map(|s| s.target).collect::<Vec<_>>()
+        );
+        let first = steps.first().expect("a step");
+        assert!(
+            matches!(first.act, Act::Click),
+            "clicks a video: {:?}",
+            first.act
+        );
+        assert_eq!(first.target, Some(4), "the first video");
     }
 }

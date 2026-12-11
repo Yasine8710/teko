@@ -109,6 +109,8 @@ pub fn begin_free(app: &AppHandle, target: isize, goal: String, reply: u64) {
 static LAST_DONE: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 /// The steps of the Ask job running now, kept however it ends (#223).
 static STEPS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// The web pages read in the Ask job running now (address, text), for its next looks (#227).
+static READ: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
 /// The last Ask job, for follow-ups in the next order (#223). Memory only: gone on restart.
 static JOB: Mutex<Option<guide::LastJob>> = Mutex::new(None);
 
@@ -454,6 +456,7 @@ fn drive(
     sfx::play(app, Sfx::TakeOn);
     let mut done: Vec<String> = Vec::new();
     STEPS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    READ.lock().unwrap_or_else(|e| e.into_inner()).clear();
     // Free: what was opened this run, and how often the AI asked to open one of them again.
     let mut opens = guide::Opens::default();
     // Ask: how many times the screen was checked before "done" (#226).
@@ -669,6 +672,22 @@ fn drive(
                         pending.clear();
                         continue 'rounds;
                     }
+                }
+                (Act::Read(url), _) => {
+                    // Read, not shown: the page's text goes to the next look (#227).
+                    d.show(n, step, None, frame, anchor.unwrap_or((0, 0)));
+                    let got = tauri::async_runtime::block_on(teko_ai::web::fetch(url));
+                    log(&format!("guide: read a page ok={}", got.is_ok()));
+                    line = Some(match got {
+                        Ok(p) => {
+                            let l = format!("{} (read {}: its text is below)", step.say, p.url);
+                            READ.lock()
+                                .unwrap_or_else(|e| e.into_inner())
+                                .push((p.url, p.text));
+                            l
+                        }
+                        Err(why) => format!("{} (could not read {url}: {why})", step.say),
+                    });
                 }
                 (Act::Type { text, .. }, None) if free => {
                     // No box named: type where the cursor already is.
@@ -1352,8 +1371,9 @@ impl Feed {
                     &shown,
                     stuck.as_deref(),
                     Some(&format!(
-                        "{}{}",
+                        "{}{}{}",
                         recalled().unwrap_or_default(),
+                        guide::read_block(&READ.lock().unwrap_or_else(|e| e.into_inner())),
                         wins.and_then(|t| t.join().ok())
                             .map(|w| guide::windows_block(
                                 &w.into_iter().map(|(_, w)| w).collect::<Vec<_>>()
@@ -1553,7 +1573,7 @@ enum Wait {
 /// title in front (up to 4 s after opening something, 400 ms after a click or key), then a
 /// moment for it to draw. A scroll only needs the page to stop moving.
 fn settle(before: (isize, String), act: &Act) {
-    if matches!(act, Act::Look) {
+    if matches!(act, Act::Look | Act::Read(_)) {
         return;
     }
     if matches!(act, Act::Scroll(_)) {
@@ -1874,11 +1894,11 @@ mod tests {
         ]
     }
 
-    /// Live (#220 #223): run with `cargo test -p teko --bin teko ask_live -- --ignored --nocapture`.
-    /// Sends three made-up Ask looks to the owner's AI (no personal data) and checks the steps.
+    /// Live probes on the owner's provider and model (synthetic prompts, no personal data):
+    /// `cargo test -p teko --bin teko ask_live -- --ignored --nocapture --test-threads=1`.
     #[test]
     #[ignore]
-    fn ask_live_follow_up_and_open_once() {
+    fn ask_live_open() {
         use super::{guide, Act};
         // 1. First order: one open of the results page, and done in the same answer.
         let (steps, done) = look_free(
@@ -1926,7 +1946,12 @@ mod tests {
             steps.iter().map(|s| &s.act).collect::<Vec<_>>()
         );
         // The AI still asks again now and then (1 in 5 runs on 2026-12-11): `Opens` skips it.
+    }
 
+    #[test]
+    #[ignore]
+    fn ask_live_follow_up() {
+        use super::{guide, Act};
         // 3. Follow-up with the last job recalled: plays a video on the open page, no new search.
         let job = guide::LastJob {
             goal: "open YouTube and search for MrBeast".into(),
@@ -1964,7 +1989,70 @@ mod tests {
             first.act
         );
         assert_eq!(first.target, Some(4), "the first video");
+    }
 
+    #[test]
+    #[ignore]
+    fn ask_live_read() {
+        use super::{guide, Act};
+        // 7. #227: a question that needs the web: read steps (really fetched), then an answer
+        // from the pages with the address.
+        let desk = [el(1, "ListItem", "Recycle Bin")];
+        let q = "what is the population of Lima, Peru? look it up";
+        let (mut did, mut pages): (Vec<String>, Vec<(String, String)>) = (Vec::new(), Vec::new());
+        let mut answer = None;
+        for round in 0..5 {
+            let ctx = guide::read_block(&pages);
+            let (steps, _) = look_free(
+                &guide::prompt_free(
+                    q,
+                    "en",
+                    "Desktop",
+                    &did,
+                    None,
+                    Some(&ctx).filter(|c| !c.is_empty()).map(String::as_str),
+                    &desk,
+                ),
+                &desk,
+            );
+            eprintln!(
+                "7.{round}: {:?}",
+                steps.iter().map(|s| s.act.label()).collect::<Vec<_>>()
+            );
+            match steps.first().map(|s| &s.act) {
+                Some(Act::Read(url)) => {
+                    let got = tauri::async_runtime::block_on(teko_ai::web::fetch(url));
+                    eprintln!("   read ok={}", got.is_ok());
+                    match got {
+                        Ok(p) => {
+                            did.push(format!("Reading (read {}: its text is below)", p.url));
+                            pages.push((p.url, p.text));
+                        }
+                        Err(why) => did.push(format!("Reading (could not read {url}: {why})")),
+                    }
+                }
+                Some(Act::Answer(a)) => {
+                    answer = Some(a.clone());
+                    break;
+                }
+                other => panic!("read or answer, got {other:?}"),
+            }
+        }
+        let a = answer.expect("answers within 5 looks");
+        eprintln!(
+            "7: answer has a number {} and a link {}",
+            a.contains("million") || a.chars().any(|c| c.is_ascii_digit()),
+            a.contains("http")
+        );
+        assert!(!pages.is_empty(), "it read the web");
+        assert!(a.chars().any(|c| c.is_ascii_digit()), "{a}");
+        assert!(a.contains("http"), "cites the page: {a}");
+    }
+
+    #[test]
+    #[ignore]
+    fn ask_live_check() {
+        use super::guide;
         // 6. #226: the done check: yes on the results page, no on an empty new tab.
         let seen = |title: &str, els: Vec<super::Element>| super::Seen {
             h: 0,
@@ -2016,7 +2104,12 @@ mod tests {
         );
         eprintln!("6c: {behind:?}");
         assert_eq!(behind, Ok(()));
+    }
 
+    #[test]
+    #[ignore]
+    fn ask_live_mixed() {
+        use super::{guide, Act};
         // 5. #225: a mixed order: a command part for the volume, and its own steps for the rest.
         let desk = [el(1, "ListItem", "Recycle Bin")];
         let order = "set the volume to 30, then open Spotify and play lofi";
@@ -2057,7 +2150,12 @@ mod tests {
                 .any(|s| matches!(&s.act, Act::Open(w) if w.to_lowercase().contains("spotify"))),
             "opens Spotify"
         );
+    }
 
+    #[test]
+    #[ignore]
+    fn ask_live_switch() {
+        use super::{guide, Act};
         // 4. #224: the video is open in a background Chrome tab: switch to it, never open it.
         let wins = guide::windows_block(&[
             guide::OpenWin {

@@ -12,6 +12,7 @@ pub mod quota;
 pub mod speech;
 #[cfg(test)]
 mod tests;
+pub mod web;
 mod wire;
 
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);

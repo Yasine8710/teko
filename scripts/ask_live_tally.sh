@@ -1,4 +1,4 @@
-# Runs each Ask live probe N times on the owner's provider and prints pass counts. Usage: WT=<worktree under .wt> bash scripts/ask_live_tally.sh 5
+# Runs each Ask live probe N times on the owner's provider and prints pass counts. Usage: bash scripts/ask_live_tally.sh 5 (TESTS="open read" to pick).
 cd "$(dirname "$0")/../src"
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-target}
 for t in ${TESTS:-open follow_up switch mixed check read}; do

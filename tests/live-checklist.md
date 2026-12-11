@@ -33,7 +33,6 @@ Run by the owner on their PC. Tick only after seeing it work. v1.0.0 ships only 
 - [ ] Quit Teko and start it again: the chats are still there. Search finds a word from an old message and highlights it.
 - [ ] Rename, delete one chat, and "Delete all history" (two clicks) work. Settings > Privacy > Delete history does the same.
 - [ ] Paste an image (Ctrl+V), drop a .txt file and a PNG on the window: chips appear and the answer uses them. A .exe is refused with a plain message.
-- [ ] Screenshot button: the chat hides for a moment, the picture is attached, nothing is sent until you press Send.
 - [ ] Model picker: the list shows real models; picking one for a chat sticks after a restart. Switching provider in Settings does not send an old model to the new provider.
 - [ ] Select text in any app, ask or Fix, then "Continue in chat": the chat opens on a new thread with your request and Teko's answer.
 - [ ] With no key saved, sending shows "Teko needs your AI key" with an Add key button that opens Settings.
@@ -73,13 +72,13 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Select a few sentences, Ctrl+Alt+R: it reads in the provider voice, Esc stops it at once. Read a long paragraph: no gap between the pieces.
 - [ ] Turn the internet off (or use a wrong key) and read aloud: it reads with the Windows voice and, with the bubble open, says why.
 - [ ] Provider set to Claude or Ollama: Voice says it has no voices yet and Windows is used. With OpenAI: the OpenAI voice works (OpenAI ends this service on 2027-01-06).
-- [ ] Settings > Pebble > Sound effects: on by default. "Play a sound" plays at the slider's volume. Off: nothing plays anywhere. Listen for each: Pebble flying in, menu opening, moving, picking, answer arriving, Replace, Copy, an error, closing, hold-to-talk start and stop, read-aloud start and stop, screen area captured, chat send and reply. Say which sound you dislike or cannot hear.
+- [ ] Settings > Kumo > Sound effects: on by default. "Play a sound" plays at the slider's volume. Off: nothing plays anywhere. Listen for each: Pebble flying in, menu opening, moving, picking, answer arriving, Replace, Copy, an error, closing, hold-to-talk start and stop, read-aloud start and stop, screen area captured, chat send and reply. Say which sound you dislike or cannot hear.
 - [ ] The sounds never click, never play twice for one action, and stay quiet when the switch is off.
 
 ## Pebble's life (personalities, moves, effects)
-- [x] Settings > Pebble: Pebble's personality is Playful by default. In the corner Pebble floats gently, blinks every few seconds (sometimes twice), looks around and tilts its head, and does a small move every ten seconds or so.
+- [x] Settings > Kumo: Pebble's personality is Playful by default. In the corner Pebble floats gently, blinks every few seconds (sometimes twice), looks around and tilts its head, and does a small move every ten seconds or so.
 - [x] Move the pointer near Pebble: its eyes follow and it tilts toward you. Click it: it reacts (giggle, hop, wink or wiggle). Click it five times fast: it gets dizzy. Leave the pointer away for 15 seconds then come back: it waves.
-- [x] Settings > Pebble > Show me: press each move, face, hobby and "When Teko does something" button. All 37 play; hearts, notes, sparkles, a bubble, a butterfly, sweat, zz and the rest appear above Pebble and disappear. Nothing is left on screen afterwards, and clicks pass through the effects to the app underneath.
+- [x] Settings > Kumo > Show me: press each move, face, hobby and "When Teko does something" button. All 37 play; hearts, notes, sparkles, a bubble, a butterfly, sweat, zz and the rest appear above Pebble and disappear. Nothing is left on screen afterwards, and clicks pass through the effects to the app underneath.
 - [x] Switch personality: Calm (blinks only, as before), Lively, Curious (follows the pointer anywhere), Sleepy, Showtime. Open "Switch each behaviour on or off" and untick one: the personality becomes "Your own" and that behaviour stops.
 - [x] Teko reactions: an answer arrives (hearts and a hop), an error (sad shiver), thinking (eyes circle), hold-to-talk (big eyes, leans), reading aloud (notes, sways), Copy (nod), screen area (wink).
 - [x] Time of day (uses the PC clock): late evening and night give heavy eyelids and more yawns; the first morning start gives a stretch.
@@ -162,12 +161,12 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Ring menu (Ctrl+Alt+Space) shows Finder before Ask, with or without a selection; choosing it opens Finder.
 - [ ] A file in OneDrive and one in Desktop are both found; a file in AppData is not.
 
-## Mascots (Settings > Pebble > Mascot)
+## Mascots (Settings > Kumo > Mascot)
 - [ ] Pick Sprout, Nova, Mochi in turn: Pebble's window changes at once, no restart, position and size stay.
 - [ ] Each one on a bright and a dark wallpaper: no see-through body (Mochi is solid dark with a chalk outline).
 - [ ] Call it with the hotkey: it flies to the cursor, squashes on landing, eyes look at the cursor (Nova looks one pixel step at a time).
 - [ ] Ask, wait for an answer, break a request (Oops), idle until it sleeps: every mood has its own face and extra.
-- [ ] Settings > Pebble > Show me: every move plays for all four (hearts, stars, dizzy, wink).
+- [ ] Settings > Kumo > Show me: every move plays for all four (hearts, stars, dizzy, wink).
 - [ ] Restart Teko: the pick is kept. Quit and edit settings.json to "pebble_mascot":"zzz": Pebble shows, no crash.
 
 ## Brook downloads (#53, Ctrl+Alt+J, Settings > Brook)
@@ -202,7 +201,7 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Hold the shortcut: Pebble listens, waves pulse with your voice; release: it thinks.
 - [ ] Leave Teko and Pebble alone for 10 minutes with the bubble closed: Pebble falls asleep (sleeping face). Press the shortcut: it wakes at once and the bubble opens.
 - [ ] Read aloud: Pebble reacts when the voice starts, back to idle when it ends.
-- [ ] Settings > Pebble > Show Pebble off: no sleeping or reactions appear anywhere.
+- [ ] Settings > Kumo > Show Pebble off: no sleeping or reactions appear anywhere.
 
 ## Dictation (#41)
 - [ ] Click into Notepad, hold Ctrl+Alt+M, say "um so this is a test", let go: "So this is a test." is typed at the cursor. The clipboard you had before is back after.
@@ -244,15 +243,15 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Tap the shortcut with nothing selected, click Screen (or Alt+S): the screen dims at once and you can drag. (It used to hang: the picker windows were built on the main thread.) Do the same from the ring: Screenshot and Screen text.
 - [ ] Ctrl+Alt+Q opens the chat; Ctrl+Alt+Q again (chat in front) hides it. If the chat is open behind another window, Ctrl+Alt+Q raises it.
 
-## Guide: show me how (0.12.0)
-- [ ] Unmute the mic. Open Windows Settings. Press Ctrl+Alt+G and say "show me how to change the wallpaper". A curve is drawn from your cursor to a control, a ring pulses on it, a tip card says what to click, and Pebble sits beside it.
+## Guide: show me how
+- [ ] Unmute the mic. Open Windows Settings. Press Ctrl+Alt+G and say "show me how to change the wallpaper". Kumo flies to a control, a ring pulses on it and a tip card says what to click.
 - [ ] Click the ringed control yourself: the next step appears (Teko looks at the new screen each time). Teko never clicks or types for you.
 - [ ] Esc stops the guide at any step. Do nothing for 90 s: it says it stopped waiting.
 - [ ] Ask for a tutorial: "teach me how to use Excel pivot tables". It points at controls in the window in front; if the program is not open, it should say what to open first.
 - [ ] Settings > Voice > Show me how: off, then ask "how do I ...": Teko says Guide is off. On with "Read Guide steps aloud": each step is also spoken.
 - [ ] Two monitors: the overlay appears on the screen where the control is, lined up with it. At 125%/150% scale the ring still sits on the control.
 - [ ] Password fields are never pointed at and never sent. The log (%APPDATA%\Teko\teko.log) has no goal text or control names.
-- [ ] Reduced motion (Windows: animation effects off): the line appears at once, the ring does not pulse.
+- [ ] Reduced motion (Windows: animation effects off): Kumo jumps to the control at once, the ring does not pulse.
 - [ ] Known live check done in dev (2026-11-26, no voice): from Settings, goal "switch Teko to the dark theme" ringed the Dark button.
 
 ## Guide: Show me, or Do it for me (2026-11-27)
@@ -374,8 +373,7 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Drag a file from Explorer onto the window and paste a copied picture with Ctrl+V: both land in the tray.
 - [ ] Mic (Gemini): Kumo listens with rings and the bars move with your voice; press send: "Writing it down…", then the voice note is sent and answered; play replays it; "What you said" shows the words.
 - [ ] Trash or Esc while recording throws the note away; with the mic muted in Windows the chat says so.
-- [ ] Close and reopen the chat, open that thread from the clock button: the voice note shows its words, play is greyed out.
-- [ ] Clock button: drawer with New chat, search, your chats, this chat's model, Rename, Delete, Delete all history.
+- [ ] Close and reopen the chat, open that thread from the list on the left: the voice note shows its words, play is greyed out.
 - [ ] Light and dark theme both readable (Settings > Look).
 
 ## Kumo drop (0.22.0)

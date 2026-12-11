@@ -206,6 +206,26 @@ def test_do_it_for_me_frames_the_window_and_lights_the_control_at_once(browser, 
     assert not g.on("#frame"), "the frame goes when Teko is done"
 
 
+def test_a_job_with_parts_shows_its_place_on_the_frame_label(browser, base):
+    # #230, owner's pick D: one line on the frame, "2 of 3 · Open Spotify", with a dot per part.
+    g = Guide(browser, base)
+    plan = {"parts": ["Set the volume to 30", "Open Spotify", "Play lofi"], "part": 2}
+    g.emit("guide://show", {**DRIVE, "style": "comet", "plan": plan})
+    assert g.page.inner_text("#frame-text") == "2 of 3 · Open Spotify"
+    dots = g.page.evaluate("[...document.querySelectorAll('#dots i')].map(d => d.className)")
+    assert dots == ["done", "now", ""], dots
+    g.emit("guide://show", {**DRIVE, "style": "comet", "plan": {**plan, "part": 3}})
+    assert g.page.inner_text("#frame-text") == "3 of 3 · Play lofi"
+    g.page.screenshot(path=str(OUT / "97-guide-plan-line.png"))
+    # A one-part order keeps today's label, without dots.
+    g.emit("guide://show", {**DRIVE, "style": "comet"})
+    assert g.page.inner_text("#frame-text") == "Teko is doing it · Esc to stop"
+    assert not g.page.is_visible("#dots")
+    fr = Guide(browser, base, lang="fr")
+    fr.emit("guide://show", {**DRIVE, "style": "comet", "plan": plan})
+    assert fr.page.inner_text("#frame-text").startswith("2 sur 3"), fr.page.inner_text("#frame-text")
+
+
 def test_a_caption_shows_only_while_its_step_runs(browser, base):
     g = Guide(browser, base)
     g.emit("guide://think", {"at": {"x": 150, "y": 560}, "style": "comet"})

@@ -111,6 +111,30 @@ static LAST_DONE: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new
 static STEPS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// The web pages read in the Ask job running now (address, text), for its next looks (#227).
 static READ: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+/// The plan of the Ask job running now: its parts and the part being worked on (#230).
+static PLAN: Mutex<(Vec<String>, usize)> = Mutex::new((Vec::new(), 0));
+
+/// Takes the plan and part from a reply (or its head while it streams): the first plan stays.
+fn note_plan(reply: &str) {
+    let (parts, part) = guide::plan_of(reply);
+    let mut p = PLAN.lock().unwrap_or_else(|e| e.into_inner());
+    if p.0.is_empty() && !parts.is_empty() {
+        p.0 = parts;
+    }
+    if let Some(n) = part {
+        p.1 = n;
+    }
+}
+
+/// The plan for the overlay's frame label: null for a job without parts.
+fn plan_json() -> Value {
+    let p = PLAN.lock().unwrap_or_else(|e| e.into_inner());
+    if p.0.len() < 2 {
+        return Value::Null;
+    }
+    json!({"parts": p.0, "part": p.1.clamp(1, p.0.len())})
+}
+
 /// The last Ask job, for follow-ups in the next order (#223). Memory only: gone on restart.
 static JOB: Mutex<Option<guide::LastJob>> = Mutex::new(None);
 
@@ -481,6 +505,7 @@ fn drive(
     sfx::play(app, Sfx::TakeOn);
     let mut done: Vec<String> = Vec::new();
     STEPS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    *PLAN.lock().unwrap_or_else(|e| e.into_inner()) = (Vec::new(), 0);
     READ.lock().unwrap_or_else(|e| e.into_inner()).clear();
     // Free: what was opened this run, and how often the AI asked to open one of them again.
     let mut opens = guide::Opens::default();
@@ -1097,6 +1122,7 @@ impl Drive<'_> {
                 "type_ms": guide::type_ms(&step.say),
                 "read": 0,
                 "frame": frame.map_or(Value::Null, |(x, y, w, h)| json!({"x": x - o.x, "y": y - o.y, "w": w, "h": h})),
+                "plan": plan_json(),
             }),
         );
     }
@@ -1565,11 +1591,17 @@ fn ask(
         let token = CancellationToken::new();
         let (mut so_far, mut stream, mut first) =
             (String::new(), guide::StepStream::new(free), None);
+        let mut planned = false;
         let text = tauri::async_runtime::block_on(stream_resilient(cfg, &req, &token, |delta| {
             if !doing {
                 return;
             }
             so_far.push_str(delta);
+            // The plan comes before the steps: the first step's label already shows it (#230).
+            if free && !planned && so_far.contains("\"steps\"") {
+                planned = true;
+                note_plan(&so_far);
+            }
             for st in stream.feed(&so_far, els) {
                 first.get_or_insert_with(|| started.elapsed().as_millis());
                 on_step(st);
@@ -1578,9 +1610,14 @@ fn ask(
         .map(|a| a.text)
         .map_err(|e| {
             log(&format!("guide: AI failed: {e:?}"));
+            #[cfg(test)]
+            eprintln!("AI ERROR: {e:?}");
             teko_core::i18n::t("eng.guide.ai_unreachable")
         })?;
         let sent = stream.taken();
+        if free {
+            note_plan(&text);
+        }
         let read = if free {
             guide::parse_free(&text, els)
         } else if doing {
@@ -1823,6 +1860,7 @@ fn point_at(
                 "frame": frame.map_or(Value::Null, |(x, y, w, h)| json!({
                     "x": x - origin.x, "y": y - origin.y, "w": w, "h": h,
                 })),
+                "plan": plan_json(),
             }),
         )
     };
@@ -1894,6 +1932,25 @@ fn wait(id: u64, el: Option<&Element>, due: Option<Duration>) -> Wait {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_job_plan_is_kept_from_its_first_reply_and_its_part_follows_each_reply() {
+        *super::PLAN.lock().unwrap() = (Vec::new(), 0);
+        assert!(super::plan_json().is_null(), "no plan yet");
+        super::note_plan(
+            r#"{"done":false,"plan":["Set the volume to 30","Open Spotify","Play lofi"],"part":1,"steps":["#,
+        );
+        assert_eq!(super::plan_json()["part"], 1);
+        // A later reply that sends another plan does not replace the first; its part moves on.
+        super::note_plan(r#"{"done":false,"plan":["Other"],"part":2,"steps":[]}"#);
+        let p = super::plan_json();
+        assert_eq!(p["parts"].as_array().unwrap().len(), 3);
+        assert_eq!(p["part"], 2);
+        super::note_plan(r#"{"done":false,"part":9,"steps":[]}"#);
+        assert_eq!(super::plan_json()["part"], 3, "clamped to the parts");
+        *super::PLAN.lock().unwrap() = (vec!["One".into()], 1);
+        assert!(super::plan_json().is_null(), "one part: the usual label");
+    }
+
     #[test]
     fn an_ask_job_that_ended_is_recalled_by_the_next_order() {
         super::STEPS.lock().unwrap().clear();
@@ -2393,5 +2450,55 @@ mod tests {
             matches!(s.first().map(|s| &s.act), Some(Act::Look)),
             "looks at the article first"
         );
+    }
+
+    /// Live (#230): a 3-part order sends a plan with part 1, its next answer part 2; a one-part
+    /// order sends none.
+    #[test]
+    #[ignore]
+    fn ask_live_plan() {
+        use super::guide;
+        let desk = [el(1, "ListItem", "Recycle Bin")];
+        let order = "set the volume to 30, then open Spotify and play lofi";
+        *super::PLAN.lock().unwrap() = (Vec::new(), 0);
+        look_free(
+            &guide::prompt_free(order, "en", "Desktop", &[], None, None, &desk),
+            &desk,
+        );
+        let p = super::plan_json();
+        eprintln!("plan: {p}");
+        assert!(
+            p["parts"]
+                .as_array()
+                .is_some_and(|a| (2..=6).contains(&a.len())),
+            "{p}"
+        );
+        assert_eq!(p["part"], 1);
+        let did = [guide::done_command(
+            "Setting the volume to 30",
+            &Ok("Volume 30%".into()),
+        )];
+        look_free(
+            &guide::prompt_free(order, "en", "Desktop", &did, None, None, &desk),
+            &desk,
+        );
+        let p = super::plan_json();
+        eprintln!("plan after part 1: {p}");
+        assert!(p["part"].as_u64().unwrap_or(0) >= 2, "{p}");
+        *super::PLAN.lock().unwrap() = (Vec::new(), 0);
+        look_free(
+            &guide::prompt_free(
+                "open YouTube and search for MrBeast",
+                "en",
+                "New Tab - Google Chrome",
+                &[],
+                None,
+                None,
+                &desk,
+            ),
+            &desk,
+        );
+        eprintln!("one part: {}", super::plan_json());
+        assert!(super::plan_json().is_null(), "one part: no plan");
     }
 }

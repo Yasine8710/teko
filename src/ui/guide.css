@@ -35,8 +35,15 @@ body { user-select: none; position: relative; }
 .frame { position: absolute; border: 2px solid var(--accent); border-radius: 12px; opacity: 0; pointer-events: none; transition: opacity 0.3s var(--ease); }
 .frame.on { opacity: 1; animation: breathe 1.6s ease-in-out infinite; }
 @keyframes breathe { 50% { box-shadow: 0 0 24px 3px var(--accent-soft), inset 0 0 24px 3px var(--accent-soft); } }
-.frame span { position: absolute; left: 50%; top: -13px; transform: translateX(-50%); white-space: nowrap; padding: 3px 12px; border-radius: 999px;
-  background: var(--accent); color: var(--on-accent); font: 700 12px var(--font); }
+.frame > span { position: absolute; left: 50%; top: -13px; transform: translateX(-50%); white-space: nowrap; padding: 3px 12px; border-radius: 999px;
+  background: var(--accent); color: var(--on-accent); font: 700 12px var(--font); display: inline-flex; align-items: center; gap: 9px; }
+/* A job with parts (#230): a dot per part on the label, done ones full, the current one pulsing. */
+.dots { display: inline-flex; gap: 4px; padding: 3px 6px; margin-inline-start: -7px; border-radius: 999px; background: var(--on-accent-fill); }
+.dots[hidden] { display: none; }
+.dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--on-accent); opacity: 0.3; transition: opacity 0.3s var(--ease); }
+.dots i.done { opacity: 1; }
+.dots i.now { opacity: 1; animation: dot 1.2s ease-in-out infinite; }
+@keyframes dot { 50% { opacity: 0.45; } }
 
 .tip, .end {
   position: absolute; max-width: 320px; padding: 11px 14px; border-radius: 16px;
@@ -107,7 +114,7 @@ kbd { font: 600 10.5px var(--mono); padding: 1px 5px; border-radius: 5px; backgr
 .choose.closing .q, .choose.closing .foot { opacity: 0; transition-delay: 0s; }
 
 @media (prefers-reduced-motion: reduce) {
-  .ring.on, .ring.tap, .frame.on { animation: none; }
+  .ring.on, .ring.tap, .frame.on, .dots i.now { animation: none; }
   .confirm { transition: opacity 0.1s; }
   .tip, .end, .looking { transition: opacity 0.1s; }
   .choice, .q, .foot { transition: opacity 0.1s !important; transform: none !important; }

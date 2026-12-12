@@ -57,6 +57,7 @@ function fill() {
   // once: a re-render after a save must not wipe the preview while it writes itself in
   if (!$("guide_text_demo").hasChildNodes()) $("guide_text_demo").textContent = t("guide_text.demo");
   $("provider").value = cur.provider;
+  $("menu_style").value = cur.menu_style === "dial" ? "dial" : "ring";
   $("compatible-row").hidden = cur.provider !== "compatible";
   $("compatible_url").value = cur.compatible_url ?? "";
   $("show").checked = cur.show_pebble;
@@ -1425,6 +1426,7 @@ async function main() {
   });
   loadLocalVoice();
   $("provider").addEventListener("change", (e) => save({ provider: e.target.value, model: "" }));
+  $("menu_style").addEventListener("change", (e) => save({ menu_style: e.target.value }));
   $("compatible_url").addEventListener("change", (e) => save({ compatible_url: e.target.value.trim(), model: "" }));
   $("show").addEventListener("change", (e) => save({ show_pebble: e.target.checked }));
   $("crash").addEventListener("change", (e) => save({ crash_reports: e.target.checked }));

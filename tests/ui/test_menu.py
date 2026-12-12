@@ -1,4 +1,4 @@
-"""Choice menu UI tests (the ring) and Orbit's key rules, on src/ui/bubble.html.
+"""Choice menu UI tests (ring and dial) and Orbit's key rules, on src/ui/bubble.html.
 
 Run: python tests/ui/test_menu.py   (screenshots go to results/ui/)
 """
@@ -208,7 +208,7 @@ CORNERS = {
 
 
 def test_every_choice_stays_on_screen_when_pebble_sits_in_a_corner(browser, base):
-    for style in ["ring"]:
+    for style in ["ring", "dial"]:
         for where, room in CORNERS.items():
             b = menu(browser, base, style, room=room)
             need = need_of(b)
@@ -262,6 +262,51 @@ def test_arrows_move_the_way_they_point_when_the_ring_is_a_fan(browser, base):
             assert after["label"] == before["label"] or moved > 4, f"{where} {k}: {before['label']} -> {after['label']} went the wrong way"
             side = (after["cx"] - before["cx"]) * dy - (after["cy"] - before["cy"]) * dx
             assert abs(side) <= max(abs(moved), 1) * 1.5, f"{where} {k}: {before['label']} -> {after['label']} mostly sideways"
+        b.page.close()
+        OPEN.remove(b)
+
+
+def test_dial_shows_five_turns_with_arrows_and_wheel(browser, base):
+    b = menu(browser, base, "dial")
+    visible = lambda: [i["label"] for i in items(b) if float(i["scale"] or 0) > 0.01]
+    assert sorted(visible()) == sorted(["Screen text", "Ask", "Fix", "Rewrite", "Translate"]), "two each side of the notch"
+    assert selected(b) == ["Fix"]
+    b.page.keyboard.press("ArrowRight")
+    b.page.wait_for_timeout(500)
+    assert selected(b) == ["Rewrite"]
+    assert b.text(".menu-say").startswith("Rewrite")
+    a = anchor(b)
+    rewrite = [i for i in items(b) if i["label"] == "Rewrite"][0]
+    assert rewrite["cy"] < a["y"] - 60 and abs(rewrite["cx"] - a["x"]) < 6, "the selected choice sits at the notch above Kumo"
+    b.page.mouse.move(a["x"] + 200, a["y"])
+    b.page.mouse.wheel(0, 120)
+    b.page.wait_for_timeout(500)
+    assert selected(b) == ["Translate"]
+    b.page.mouse.wheel(0, -120)
+    b.page.mouse.wheel(0, -120)
+    b.page.wait_for_timeout(500)
+    assert selected(b) == ["Fix"]
+    b.page.keyboard.press("ArrowLeft")
+    b.page.wait_for_timeout(500)
+    assert selected(b) == ["Ask"], "Left turns back, wrapping"
+    b.shot("72-menu-dial.png")
+    b.page.keyboard.press("5")
+    wait_for(b.page, "window.__calls.some((c) => c[0] === 'run_action')")
+    assert runs(b) == [{"kind": "run", "id": "summarize"}], "a digit picks that numbered choice even when it is hidden"
+
+
+def test_a_corner_dial_turns_away_from_the_edge_and_arrows_still_turn_it(browser, base):
+    b = menu(browser, base, "dial", room=CORNERS["bottom-right"])
+    first = selected(b)
+    b.page.keyboard.press("ArrowRight")
+    b.page.wait_for_timeout(450)
+    assert selected(b) != first, "arrows turn a corner dial too (it is never a fan)"
+
+
+def test_removed_or_unknown_styles_fall_back_to_the_ring(browser, base):
+    for wanted in ["arc", "hexagon"]:
+        b = menu(browser, base, wanted)
+        assert b.page.get_attribute(".menu-stage", "data-style") == "ring", wanted
         b.page.close()
         OPEN.remove(b)
 

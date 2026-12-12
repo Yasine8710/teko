@@ -119,6 +119,9 @@ pub struct Settings {
     pub onboarded: bool,
     /// The Teko version that last started; a different one shows "What's new" once (#79).
     pub last_version: String,
+    /// How the choice menu is laid out (Settings > Kumo): "ring" or "dial"; anything else, such
+    /// as the removed "arc", is the ring.
+    pub menu_style: String,
     /// How alive Pebble looks in its corner: a personality, or the person's own switches.
     pub pebble_life: crate::life::LifeConfig,
     /// Which mascot floats beside the text: kumo, pebble, sprout, nova or mochi (anything else is kumo).
@@ -207,6 +210,7 @@ impl Default for Settings {
             crash_reports: false,
             onboarded: false,
             last_version: String::new(),
+            menu_style: "ring".into(),
             pebble_life: crate::life::LifeConfig::default(),
             pebble_mascot: "kumo".into(),
             pebble_drop: false,
@@ -264,6 +268,11 @@ impl Settings {
             .into_iter()
             .filter(|p| *p != self.provider && (*p == "ollama" || has_key(p)))
             .collect()
+    }
+
+    /// The menu is the dial; every other value is the ring.
+    pub fn menu_is_dial(&self) -> bool {
+        self.menu_style == "dial"
     }
 
     pub fn shortcuts(&self) -> [&str; 8] {
@@ -651,7 +660,7 @@ mod tests {
     }
 
     #[test]
-    fn removed_looks_and_highlight_fields_load_as_ring_and_comet() {
+    fn removed_looks_and_highlight_fields_load_as_ring_and_comet_and_the_dial_is_kept() {
         let d = tempfile::tempdir().unwrap();
         let p = d.path().join("settings.json");
         fs::write(
@@ -661,13 +670,24 @@ mod tests {
         .unwrap();
         let s = load(&p);
         assert_eq!(s.chat_shortcut, "F8", "the rest of the file is read");
+        assert_eq!(s.menu_style, "dial", "the dial is back");
+        assert!(!super::Settings::default().menu_is_dial());
+        let arc = super::Settings {
+            menu_style: "arc".into(),
+            ..super::Settings::default()
+        };
+        assert!(!arc.menu_is_dial(), "the removed arc opens as the ring");
         assert!(
             !p.with_extension("json.bak").exists(),
             "not taken as corrupt"
         );
         save(&p, &s).unwrap();
         let written = fs::read_to_string(&p).unwrap();
-        for gone in ["menu_style", "guide_style", "highlight"] {
+        assert!(
+            written.contains("\"menu_style\": \"dial\"")
+                || written.contains("\"menu_style\":\"dial\"")
+        );
+        for gone in ["guide_style", "highlight"] {
             assert!(!written.contains(gone), "{gone} is dropped on save");
         }
     }

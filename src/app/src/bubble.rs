@@ -42,6 +42,16 @@ pub struct Open {
     /// A small picture of the picked area, shown so the person sees what "Ask about the picture"
     /// would send. The full picture stays in the session until they ask.
     pub shot: Option<String>,
+    /// "ring" or "dial": how the choice menu is laid out (Settings > Kumo).
+    pub menu_style: &'static str,
+}
+
+fn menu_style_name(s: &Settings) -> &'static str {
+    if s.menu_is_dial() {
+        "dial"
+    } else {
+        "ring"
+    }
 }
 
 /// Finder is in the ring only once the feature itself exists.
@@ -61,6 +71,7 @@ impl Open {
             auto_close: s.auto_close_secs,
             source: "ask",
             shot: None,
+            menu_style: menu_style_name(s),
         }
     }
 
@@ -468,6 +479,7 @@ pub fn open_from_capture(app: &AppHandle, res: Result<Captured, CaptureError>) {
         auto_close: s.auto_close_secs,
         source: "selection",
         shot: None,
+        menu_style: menu_style_name(&s),
     };
     show(app, open, hwnd, anchor);
 }

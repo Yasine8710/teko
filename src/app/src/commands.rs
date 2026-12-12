@@ -7,7 +7,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use teko_core::settings::{self, Settings};
 use teko_win::keys;
 
-pub const PROVIDERS: [&str; 4] = ["gemini", "anthropic", "openai", "ollama"];
+pub const PROVIDERS: [&str; 5] = ["gemini", "anthropic", "openai", "ollama", "compatible"];
 
 fn known(provider: &str) -> Result<(), String> {
     if PROVIDERS.contains(&provider) {
@@ -68,6 +68,9 @@ pub fn actions_info() -> Vec<BuiltinInfo> {
 /// Validate settings before touching global registrations or the saved file.
 fn validate(s: &Settings) -> Result<(), String> {
     known(&s.provider)?;
+    if !teko_core::settings::server_url_ok(&s.compatible_url) {
+        return Err(teko_core::i18n::t("eng.server_url"));
+    }
     if !LANGS.contains(&s.ui_lang.as_str()) {
         return Err(format!("unknown language {}", s.ui_lang));
     }
@@ -203,7 +206,7 @@ pub const CHECKS: [&str; 7] = [
     "capture", "ocr", "mic", "speaker", "search", "provider", "internet",
 ];
 
-fn run_check(name: &str, provider: &str) -> Check {
+fn run_check(name: &str, s: &Settings) -> Check {
     use teko_win::{audio, ocr, screen, search, tts};
     let (ok, detail) = match name {
         "capture" => match screen::capture_rect(0, 0, 16, 16) {
@@ -253,7 +256,7 @@ fn run_check(name: &str, provider: &str) -> Check {
             Some(_) => (true, teko_core::i18n::t("eng.check.search_ok")),
             None => (false, teko_core::i18n::t("eng.check.search_off")),
         },
-        "provider" => provider_check(provider),
+        "provider" => provider_check(s),
         "internet" => {
             use std::net::{TcpStream, ToSocketAddrs};
             let up = ("github.com", 443)
@@ -270,6 +273,10 @@ fn run_check(name: &str, provider: &str) -> Check {
         _ => (false, format!("unknown check {name}")),
     };
     Check { ok, detail }
+}
+
+fn settings_of(state: &State) -> Settings {
+    state.0.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 fn lang(state: &State) -> String {
@@ -299,10 +306,10 @@ pub async fn validate_key(
         (Some(k), _) => Some(k.clone()),
         (None, _) => keys::get(keys::SERVICE, &provider).map_err(plain)?,
     };
-    if api_key.is_none() && provider != "ollama" {
+    if api_key.is_none() && !crate::bubble::keyless(&provider) {
         return Err(teko_ai::AiError::BadKey.user_message(&lang));
     }
-    let cfg = teko_ai::ProviderConfig::new(p, api_key);
+    let cfg = crate::bubble::config_for(p, api_key, &settings_of(&state));
     match teko_ai::validate_key(&cfg).await {
         Ok(()) | Err(teko_ai::AiError::Quota) => {}
         Err(e) => return Err(e.user_message(&lang)),
@@ -335,8 +342,10 @@ pub async fn provider_models(
     let default = p.default_model().to_string();
     let listed = match keys::get(keys::SERVICE, &provider) {
         Err(e) => Err(plain(e)),
-        Ok(None) if provider != "ollama" => Err(teko_ai::AiError::BadKey.user_message(&lang)),
-        Ok(key) => teko_ai::list_models(&teko_ai::ProviderConfig::new(p, key))
+        Ok(None) if !crate::bubble::keyless(&provider) => {
+            Err(teko_ai::AiError::BadKey.user_message(&lang))
+        }
+        Ok(key) => teko_ai::list_models(&crate::bubble::config_for(p, key, &settings_of(&state)))
             .await
             .map_err(|e| e.user_message(&lang)),
     };
@@ -354,7 +363,8 @@ pub async fn provider_models(
     })
 }
 
-fn provider_check(provider: &str) -> (bool, String) {
+fn provider_check(s: &Settings) -> (bool, String) {
+    let provider = s.provider.as_str();
     let Some(p) = crate::bubble::provider(provider) else {
         return (false, format!("unknown provider {provider}"));
     };
@@ -362,10 +372,10 @@ fn provider_check(provider: &str) -> (bool, String) {
         Ok(k) => k,
         Err(e) => return (false, plain(e)),
     };
-    if key.is_none() && provider != "ollama" {
+    if key.is_none() && !crate::bubble::keyless(provider) {
         return (false, teko_core::i18n::t("eng.check.no_key"));
     }
-    let cfg = teko_ai::ProviderConfig::new(p, key);
+    let cfg = crate::bubble::config_for(p, key, s);
     match tauri::async_runtime::block_on(teko_ai::validate_key(&cfg)) {
         Ok(()) => (true, teko_core::i18n::t("eng.check.ai_ok")),
         Err(e) => (false, e.user_message(teko_core::i18n::lang())),
@@ -379,15 +389,10 @@ pub async fn check_pc(state: tauri::State<'_, State>, name: String) -> Result<Ch
     if !CHECKS.contains(&name.as_str()) {
         return Err(format!("unknown check {name}"));
     }
-    let provider = state
-        .0
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .provider
-        .clone();
+    let s = settings_of(&state);
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let _ = tx.send(run_check(&name, &provider));
+        let _ = tx.send(run_check(&name, &s));
     });
     tauri::async_runtime::spawn_blocking(move || {
         rx.recv_timeout(Duration::from_secs(20)).unwrap_or(Check {
@@ -459,7 +464,7 @@ mod tests {
 
     #[test]
     fn unknown_check_name_is_not_run() {
-        assert!(!run_check("nope", "gemini").ok);
+        assert!(!run_check("nope", &Settings::default()).ok);
     }
 
     #[test]

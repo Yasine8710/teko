@@ -6,11 +6,30 @@ use serde_json::{json, Value};
 use crate::{AiError, ChatRequest, Part, Provider, ProviderConfig, Role};
 
 pub(crate) fn base(cfg: &ProviderConfig) -> String {
-    cfg.base_url
+    let b = cfg
+        .base_url
         .as_deref()
+        .map(str::trim)
+        .filter(|u| !u.is_empty())
         .unwrap_or(cfg.provider.default_base_url())
-        .trim_end_matches('/')
-        .to_string()
+        .trim_end_matches('/');
+    // Compatible servers are often given as ".../v1"; Teko adds /v1 itself.
+    match cfg.provider {
+        Provider::Compatible => b.strip_suffix("/v1").unwrap_or(b).to_string(),
+        _ => b.to_string(),
+    }
+}
+
+/// OpenAI needs its key; an OpenAI-compatible server often runs without one (#240).
+pub(crate) fn openai_auth(
+    rb: RequestBuilder,
+    cfg: &ProviderConfig,
+) -> Result<RequestBuilder, AiError> {
+    match key(cfg) {
+        Ok(k) => Ok(rb.bearer_auth(k)),
+        Err(_) if cfg.provider == Provider::Compatible => Ok(rb),
+        Err(e) => Err(e),
+    }
 }
 
 pub(crate) fn key(cfg: &ProviderConfig) -> Result<&str, AiError> {
@@ -52,10 +71,8 @@ pub(crate) fn stream_request(
             anthropic_headers(client.post(format!("{b}/v1/messages")), key(cfg)?),
             anthropic_body(cfg, req)?,
         ),
-        Provider::OpenAI => (
-            client
-                .post(format!("{b}/v1/chat/completions"))
-                .bearer_auth(key(cfg)?),
+        Provider::OpenAI | Provider::Compatible => (
+            openai_auth(client.post(format!("{b}/v1/chat/completions")), cfg)?,
             openai_body(cfg, req)?,
         ),
         Provider::Ollama => (client.post(format!("{b}/api/chat")), ollama_body(cfg, req)?),
@@ -77,7 +94,9 @@ pub(crate) fn validate_request(
         Provider::Anthropic => {
             anthropic_headers(client.get(format!("{b}/v1/models?limit=1")), key(cfg)?)
         }
-        Provider::OpenAI => client.get(format!("{b}/v1/models")).bearer_auth(key(cfg)?),
+        Provider::OpenAI | Provider::Compatible => {
+            openai_auth(client.get(format!("{b}/v1/models")), cfg)?
+        }
         Provider::Ollama => client.get(format!("{b}/api/tags")),
     })
 }
@@ -94,7 +113,9 @@ pub(crate) fn models_request(
         Provider::Anthropic => {
             anthropic_headers(client.get(format!("{b}/v1/models?limit=1000")), key(cfg)?)
         }
-        Provider::OpenAI => client.get(format!("{b}/v1/models")).bearer_auth(key(cfg)?),
+        Provider::OpenAI | Provider::Compatible => {
+            openai_auth(client.get(format!("{b}/v1/models")), cfg)?
+        }
         Provider::Ollama => client.get(format!("{b}/api/tags")),
     })
 }
@@ -125,7 +146,7 @@ pub(crate) fn parse_models(provider: Provider, v: &Value) -> Vec<String> {
             .filter(|id| is_gemini_chat_model(id))
             .collect(),
         Provider::Anthropic => names("data", "id"),
-        Provider::OpenAI => names("data", "id")
+        Provider::OpenAI | Provider::Compatible => names("data", "id")
             .into_iter()
             .filter(|id| {
                 ![
@@ -264,6 +285,10 @@ fn openai_body(cfg: &ProviderConfig, req: &ChatRequest) -> Result<Value, AiError
                     "type": "image_url",
                     "image_url": { "url": format!("data:{mime};base64,{data_b64}") }
                 }),
+                // Only OpenAI itself takes files; llama.cpp and LM Studio refuse them.
+                Part::Document { .. } if cfg.provider == Provider::Compatible => {
+                    return Err(no_document("This server"))
+                }
                 Part::Document {
                     mime,
                     name,
@@ -363,7 +388,7 @@ fn parse_event(provider: Provider, v: &Value) -> (String, bool) {
             Some("message_stop") => (String::new(), true),
             _ => (String::new(), false),
         },
-        Provider::OpenAI => (
+        Provider::OpenAI | Provider::Compatible => (
             v["choices"][0]["delta"]["content"]
                 .as_str()
                 .unwrap_or("")

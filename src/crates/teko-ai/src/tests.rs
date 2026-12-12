@@ -656,6 +656,105 @@ async fn list_models_reads_the_endpoint_and_maps_errors() {
     ));
 }
 
+// ---------- OpenAI-compatible server (#240) ----------
+
+#[tokio::test]
+async fn compatible_server_streams_without_a_key_and_takes_a_v1_address() {
+    let (base, req_rx) = mock(
+        "200 OK",
+        vec!["data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\ndata: [DONE]\n\n"],
+        true,
+    )
+    .await;
+    let c = ProviderConfig {
+        base_url: Some(format!("{base}/v1/")),
+        ..ProviderConfig::new(Provider::Compatible, None)
+    };
+    let (r, _) = run(&c, &hello(), IDLE_TIMEOUT).await;
+    assert_eq!(r.unwrap(), "hi");
+    let req = req_rx.await.unwrap();
+    assert!(
+        req.starts_with("POST /v1/chat/completions HTTP/1.1"),
+        "{req}"
+    );
+    assert!(!req.to_ascii_lowercase().contains("authorization"), "{req}");
+    assert!(
+        req.contains("\"model\":\"\""),
+        "empty model: the server's own"
+    );
+}
+
+#[tokio::test]
+async fn compatible_server_sends_a_key_when_one_is_saved_and_lists_models() {
+    let (base, req_rx) = mock(
+        "200 OK",
+        vec![r#"{"data":[{"id":"qwen3-8b"},{"id":"nomic-embedding"}]}"#],
+        false,
+    )
+    .await;
+    let models = list_models(&cfg(Provider::Compatible, &base))
+        .await
+        .unwrap();
+    assert_eq!(models, ["qwen3-8b"]);
+    let req = req_rx.await.unwrap();
+    assert!(req.starts_with("GET /v1/models HTTP/1.1"), "{req}");
+    assert!(req.contains("authorization: Bearer k"));
+}
+
+#[tokio::test]
+async fn compatible_server_refuses_pdfs_before_sending() {
+    let mut req = hello();
+    req.messages[0].content.push(Part::Document {
+        mime: "application/pdf".into(),
+        name: "a.pdf".into(),
+        data_b64: "AAAA".into(),
+    });
+    let c = ProviderConfig::new(Provider::Compatible, None);
+    let (r, _) = run(&c, &req, IDLE_TIMEOUT).await;
+    assert!(matches!(r, Err(AiError::Other(m)) if m.contains("PDF")));
+    assert_eq!(Provider::Compatible.name(), "OpenAI-compatible");
+    assert!(!speech::has_voice(Provider::Compatible));
+}
+
+/// Live check on a real server (#240), e.g. `llama-server -m model.gguf --jinja`:
+/// `TEKO_COMPAT_URL=http://localhost:8080 cargo test -p teko-ai compatible_live -- --ignored`.
+#[tokio::test]
+#[ignore]
+async fn compatible_live() {
+    let url = std::env::var("TEKO_COMPAT_URL").expect("set TEKO_COMPAT_URL");
+    let c = ProviderConfig {
+        base_url: Some(url),
+        ..ProviderConfig::new(Provider::Compatible, None)
+    };
+    validate_key(&c).await.expect("validate");
+    let models = list_models(&c).await.expect("models");
+    println!("models: {models:?}");
+    let req = ChatRequest {
+        system: Some("Answer in one short sentence.".into()),
+        messages: vec![Message {
+            role: Role::User,
+            content: vec![Part::Text("What colour is the sky on a clear day?".into())],
+        }],
+    };
+    let (r, deltas) = run(&c, &req, Duration::from_secs(120)).await;
+    let text = r.expect("stream");
+    println!("answer ({} deltas): {text}", deltas.len());
+    assert!(!text.trim().is_empty() && deltas.len() > 1);
+    let tools = serde_json::json!([{"functionDeclarations": [{"name": "set_volume", "description": "Set the volume",
+        "parameters": {"type": "object", "properties": {"level": {"type": "integer"}}, "required": ["level"]}}]}]);
+    let calls = agent::plan(
+        &c,
+        "Call the function that does what the person asks.",
+        &tools,
+        agent::Input::Text("set the volume to 5"),
+        &CancellationToken::new(),
+    )
+    .await
+    .expect("plan");
+    println!("calls: {calls:?}");
+    assert_eq!(calls.first().map(|f| f.name.as_str()), Some("set_volume"));
+}
+
 // ---------- resilience: busy, quota and fallback ----------
 
 const OK_STREAM: &str = "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"hello\"}],\"role\":\"model\"}}]}\r\n\r\n";

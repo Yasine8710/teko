@@ -384,6 +384,7 @@ pub(crate) fn provider(name: &str) -> Option<Provider> {
         "anthropic" => Provider::Anthropic,
         "openai" => Provider::OpenAI,
         "ollama" => Provider::Ollama,
+        "compatible" => Provider::Compatible,
         _ => return None,
     })
 }
@@ -411,9 +412,23 @@ fn key_for(name: &str) -> Result<Option<String>, ()> {
     }))
 }
 
-/// Ollama runs locally and needs no key.
+/// Ollama and an OpenAI-compatible server (#240) run without a key.
+pub(crate) fn keyless(name: &str) -> bool {
+    matches!(name, "ollama" | "compatible")
+}
+
 pub(crate) fn needs_key(name: &str) -> bool {
-    name != "ollama" && !matches!(key_for(name), Ok(Some(_)))
+    !keyless(name) && !matches!(key_for(name), Ok(Some(_)))
+}
+
+/// The provider's config with the key and, for the OpenAI-compatible server, its address.
+pub(crate) fn config_for(p: Provider, key: Option<String>, s: &Settings) -> ProviderConfig {
+    ProviderConfig {
+        base_url: (p == Provider::Compatible)
+            .then(|| s.compatible_url.trim().to_string())
+            .filter(|u| !u.is_empty()),
+        ..ProviderConfig::new(p, key)
+    }
 }
 
 /// The tap result: a selection opens the action bubble, anything else the Ask box.
@@ -552,10 +567,10 @@ pub(crate) fn ai_config(s: &teko_core::settings::Settings) -> Result<ProviderCon
         return Err("generic");
     };
     let key = key_for(&s.provider).map_err(|_| "generic")?;
-    if key.is_none() && prov != Provider::Ollama {
+    if key.is_none() && !keyless(&s.provider) {
         return Err("no_key");
     }
-    let mut cfg = ProviderConfig::new(prov, key);
+    let mut cfg = config_for(prov, key, s);
     if !s.model.trim().is_empty() {
         cfg.model = s.model.trim().to_string();
     }

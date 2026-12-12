@@ -186,9 +186,9 @@ async fn plan_other(
             .post(format!("{b}/v1/messages"))
             .header("x-api-key", wire::key(cfg)?)
             .header("anthropic-version", "2023-06-01"),
-        Provider::OpenAI => client
-            .post(format!("{b}/v1/chat/completions"))
-            .bearer_auth(wire::key(cfg)?),
+        Provider::OpenAI | Provider::Compatible => {
+            wire::openai_auth(client.post(format!("{b}/v1/chat/completions")), cfg)?
+        }
         _ => client.post(format!("{b}/api/chat")),
     };
     let rb = rb

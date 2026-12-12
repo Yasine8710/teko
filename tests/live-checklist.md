@@ -551,3 +551,8 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 
 ## Install a voice prompt (#190)
 - [ ] Pick Arabic (or any language with no Windows voice) and read an answer aloud: the bubble says Windows has no Arabic voice, once per Teko start; Install a voice opens Windows Settings > Speech. Read aloud with Ctrl+Alt+R and no bubble: one Windows notification says the same.
+
+## OpenAI-compatible server (#240)
+- [ ] Run `llama-server -m <model>.gguf --jinja` (port 8080). Settings > AI > OpenAI-compatible, leave the address empty: the key line says no key is needed, the model list shows the server's model, Test key says it works.
+- [ ] Ask a question with Ctrl+Alt+Space and in chat: the answer streams. Type an order in Ask ("set the volume to 20"): the step runs. Stop the server: the bubble shows an error, not a hang.
+- [ ] Type `http://localhost:8080/v1` as the address: it still works. Type `localhost:8080`: Settings refuses it and keeps the old address.

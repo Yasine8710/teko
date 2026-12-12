@@ -67,8 +67,11 @@ pub struct Settings {
     /// Dictation: hold it, speak, and the words are typed into the app that has the cursor.
     pub dictate_shortcut: String,
     pub dictate_enabled: bool,
-    /// AI provider: gemini, anthropic, openai or ollama. Its key lives in Credential Manager.
+    /// AI provider: gemini, anthropic, openai, ollama or compatible. Its key lives in Credential Manager.
     pub provider: String,
+    /// Address of the OpenAI-compatible server (llama-server, LM Studio); empty is
+    /// http://localhost:8080 (#240).
+    pub compatible_url: String,
     /// Empty: the provider's default model.
     pub model: String,
     /// When the provider is busy or out of quota, try the others that have a key, then Ollama.
@@ -180,6 +183,7 @@ impl Default for Settings {
             provider: "gemini".into(),
             model: String::new(),
             provider_fallback: true,
+            compatible_url: String::new(),
             usage_daily_limit: 0,
             ui_lang: "en".into(),
             auto_close_secs: 0,
@@ -222,6 +226,16 @@ impl Default for Settings {
 
 /// The order other providers are tried in when the chosen one is busy or out of quota.
 const FALLBACK_ORDER: [&str; 4] = ["openai", "anthropic", "gemini", "ollama"];
+
+/// An address Settings accepts for the OpenAI-compatible server: empty (the default) or a plain
+/// http(s) address.
+pub fn server_url_ok(url: &str) -> bool {
+    let u = url.trim();
+    u.is_empty()
+        || ((u.starts_with("http://") || u.starts_with("https://"))
+            && u.len() <= 300
+            && !u.chars().any(char::is_whitespace))
+}
 
 impl Settings {
     /// Cleans the Kumo drop ring and the person's own actions (`drop::tidy_ring`).
@@ -399,6 +413,37 @@ mod tests {
             ..super::Settings::default()
         };
         assert!(off.fallback_providers(|_| true).is_empty());
+    }
+
+    #[test]
+    fn compatible_server_is_never_a_fallback_and_its_address_is_checked() {
+        let own = super::Settings {
+            provider: "compatible".into(),
+            ..super::Settings::default()
+        };
+        // A local server picked on purpose is never tried behind another provider's back.
+        assert_eq!(
+            own.fallback_providers(|_| true),
+            ["openai", "anthropic", "gemini", "ollama"]
+        );
+        assert!(!super::Settings::default()
+            .fallback_providers(|_| true)
+            .contains(&"compatible"));
+        for ok in ["", "  ", "http://localhost:8080", "https://box.lan:1234/v1"] {
+            assert!(super::server_url_ok(ok), "{ok}");
+        }
+        for bad in [
+            "localhost:8080",
+            "ftp://x",
+            "http://a b",
+            "javascript:alert(1)",
+        ] {
+            assert!(!super::server_url_ok(bad), "{bad}");
+        }
+        assert!(!super::server_url_ok(&format!(
+            "http://{}",
+            "a".repeat(300)
+        )));
     }
 
     use super::*;

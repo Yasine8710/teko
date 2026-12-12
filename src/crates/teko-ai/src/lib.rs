@@ -27,6 +27,9 @@ pub enum Provider {
     Anthropic,
     OpenAI,
     Ollama,
+    /// Any server that speaks OpenAI's chat API (llama.cpp's llama-server, LM Studio, vLLM), at
+    /// the address in Settings; the key is optional (#240).
+    Compatible,
 }
 
 impl Provider {
@@ -37,6 +40,7 @@ impl Provider {
             Provider::Anthropic => "Claude",
             Provider::OpenAI => "OpenAI",
             Provider::Ollama => "Ollama",
+            Provider::Compatible => "OpenAI-compatible",
         }
     }
 
@@ -46,6 +50,8 @@ impl Provider {
             Provider::Anthropic => "claude-haiku-5-5",
             Provider::OpenAI => "gpt-6-luna",
             Provider::Ollama => "llama3.2",
+            // Empty: the server answers with the model it runs.
+            Provider::Compatible => "",
         }
     }
 
@@ -55,6 +61,8 @@ impl Provider {
             Provider::Anthropic => "https://api.anthropic.com",
             Provider::OpenAI => "https://api.openai.com",
             Provider::Ollama => "http://localhost:11434",
+            // llama-server's default port.
+            Provider::Compatible => "http://localhost:8080",
         }
     }
 }

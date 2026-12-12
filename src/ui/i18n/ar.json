@@ -1097,5 +1097,10 @@
   "eng.files.none": "لم أجد ملفًا باسم «{query}».",
   "eng.win.changed_kept": "تغيّر {name} منذ أن كتبته، لذا أبقيته.",
   "eng.win.opened": "تم فتح {name}",
-  "eng.source": "المصدر"
+  "eng.source": "المصدر",
+  "set.compatible_url": "عنوان الخادم",
+  "set.compatible_url.help": "أي خادم بواجهة برمجة على طريقة OpenAI، مثل llama-server أو LM Studio. فارغ يعني http://localhost:8080.",
+  "set.key.optional": "لا حاجة إلى مفتاح إلا إذا طلبه خادمك.",
+  "set.model.server": "النموذج الذي يشغّله خادمك",
+  "eng.server_url": "يجب أن يبدأ عنوان الخادم بـ http:// أو https://."
 }

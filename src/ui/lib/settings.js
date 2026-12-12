@@ -57,6 +57,8 @@ function fill() {
   // once: a re-render after a save must not wipe the preview while it writes itself in
   if (!$("guide_text_demo").hasChildNodes()) $("guide_text_demo").textContent = t("guide_text.demo");
   $("provider").value = cur.provider;
+  $("compatible-row").hidden = cur.provider !== "compatible";
+  $("compatible_url").value = cur.compatible_url ?? "";
   $("show").checked = cur.show_pebble;
   $("crash").checked = cur.crash_reports;
   $("dock").value = cur.dock;
@@ -476,7 +478,7 @@ async function keyStatus() {
   $("key-row").hidden = p === "ollama";
   if (p === "ollama") return;
   const has = await invoke("has_key", { provider: p });
-  $("key-help").textContent = t(has ? "set.key.have" : "set.key.none");
+  $("key-help").textContent = t(has ? "set.key.have" : p === "compatible" ? "set.key.optional" : "set.key.none");
 }
 
 /** Checks the pasted key live and saves it only if the provider accepts it. */
@@ -521,7 +523,8 @@ async function loadModels() {
   $("model-help").textContent = fallback
     ? info.error ?? t("set.model.none")
     : t("set.model.help", { model: info.default });
-  const opts = [["", t("set.model.default", { model: info.default })]];
+  // An empty default (OpenAI-compatible server) means the model the server runs.
+  const opts = [["", info.default ? t("set.model.default", { model: info.default }) : t("set.model.server")]];
   const ids = info.models.includes(cur.model) || !cur.model ? info.models : [cur.model, ...info.models];
   for (const id of ids) opts.push([id, id]);
   sel.replaceChildren(...opts.map(([v, label]) => new Option(label, v)));
@@ -644,7 +647,7 @@ async function getLocalVoice() {
 }
 
 /** AI > Today: requests and estimated tokens per provider, counted on this PC (#78). */
-const PROVIDER_NAMES = { gemini: "Gemini", anthropic: "Claude", openai: "OpenAI", ollama: "Ollama" };
+const PROVIDER_NAMES = { gemini: "Gemini", anthropic: "Claude", openai: "OpenAI", ollama: "Ollama", compatible: "OpenAI-compatible" };
 async function loadUsage() {
   let per = {};
   try {
@@ -718,7 +721,7 @@ async function applyBackup() {
 let builtins = [];
 /** What the editor is open on: a built-in id, a custom index, or -1 for a new custom action. */
 let editing = null;
-const PROVIDERS = ["gemini", "anthropic", "openai", "ollama"];
+const PROVIDERS = ["gemini", "anthropic", "openai", "ollama", "compatible"];
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -1422,6 +1425,7 @@ async function main() {
   });
   loadLocalVoice();
   $("provider").addEventListener("change", (e) => save({ provider: e.target.value, model: "" }));
+  $("compatible_url").addEventListener("change", (e) => save({ compatible_url: e.target.value.trim(), model: "" }));
   $("show").addEventListener("change", (e) => save({ show_pebble: e.target.checked }));
   $("crash").addEventListener("change", (e) => save({ crash_reports: e.target.checked }));
   $("dock").addEventListener("change", (e) => save({ dock: e.target.value }));

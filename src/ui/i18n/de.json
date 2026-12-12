@@ -1102,5 +1102,9 @@
   "set.compatible_url.help": "Jeder Server mit einer API im OpenAI-Stil, etwa llama-server oder LM Studio. Leer nutzt http://localhost:8080.",
   "set.key.optional": "Kein Schlüssel nötig, außer dein Server verlangt einen.",
   "set.model.server": "Das Modell, das dein Server ausführt",
-  "eng.server_url": "Die Serveradresse muss mit http:// oder https:// beginnen."
+  "eng.server_url": "Die Serveradresse muss mit http:// oder https:// beginnen.",
+  "set.menu": "Auswahlmenü",
+  "set.menu.help": "Wie die Optionen um Kumo erscheinen, wenn du Text markierst.",
+  "menu.ring": "Ring",
+  "menu.dial": "Wählscheibe"
 }

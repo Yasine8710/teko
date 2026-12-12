@@ -272,6 +272,16 @@ def test_show_me_buttons_play_every_move_by_name(browser, base):
     s.shot("83-settings-pebble-life.png")
 
 
+def test_menu_style_picks_ring_or_dial_and_an_old_arc_shows_as_ring(browser, base):
+    s = Settings(browser, base, settings={"menu_style": "arc"})
+    s.tab("pebble")
+    assert s.page.locator("#menu_style option").evaluate_all("o => o.map(x => x.value)") == ["ring", "dial"]
+    assert s.page.input_value("#menu_style") == "ring"
+    s.page.select_option("#menu_style", "dial")
+    assert s.calls("save_settings")[-1]["new"]["menu_style"] == "dial"
+    assert s.text("label[for=menu_style]") == "Choice menu"
+
+
 def test_kumo_drop_is_off_until_switched_on_then_saves_the_catch(browser, base):
     s = Settings(browser, base)
     s.tab("pebble")

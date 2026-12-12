@@ -49,6 +49,7 @@ function startMenu(s) {
   document.activeElement?.blur?.();
   $("menu").focus();
   menu.open({
+    style: s.menu_style,
     actions: [...s.actions, ...(s.finder ? [{ id: "finder" }] : []), ...(fileLink(s.selection) ? [{ id: "download" }] : []), { id: "screenshot" }, { id: "screentext" }],
     labelOf: (a) => a.label ?? t(`action.${a.id}`),
     askLabel: t("action.ask"),

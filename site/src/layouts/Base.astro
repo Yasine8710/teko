@@ -1,0 +1,47 @@
+---
+import "../styles/global.css";
+import Nav from "../components/Nav.astro";
+import Footer from "../components/sections/Footer.astro";
+import { RELEASE, SITE_URL, DOWNLOAD_URL } from "../config";
+interface Props { title?: string; description?: string }
+const {
+  title = "Teko: the AI companion for Windows",
+  description = "Run your PC by voice, download faster, find any file and fix your writing in any app, from a few shortcuts. Free for Windows 11. Bring your own AI key.",
+} = Astro.props;
+const ld = {
+  "@context": "https://schema.org", "@type": "SoftwareApplication", name: "Teko", operatingSystem: "Windows 11",
+  applicationCategory: "UtilitiesApplication", softwareVersion: RELEASE.version, downloadUrl: DOWNLOAD_URL,
+  offers: { "@type": "Offer", price: "0", priceCurrency: "USD" }, description,
+};
+const canonical = new URL(Astro.url.pathname, SITE_URL).href;
+---
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'" />
+  <title>{title}</title>
+  <meta name="description" content={description} />
+  <link rel="canonical" href={canonical} />
+  <meta name="theme-color" content="#ffffff" />
+  <link rel="icon" href="/mascots/kumo-idle.svg" type="image/svg+xml" />
+  <link rel="preload" href="/fonts/Figtree.woff2" as="font" type="font/woff2" crossorigin />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content={title} />
+  <meta property="og:description" content={description} />
+  <meta property="og:url" content={canonical} />
+  <meta property="og:image" content={new URL("/og.png", SITE_URL).href} />
+  <meta name="twitter:card" content="summary_large_image" />
+  <script type="application/ld+json" set:html={JSON.stringify(ld)} />
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <Nav />
+  <main id="main"><slot /></main>
+  <Footer />
+  <script>
+    import "../scripts/site";
+  </script>
+</body>
+</html>

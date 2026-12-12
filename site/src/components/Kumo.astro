@@ -1,0 +1,39 @@
+---
+// Inline mascot SVG built from data/brand the same way the app splices it (teko-pebble mascot.rs):
+// master art with its eyes group replaced by eyes.<mood>, then extra.<mood>. Never redrawn or recoloured.
+// The mood parts ride along as data so kumo.ts can blink, swap moods and move the eyes.
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+interface Props { mood?: string; size?: number; label?: string; class?: string; moods?: string[]; id?: string }
+const { mood = "idle", size = 120, label = "", class: cls = "", moods = [], id } = Astro.props;
+
+// The build runs in site/, the brand art sits in the repo next to it.
+const brand = resolve(process.cwd(), "../data/brand/mascots") + "/";
+const master = readFileSync(`${brand}kumo.svg`, "utf8");
+const parts: Record<string, string> = Object.fromEntries(
+  readFileSync(`${brand}kumo.parts`, "utf8").split(/\r?\n/).filter(Boolean)
+    .map((l) => [l.slice(0, l.indexOf("\t")), l.slice(l.indexOf("\t") + 1)]),
+);
+const uid = `k${Math.random().toString(36).slice(2, 7)}`;
+const scope = (s: string) => s.replace(/id="([\w-]+)"/g, `id="${uid}-$1"`).replace(/url\(#([\w-]+)\)/g, `url(#${uid}-$1)`);
+
+const start = master.indexOf('<g id="body">');
+const eyesAt = master.indexOf('<g id="eyes"');
+const body = scope(master.slice(start, eyesAt).trim());
+const eyes = parts[`eyes.${mood}`] ?? parts["eyes.idle"];
+const extra = parts[`extra.${mood}`] ?? "";
+const data = Object.fromEntries([...new Set([mood, ...moods])].map((m) => [m, [parts[`eyes.${m}`] ?? "", parts[`extra.${m}`] ?? ""]]));
+const blink = parts["blink.idle"] ?? parts["face.shut"];
+---
+<svg
+  {id}
+  class:list={["kumo-svg", cls]}
+  viewBox="0 0 100 100" width={size} height={size}
+  role={label ? "img" : undefined} aria-label={label || undefined} aria-hidden={label ? undefined : "true"}
+  data-kumo data-mood={mood} data-blink={blink} data-moods={JSON.stringify(data)}
+>
+  <g class="k-body" set:html={body} />
+  <g class="k-eyes" fill={parts.fill} set:html={eyes} />
+  <g class="k-extra" set:html={extra} />
+</svg>

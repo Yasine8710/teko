@@ -1,0 +1,9 @@
+---
+// A Windows 11 style window. data-drag makes it draggable by its title bar (drag.ts).
+interface Props { title: string; dot?: string; class?: string; drag?: boolean; bodyClass?: string; [k: string]: unknown }
+const { title, dot = "", class: cls = "", drag = false, bodyClass = "win-body", ...rest } = Astro.props;
+---
+<div class:list={["win", cls]} data-drag={drag ? "" : undefined} {...rest}>
+  <div class="win-bar"><span class:list={["app-dot", dot]}></span>{title}<span class="ctl" aria-hidden="true"><i>&#8212;</i><i>&#9634;</i><i>&#10005;</i></span></div>
+  <div class={bodyClass}><slot /></div>
+</div>

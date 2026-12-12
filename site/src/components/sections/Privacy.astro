@@ -1,0 +1,44 @@
+---
+import Icon from "../Icon.astro";
+import Kumo from "../Kumo.astro";
+const promises = [
+  { icon: "key", title: "Keys stay locked", text: "Your AI keys live in Windows Credential Manager, not in a file." },
+  { icon: "trash", title: "History stays here", text: "Everything you did stays on your PC. Wipe it in one click." },
+  { icon: "camera", title: "Screenshots only on your say", text: "Teko looks at the screen only when you start an action that needs it." },
+  { icon: "chartoff", title: "No analytics", text: "Nothing tracks you. Crash reports are off unless you turn them on." },
+];
+---
+<section class="sec privacy" id="privacy" aria-labelledby="priv-h">
+  <div class="wrap grid">
+    <div class="side">
+      <span class="tag" data-reveal><span class="dot"></span>Privacy and safety</span>
+      <h2 id="priv-h" data-reveal>Your PC, your business.</h2>
+      <p class="sub" data-reveal>Four plain promises. They are how Teko is built, not a setting you have to find.</p>
+      <div class="listen" data-reveal>
+        <Kumo mood="listening" size={150} label="Kumo, listening" class="floaty" />
+      </div>
+    </div>
+    <ul class="list">
+      {promises.map((p) => (
+        <li class="card" data-reveal>
+          <span class="ic"><Icon name={p.icon} /></span>
+          <div><h3>{p.title}</h3><p class="muted">{p.text}</p></div>
+        </li>
+      ))}
+    </ul>
+  </div>
+</section>
+<style>
+  .grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(24px, 5vw, 64px); align-items: center; }
+  .side { display: grid; gap: 16px; justify-items: start; }
+  .listen { margin-top: 12px; }
+  .list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .list li { padding: 22px; display: grid; gap: 14px; align-content: start; transition: transform .35s var(--spring); }
+  .list li:hover { transform: translateY(-4px); }
+  .list li:nth-child(2n) { translate: 0 28px; }
+  .ic { width: 48px; height: 48px; border-radius: 15px; display: grid; place-items: center; background: #eef1ff; color: var(--accent); }
+  .ic :global(svg) { width: 24px; height: 24px; }
+  .list p { margin-top: 6px; }
+  @media (max-width: 1023px) { .grid { grid-template-columns: 1fr; } .listen { justify-self: center; } }
+  @media (max-width: 600px) { .list { grid-template-columns: 1fr; } .list li:nth-child(2n) { translate: none; } }
+</style>

@@ -1,0 +1,39 @@
+---
+import { DOWNLOAD_URL } from "../../config";
+const repo = "https://github.com/Yasine8710/teko";
+const links = [["Download", DOWNLOAD_URL], ["Changelog", `${repo}/releases`], ["Privacy", "/#privacy"], ["GitHub releases", `${repo}/releases`], ["Contact", `${repo}/issues`]];
+---
+<footer class="foot">
+  <div class="wrap top">
+    <div class="about">
+      <img src="/brand/wordmark.svg" alt="teko" width="92" height="33" />
+      <p class="muted">The AI companion for Windows. Free, early access.</p>
+      <p class="muted small">This site is in English. The app speaks English, French, Arabic, Spanish and German.</p>
+    </div>
+    <nav aria-label="Footer"><ul>{links.map(([t, h]) => <li><a href={h}>{t}</a></li>)}</ul></nav>
+  </div>
+  <div class="big" aria-hidden="true">
+    <img src="/brand/wordmark.svg" alt="" width="1200" height="425" loading="lazy" />
+    <div class="sleep"><img src="/mascots/kumo-sleeping.svg" alt="" width="120" height="120" loading="lazy" /><span class="zz"><i>z</i><i>z</i><i>z</i></span></div>
+  </div>
+  <p class="legal muted wrap">© 2026 Teko. Made on Windows, for Windows.</p>
+</footer>
+<style>
+  .foot { padding: 72px 0 calc(24px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--page); overflow: hidden; }
+  .top { display: flex; justify-content: space-between; gap: 32px; flex-wrap: wrap; }
+  .about { display: grid; gap: 10px; max-width: 360px; }
+  .about img { height: 28px; width: auto; }
+  .small { font-size: .85rem; }
+  ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, auto); gap: 2px 32px; }
+  ul a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; font-weight: 600; color: var(--muted); }
+  ul a:hover { color: var(--accent); }
+  .big { position: relative; width: min(1200px, 100% - 2 * var(--gut)); margin: 56px auto 0; }
+  .big > img { width: 100%; height: auto; }
+  .sleep { position: absolute; right: 0; top: -70px; width: clamp(70px, 10vw, 120px); }
+  .zz { position: absolute; right: -6px; top: -14px; font-weight: 800; color: var(--accent); }
+  .zz i { position: absolute; font-style: normal; opacity: 0; animation: zz 3s ease-in infinite; }
+  .zz i:nth-child(2) { animation-delay: 1s; font-size: 1.2em; } .zz i:nth-child(3) { animation-delay: 2s; font-size: 1.4em; }
+  @keyframes zz { 0% { opacity: 0; translate: 0 0; } 20% { opacity: 1; } 100% { opacity: 0; translate: 18px -40px; } }
+  .legal { margin-top: 24px; font-size: .82rem; }
+  @media (prefers-reduced-motion: reduce) { .zz i { animation: none; opacity: 1; position: static; } }
+</style>

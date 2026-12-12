@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100">
+  <defs>
+    <linearGradient id="pearl" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffd6f5"/>
+      <stop offset=".35" stop-color="#b9c6ff"/>
+      <stop offset=".65" stop-color="#9ff0e4"/>
+      <stop offset="1" stop-color="#fff3b8"/>
+    </linearGradient>
+    <radialGradient id="shade" cx=".35" cy=".28" r=".85">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".85"/>
+      <stop offset=".35" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="1" stop-color="#1b2540" stop-opacity=".45"/>
+    </radialGradient>
+  </defs>
+  <g id="body">
+    <path d="M14 58 C10 30 40 8 70 14 C94 20 98 56 86 76 C74 94 34 96 20 84 C14 78 15 68 14 58Z" fill="url(#pearl)"/>
+    <path d="M14 58 C10 30 40 8 70 14 C94 20 98 56 86 76 C74 94 34 96 20 84 C14 78 15 68 14 58Z" fill="url(#shade)"/>
+  </g>
+  <g id="eyes" fill="#0b1b2c">
+    <circle cx="50" cy="46" r="4.5"/>
+    <circle cx="74" cy="46" r="4.5"/>
+    <circle cx="62" cy="59" r="2.4" fill="none" stroke="#0b1b2c" stroke-width="2"/>
+  </g>
+  <g id="extra" fill="#9fd4ff"><path d="M88 20 q4 6 0 8 q-4 -2 0 -8Z"/></g>
+</svg>

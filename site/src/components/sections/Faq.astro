@@ -1,0 +1,39 @@
+---
+const faq = [
+  ["Is it free?", "Yes. Teko is free and in early access. You bring your own AI key, and Google Gemini has a free plan that is enough to start."],
+  ["Which AI do I need?", "One of these: Google Gemini (free plan), Anthropic, OpenAI, or Ollama running on your own PC. Paste the key in Settings and you are done."],
+  ["Is my data sent anywhere?", "Only to the AI provider you pick, and only when you use a feature. There is no Teko account and there are no Teko servers. Keys sit in Windows Credential Manager, history stays on your PC, and there are no analytics. With Ollama, your requests never leave your PC."],
+  ["Why does Windows show a SmartScreen warning?", "Teko is not code-signed yet, so Windows does not know it. When you see \"Windows protected your PC\", click More info, then Run anyway. That is the only extra step."],
+  ["Does it work on Windows 10?", "Teko is made and tested for Windows 11."],
+  ["Is there a Mac version?", "No. Teko is a Windows app."],
+];
+---
+<section class="sec faq" id="faq" aria-labelledby="faq-h">
+  <div class="wrap narrow">
+    <header class="sec-head">
+      <span class="tag" data-reveal><span class="dot"></span>FAQ</span>
+      <h2 id="faq-h" data-reveal>Good questions.</h2>
+    </header>
+    <div class="list">
+      {faq.map(([q, a]) => (
+        <details class="card" data-reveal data-acc>
+          <summary><span>{q}</span><i aria-hidden="true"></i></summary>
+          <div class="ans"><p>{a}</p></div>
+        </details>
+      ))}
+    </div>
+  </div>
+</section>
+<style>
+  .narrow { width: min(820px, 100% - 2 * var(--gut)); }
+  .list { display: grid; gap: 10px; }
+  details { padding: 0; overflow: hidden; }
+  summary { list-style: none; display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 20px 22px; min-height: 64px; cursor: pointer; font-weight: 700; font-size: 1.08rem; border-radius: var(--r-card); }
+  summary::-webkit-details-marker { display: none; }
+  summary i { position: relative; width: 28px; height: 28px; border-radius: 99px; background: var(--tint); flex: none; transition: rotate .4s var(--spring), background .2s; }
+  summary i::before, summary i::after { content: ""; position: absolute; left: 8px; top: 13px; width: 12px; height: 2px; border-radius: 2px; background: var(--text); }
+  summary i::after { rotate: 90deg; }
+  details[open] summary i { rotate: 45deg; background: #e3e8fd; }
+  .ans { padding: 0 22px 22px; color: var(--muted); }
+  .ans p { max-width: 62ch; }
+</style>

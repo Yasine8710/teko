@@ -1,3 +1,23 @@
+/** Arrow key -> screen direction. */
+const ARROWS = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+
+/** The choice nearest `from` on the side `dir` points to, favouring ones straight ahead; null
+ *  when none lies that way. */
+export function neighbour(items, from, [dx, dy]) {
+  const a = items[from];
+  let best = null;
+  let score = Infinity;
+  items.forEach((it, i) => {
+    const vx = it.x - a.x;
+    const vy = it.y - a.y;
+    const ahead = vx * dx + vy * dy;
+    const aside = Math.abs(vx * dy - vy * dx);
+    if (i === from || ahead <= 4 || aside > ahead * 1.5) return;
+    if (ahead + 2 * aside < score) [score, best] = [ahead + 2 * aside, i];
+  });
+  return best;
+}
+
 // The choice menu around Pebble: a ring of round choices (a fan when Pebble sits in a corner).
 // Keys are Orbit's: arrows move (wrapping), Enter picks, 1-9 pick directly, Esc closes.
 // Digits follow the physical key (e.code), like Orbit's global hotkeys, so AZERTY works.
@@ -307,8 +327,14 @@ export function createMenu({ root, invoke, reduced, onPick, onClose, label = "Te
       if (!e.repeat) close();
       return true;
     }
-    if (e.key === "ArrowUp" || e.key === "ArrowLeft") return select(selected - 1), true;
-    if (e.key === "ArrowDown" || e.key === "ArrowRight") return select(selected + 1), true;
+    const dir = ARROWS[e.key];
+    if (dir) {
+      // A full ring goes round in order (Orbit's keys); a fan in rows moves the way the arrow points.
+      if (!fanned) return select(selected + (dir[0] + dir[1] < 0 ? -1 : 1)), true;
+      const to = neighbour(items, selected, dir);
+      if (to !== null) select(to);
+      return true;
+    }
     if (e.key === "Enter") return e.repeat || choose(selected), true;
     const d = digit(e.code);
     if (d) {

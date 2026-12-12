@@ -562,7 +562,7 @@ def test_providers_other_than_gemini_are_advanced(browser, base):
     s = Settings(browser, base)
     s.tab("ai")
     assert s.page.locator("#provider > option").evaluate_all("o => o.map(x => x.value)") == ["gemini"]
-    assert s.page.locator("#advanced option").evaluate_all("o => o.map(x => x.value)") == ["anthropic", "openai", "ollama"]
+    assert s.page.locator("#advanced option").evaluate_all("o => o.map(x => x.value)") == ["anthropic", "openai", "ollama", "compatible"]
     assert s.page.get_attribute("#advanced", "label") == "Advanced"
 
 
@@ -573,6 +573,25 @@ def test_ollama_needs_no_key(browser, base):
     assert s.calls("save_settings")[-1]["new"]["provider"] == "ollama"
     assert s.calls("save_settings")[-1]["new"]["model"] == "", "a new provider starts on its default model"
     assert not s.visible("#key-row"), "Ollama needs no key"
+
+
+def test_compatible_server_takes_an_address_and_an_optional_key(browser, base):
+    """#240: llama-server / LM Studio through the OpenAI-style API."""
+    models = {"default": "", "models": ["qwen3-8b"], "error": None}
+    s = Settings(browser, base, provider_models=models)
+    s.tab("ai")
+    assert not s.visible("#compatible-row"), "only shown for the compatible server"
+    s.page.select_option("#provider", "compatible")
+    assert s.calls("save_settings")[-1]["new"]["provider"] == "compatible"
+    s.page.wait_for_selector("#compatible-row", state="visible")
+    assert s.visible("#key-row"), "a server may still ask for a key"
+    assert s.text("#key-help") == "No key needed unless your server asks for one."
+    assert s.page.locator("#model option").all_inner_texts() == ["The model your server runs", "qwen3-8b"]
+    s.page.fill("#compatible_url", " http://localhost:1234/v1 ")
+    s.page.press("#compatible_url", "Tab")
+    saved = s.calls("save_settings")[-1]["new"]
+    assert saved["compatible_url"] == "http://localhost:1234/v1" and saved["model"] == ""
+    s.shot("26-compatible-server.png")
 
 
 def test_model_picker_lists_live_models_and_saves(browser, base):

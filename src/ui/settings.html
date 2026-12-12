@@ -311,9 +311,14 @@
             <option value="anthropic">Anthropic Claude</option>
             <option value="openai">OpenAI</option>
             <option value="ollama">Ollama (on this PC)</option>
+            <option value="compatible">OpenAI-compatible (llama-server, LM Studio)</option>
           </optgroup>
         </select>
       </div>
+    </div>
+    <div class="row" id="compatible-row" hidden>
+      <div><label class="label" for="compatible_url" data-i18n="set.compatible_url"></label><div class="help" data-i18n="set.compatible_url.help"></div></div>
+      <div class="ctl"><input type="text" id="compatible_url" autocomplete="off" spellcheck="false" placeholder="http://localhost:8080"></div>
     </div>
     <div class="row" id="key-row">
       <div><div class="label" data-i18n="set.key"></div><div class="help" id="key-help"></div></div>

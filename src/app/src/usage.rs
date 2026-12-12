@@ -26,6 +26,7 @@ fn id(p: Provider) -> &'static str {
         Provider::Anthropic => "anthropic",
         Provider::OpenAI => "openai",
         Provider::Ollama => "ollama",
+        Provider::Compatible => "compatible",
     }
 }
 

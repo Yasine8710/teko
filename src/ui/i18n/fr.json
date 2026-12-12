@@ -1097,5 +1097,10 @@
   "eng.files.none": "Je n'ai trouvé aucun fichier appelé « {query} ».",
   "eng.win.changed_kept": "{name} a changé depuis que je l'ai écrit, je l'ai donc gardé.",
   "eng.win.opened": "{name} ouvert",
-  "eng.source": "Source"
+  "eng.source": "Source",
+  "set.compatible_url": "Adresse du serveur",
+  "set.compatible_url.help": "Tout serveur avec une API de style OpenAI, comme llama-server ou LM Studio. Vide : http://localhost:8080.",
+  "set.key.optional": "Pas besoin de clé, sauf si ton serveur en demande une.",
+  "set.model.server": "Le modèle que ton serveur fait tourner",
+  "eng.server_url": "L'adresse du serveur doit commencer par http:// ou https://."
 }

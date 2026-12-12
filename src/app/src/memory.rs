@@ -13,12 +13,12 @@ fn with<T>(f: impl FnOnce(&Store) -> memory::Result<T>) -> Result<T, String> {
     if g.is_none() {
         *g = Some(Store::open(&memory::default_path()).map_err(|e| {
             log(&format!("memory open failed: {e}"));
-            "Teko could not open its memory.".to_string()
+            teko_core::i18n::t("eng.memory_open")
         })?);
     }
     f(g.as_ref().expect("opened above")).map_err(|e| {
         log(&format!("memory error: {e}"));
-        "Teko could not read or save its memory.".to_string()
+        teko_core::i18n::t("eng.memory_save")
     })
 }
 

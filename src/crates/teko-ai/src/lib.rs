@@ -8,9 +8,11 @@ use reqwest::{Client, Response};
 pub use tokio_util::sync::CancellationToken;
 
 pub mod agent;
+pub mod quota;
 pub mod speech;
 #[cfg(test)]
 mod tests;
+pub mod web;
 mod wire;
 
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -25,6 +27,9 @@ pub enum Provider {
     Anthropic,
     OpenAI,
     Ollama,
+    /// Any server that speaks OpenAI's chat API (llama.cpp's llama-server, LM Studio, vLLM), at
+    /// the address in Settings; the key is optional (#240).
+    Compatible,
 }
 
 impl Provider {
@@ -35,6 +40,7 @@ impl Provider {
             Provider::Anthropic => "Claude",
             Provider::OpenAI => "OpenAI",
             Provider::Ollama => "Ollama",
+            Provider::Compatible => "OpenAI-compatible",
         }
     }
 
@@ -44,6 +50,8 @@ impl Provider {
             Provider::Anthropic => "claude-haiku-5-5",
             Provider::OpenAI => "gpt-6-luna",
             Provider::Ollama => "llama3.2",
+            // Empty: the server answers with the model it runs.
+            Provider::Compatible => "",
         }
     }
 
@@ -53,6 +61,8 @@ impl Provider {
             Provider::Anthropic => "https://api.anthropic.com",
             Provider::OpenAI => "https://api.openai.com",
             Provider::Ollama => "http://localhost:11434",
+            // llama-server's default port.
+            Provider::Compatible => "http://localhost:8080",
         }
     }
 }
@@ -177,13 +187,7 @@ impl AiError {
                 "Tu clave de IA no funciona.",
                 "Dein KI-Schlüssel funktioniert nicht.",
             ),
-            AiError::Quota => pick(
-                "The AI is busy or you hit your limit. Try again soon or switch provider.",
-                "L'IA est occupée ou ta limite est atteinte. Réessaie bientôt ou change de fournisseur.",
-                "الذكاء الاصطناعي مشغول أو بلغت الحد. حاول بعد قليل أو غيّر المزوّد.",
-                "La IA está ocupada o llegaste a tu límite. Inténtalo pronto o cambia de proveedor.",
-                "Die KI ist ausgelastet oder dein Limit ist erreicht. Versuch es gleich nochmal oder wechsle den Anbieter.",
-            ),
+            AiError::Quota => quota_message(quota::last_back(), lang),
             AiError::Busy => pick(
                 "The AI is busy right now. Try again in a moment.",
                 "L'IA est très sollicitée en ce moment. Réessaie dans un instant.",
@@ -198,7 +202,13 @@ impl AiError {
                 "No se puede conectar con la IA. Revisa tu conexión a internet.",
                 "Die KI ist nicht erreichbar. Prüf deine Internetverbindung.",
             ),
-            AiError::Cancelled => pick("Stopped.", "Arrêté.", "تم الإيقاف.", "Detenido.", "Gestoppt."),
+            AiError::Cancelled => pick(
+                "Stopped.",
+                "Arrêté.",
+                "تم الإيقاف.",
+                "Detenido.",
+                "Gestoppt.",
+            ),
             AiError::Other(detail) => {
                 let prefix = pick(
                     "Something went wrong",
@@ -210,6 +220,52 @@ impl AiError {
                 format!("{prefix}: {detail}")
             }
         }
+    }
+}
+
+/// The quota message: when the refusal said when it comes back, that time (#191).
+fn quota_message(back: Option<quota::QuotaBack>, lang: &str) -> String {
+    let pick = |en: &str, fr: &str, ar: &str, es: &str, de: &str| {
+        match lang.split(['-', '_']).next().unwrap_or("en") {
+            "fr" => fr,
+            "ar" => ar,
+            "es" => es,
+            "de" => de,
+            _ => en,
+        }
+        .to_string()
+    };
+    match back {
+        // In the person's local time.
+        Some(b) if b.daily => {
+            let at = quota::local_hhmm(b.at);
+            pick(
+                "You used today's free AI. It comes back at {at}.",
+                "Tu as utilisé l'IA gratuite du jour. Elle revient à {at}.",
+                "استخدمت حصة الذكاء الاصطناعي المجانية لليوم. تعود عند {at}.",
+                "Usaste la IA gratuita de hoy. Vuelve a las {at}.",
+                "Du hast die kostenlose KI für heute aufgebraucht. Sie ist um {at} wieder da.",
+            )
+            .replace("{at}", &at)
+        }
+        Some(b) => {
+            let at = quota::local_hhmm(b.at);
+            pick(
+                "You hit the AI's per-minute limit. Try again at {at}.",
+                "Tu as atteint la limite par minute de l'IA. Réessaie à {at}.",
+                "بلغت حد الذكاء الاصطناعي في الدقيقة. حاول مجددًا عند {at}.",
+                "Llegaste al límite por minuto de la IA. Inténtalo de nuevo a las {at}.",
+                "Du hast das Minutenlimit der KI erreicht. Versuch es um {at} noch einmal.",
+            )
+            .replace("{at}", &at)
+        }
+        None => pick(
+        "The AI is busy or you hit your limit. Try again soon or switch provider.",
+        "L'IA est occupée ou ta limite est atteinte. Réessaie bientôt ou change de fournisseur.",
+        "الذكاء الاصطناعي مشغول أو بلغت الحد. حاول بعد قليل أو غيّر المزوّد.",
+        "La IA está ocupada o llegaste a tu límite. Inténtalo pronto o cambia de proveedor.",
+        "Die KI ist ausgelastet oder dein Limit ist erreicht. Versuch es gleich nochmal oder wechsle den Anbieter.",
+    ),
     }
 }
 
@@ -234,6 +290,38 @@ pub async fn stream(
 /// Cheap authenticated call for onboarding. Ollama only checks that the server answers.
 pub async fn validate_key(cfg: &ProviderConfig) -> Result<(), AiError> {
     validate_with(client()?, cfg, IDLE_TIMEOUT).await
+}
+
+/// GETs a small text resource (a download page, a `.sha256` file): (content type, text).
+/// Err on a failed request or a status other than 2xx; the text is cut at `max_bytes`.
+pub async fn get_text(
+    url: &str,
+    max_bytes: usize,
+    wait: Duration,
+) -> Result<(String, String), AiError> {
+    let never = CancellationToken::new();
+    let rb = client()?.get(url).timeout(wait);
+    let resp = guard(&never, wait, rb.send()).await?;
+    if !resp.status().is_success() {
+        return Err(AiError::Other(format!("status {}", resp.status().as_u16())));
+    }
+    let ct = resp
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    // A link may be a big file after all: read only up to the cap, then drop the connection.
+    let mut resp = resp;
+    let mut buf: Vec<u8> = Vec::new();
+    while buf.len() < max_bytes {
+        match guard(&never, wait, resp.chunk()).await? {
+            Some(c) => buf.extend_from_slice(&c),
+            None => break,
+        }
+    }
+    buf.truncate(max_bytes);
+    Ok((ct, String::from_utf8_lossy(&buf).into_owned()))
 }
 
 /// The model ids this provider offers for chat, from its own list endpoint (never a hard-coded
@@ -289,6 +377,22 @@ pub fn fallback_models(provider: Provider, current: &str) -> Vec<&'static str> {
         _ => &[],
     };
     all.iter().copied().filter(|m| *m != current).collect()
+}
+
+/// The stronger model of the same provider for a hard job (#228), or None when `current` is not
+/// one of the light defaults (a model the person picked is kept; OpenAI's names are not settled,
+/// Ollama runs what is installed).
+pub fn stronger_model(provider: Provider, current: &str) -> Option<&'static str> {
+    let current = if current.trim().is_empty() {
+        provider.default_model()
+    } else {
+        current.trim()
+    };
+    match (provider, current) {
+        (Provider::Gemini, "gemini-flash-lite-latest") => Some("gemini-flash-latest"),
+        (Provider::Anthropic, "claude-haiku-5-5") => Some("claude-sonnet-5-5"),
+        _ => None,
+    }
 }
 
 /// A finished answer and which model wrote it.

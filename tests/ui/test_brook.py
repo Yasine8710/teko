@@ -99,6 +99,24 @@ def test_offer_asks_and_accepts(browser, base):
     b.shot("brook_offer.png")
 
 
+def test_tonight_queues_and_a_checked_file_says_so(browser, base):
+    b = Brook(browser, base, [job(3, "big.iso", state="offer", percent=0, total=0, speed=0, conns=0)])
+    b.open()
+    b.page.click(".row .txt >> text=Tonight")
+    assert b.calls("brook_later") == [{"id": 3}]
+    b.push([
+        job(3, "big.iso", state="queued", percent=0, total=0, speed=0, conns=0, starts=1767232800),
+        job(4, "app.zip", state="done", percent=100, speed=0, conns=0, checked="ok"),
+        job(5, "bad.zip", state="done", percent=100, speed=0, conns=0, checked="bad"),
+    ])
+    lines = b.page.locator(".row .t").all_inner_texts()
+    assert lines[0].startswith("Starts at ")
+    assert lines[1].endswith("checksum OK") and lines[2].endswith("checksum does not match")
+    b.page.locator(".row").nth(0).locator("button").nth(0).click()
+    assert b.calls("brook_accept") == [{"id": 3}]
+    b.shot("brook_queued.png")
+
+
 def test_paste_a_link_starts_a_download_and_bad_links_say_why(browser, base):
     b = Brook(browser, base)
     b.open()

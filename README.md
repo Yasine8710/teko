@@ -2,9 +2,7 @@
 
 <div align="center">
 
-<img src="data/readme/kumo.png" width="112" alt="Kumo, Teko's mascot">
-
-# Teko
+<img src="data/readme/banner.gif" width="100%" alt="Teko: Kumo the cloud mascot next to the teko wordmark">
 
 **The AI companion for Windows.**<br>
 Run your PC by voice, download faster, find any file and fix your writing in any app, from a few shortcuts.
@@ -12,7 +10,7 @@ Run your PC by voice, download faster, find any file and fix your writing in any
 [Website](https://teko-site-theta.vercel.app) · [Download](https://github.com/Yasine8710/teko/releases/latest) · [Features](#features) · [Install](#installation) · [Shortcuts](#keyboard-shortcuts) · [Privacy](#privacy-and-security)
 
 ![Windows 11](https://img.shields.io/badge/Windows-11-0078D4?logo=windows11&logoColor=white)
-![Version](https://img.shields.io/badge/version-0.19.1-4f6ef7)
+![Version](https://img.shields.io/badge/version-0.26.0-4f6ef7)
 ![Tauri 2 and Rust](https://img.shields.io/badge/built%20with-Tauri%202%20%2B%20Rust-24c8db?logo=tauri&logoColor=white)
 ![Languages](https://img.shields.io/badge/UI-EN%20%C2%B7%20FR%20%C2%B7%20AR%20%C2%B7%20ES%20%C2%B7%20DE-8a63d2)
 ![Status](https://img.shields.io/badge/status-early%20access-f59e0b)
@@ -49,6 +47,8 @@ Teko lives in your system tray and appears only when you call it. Kumo, a small 
 </p>
 
 - **Real actions:** open apps and folders, change the volume, press keys, find and move files, create folders and write files.
+- **Routines:** after Ask does a job, say "save that as weekly report". Later "do my weekly report" runs it again, and "run it every day at 9" schedules it.
+- **Reminders:** "remind me to call Karim at 6" or "when I open VS Code, show my todo". They chime on the PC and are listed in Settings > Voice.
 - **You stay in control:** anything risky, like deleting files, waits for one OK (<kbd>Enter</kbd> to go, <kbd>Esc</kbd> to cancel). Most commands can be undone, and <kbd>Esc</kbd> stops a command at any time.
 - **Guide mode:** say "show me how to…" and Teko points at the right control on your screen, one step at a time, or clicks the safe ones for you while you watch.
 
@@ -62,6 +62,7 @@ Teko lives in your system tray and appears only when you call it. Kumo, a small 
 
 - **Catches links for you:** copy a link to a file (zip, iso, exe, video…) and Brook offers to download it.
 - **1 to 16 parts per download** (8 by default), with an optional speed limit.
+- **Pages, tonight, checked:** paste a download page and Brook offers the files on it; Tonight puts a download off until night; a SHA-256 the site publishes is checked when the file is done.
 - **Pause and resume** at any time. Kumo's badge shows the live speed and progress.
 
 ### 3. Finder
@@ -74,6 +75,7 @@ Teko lives in your system tray and appears only when you call it. Kumo, a small 
 
 - **Fast:** searches Desktop, Documents, Downloads, Pictures, Music, Videos and OneDrive in milliseconds.
 - **Explains itself:** every result shows why it matched (name, type, date).
+- **Looks inside files:** a description also finds Word, Excel, PowerPoint and text files (and PDFs where Windows indexes them) by what they say, with the sentence that matched.
 - **One key away:** <kbd>Enter</kbd> opens the file, <kbd>Ctrl</kbd> + <kbd>Enter</kbd> shows it in its folder, <kbd>Ctrl</kbd> + <kbd>C</kbd> copies the path.
 
 ### 4. The Teko menu
@@ -96,6 +98,8 @@ Teko lives in your system tray and appears only when you call it. Kumo, a small 
 | **Dictation** | Hold <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>M</kbd>, speak, and clean text is typed into the app you are in. |
 | **Screen tools** | Copy the text of any area (OCR), or highlight something on screen and ask about it (<kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>P</kbd>). |
 | **Read aloud** | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>R</kbd> reads the selection with a read-along card. <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>T</kbd> translates it first. |
+| **Focus time** | "Focus for 45 minutes": a calm pill shows the time left, and Teko chimes when it ends. |
+| **Meeting notes** | Say "take notes of this meeting": after your OK, Teko records your microphone and the call's sound (a red pill shows it), then writes a summary, decisions and action items into Chat. |
 | **Memory** | Teach Kumo short lines, like your tone or how you sign emails. Only the ones that fit go into a request. |
 | **Mascots** | Kumo (default), Pebble, Sprout, Nova and Mochi, each with moods, blinks and gestures. |
 | **Themes and languages** | Light, Dark or follow Windows. English, French, Arabic (right to left), Spanish and German. |
@@ -147,6 +151,7 @@ Every shortcut can be changed in **Settings > General**.
 - **Local history.** Chats, history and memory stay on your PC. Chat history has a one-click wipe, and memories can be deleted one by one.
 - **Screen access only on request.** The screen is read only when you start a screen action, and the image goes only to your provider.
 - **Your OK for risky actions.** Voice commands never delete or change files without asking.
+- **Meeting notes only when you start them.** A red pill stays on screen while Teko records; the audio is written down by your AI provider (or whisper on this PC) and never saved as sound.
 - **No analytics.** Crash reports are opt-in and never sent without a click.
 
 ## Development

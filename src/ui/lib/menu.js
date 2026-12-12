@@ -1,4 +1,25 @@
-// The choice menu around Pebble: ring, arc or dial. One state machine, three layouts.
+/** Arrow key -> screen direction. */
+const ARROWS = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+
+/** The choice nearest `from` on the side `dir` points to, favouring ones straight ahead; null
+ *  when none lies that way. */
+export function neighbour(items, from, [dx, dy]) {
+  const a = items[from];
+  let best = null;
+  let score = Infinity;
+  items.forEach((it, i) => {
+    const vx = it.x - a.x;
+    const vy = it.y - a.y;
+    const ahead = vx * dx + vy * dy;
+    const aside = Math.abs(vx * dy - vy * dx);
+    if (i === from || ahead <= 4 || aside > ahead * 1.5) return;
+    if (ahead + 2 * aside < score) [score, best] = [ahead + 2 * aside, i];
+  });
+  return best;
+}
+
+// The choice menu around Pebble: a ring of round choices (a fan when Pebble sits in a corner)
+// or a dial (a wheel of five visible choices that turns). One state machine, two layouts.
 // Keys are Orbit's: arrows move (wrapping), Enter picks, 1-9 pick directly, Esc closes.
 // Digits follow the physical key (e.code), like Orbit's global hotkeys, so AZERTY works.
 
@@ -21,7 +42,6 @@ const ICON = {
   screenshot: "M4 8h3l2-3h6l2 3h3v11H4zM12 11a3.5 3.5 0 100 7 3.5 3.5 0 000-7z",
   command: "M12 3a3 3 0 013 3v5a3 3 0 01-6 0V6a3 3 0 013-3zM6 11a6 6 0 0012 0M12 17v4",
   finder: "M10 4a6 6 0 100 12 6 6 0 000-12zM15 15l5 5",
-  highlight: "M4 20h5M6 18l-2-2 9-9 4 4-9 9zM13 7l3-3 4 4-3 3",
   custom: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z",
 };
 const STEP = (38 * Math.PI) / 180; // dial: angle between neighbours
@@ -98,12 +118,11 @@ export function dialShape(room, half) {
 }
 
 /** The window room each side of Pebble that `pos` needs (left, right, up, down). */
-function needOf(pos, half, extra = () => [AIR, AIR]) {
+function needOf(pos, half) {
   const need = [half + 12, half + 12, half + 12, half + 12];
-  pos.forEach((p, i) => {
-    const [l, r] = extra(i);
-    need[0] = Math.max(need[0], -p.x + l);
-    need[1] = Math.max(need[1], p.x + r);
+  pos.forEach((p) => {
+    need[0] = Math.max(need[0], -p.x + AIR);
+    need[1] = Math.max(need[1], p.x + AIR);
     need[2] = Math.max(need[2], -p.y + AIR);
     need[3] = Math.max(need[3], p.y + AIR);
   });
@@ -138,9 +157,9 @@ export function createMenu({ root, invoke, reduced, onPick, onClose, label = "Te
   const motion = () => !reduced();
   const sound = (name) => invoke("sfx", { name }).catch(() => {});
 
-  // Every layout keeps its choices inside the screen: with Pebble docked in a corner or at an
-  // edge, the ring fans out toward the open side, the dial turns away from the edge and the arc
-  // slides up or down. The selected round choice's name sits below Pebble, or above at a bottom edge.
+  // The ring keeps its choices inside the screen: with Pebble docked in a corner or at an edge it
+  // fans out toward the open side. The selected choice's name sits below Pebble, or above at a
+  // bottom edge.
   function layout(room, widths) {
     const n = items.length;
     sayBelow = room.down >= half + 56;
@@ -164,41 +183,22 @@ export function createMenu({ root, invoke, reduced, onPick, onClose, label = "Te
       const p = { x: Math.cos(a) * far, y: Math.sin(a) * far };
       return fits(room, p, 24) ? p : null;
     };
-    if (style === "ring") {
-      const places = ringPlaces(room, n, half);
-      fanned = !!places.fan;
-      const pos = places.map((p) => ({ ...p, round: true }));
-      if (fanned) {
-        const mid = Math.atan2(places.reduce((t, p) => t + Math.sin(p.ang), 0), places.reduce((t, p) => t + Math.cos(p.ang), 0));
-        sayAt = past(mid, Math.max(...places.map((p) => Math.hypot(p.x, p.y))));
-      }
-      return { need: sayRoom(needOf(pos, half)), pos };
-    }
     if (style === "dial") {
+      fanned = false;
       ({ r: dialR, turn, step: dialStep } = dialShape(room, half));
       if (turn !== 0) sayAt = past(turn - Math.PI / 2, dialR); // past the notch
       const shown = [-2, -1, 0, 1, 2].map((k) => dialPoint(k, dialR, turn, dialStep));
       return { need: sayRoom(needOf(shown, half)), pos: items.map((_, i) => ({ ...dialPoint(dialOffset(i, 0, n), dialR, turn, dialStep), round: true })) };
     }
-    // arc: a curved list on the side with the most room, slid up or down to stay on screen
-    const side = room.right >= 330 ? 1 : room.left >= 330 ? -1 : room.right >= room.left ? 1 : -1;
-    const gap = Math.max(33, Math.min(47, (room.up + room.down - 90) / Math.max(1, n - 1)));
-    const R = 190;
-    const top = (-(n - 1) * gap) / 2;
-    const bottom = -top;
-    const shift = Math.min(0, room.down - 30 - bottom) + Math.max(0, -(room.up - 30) - top);
-    const bulge = (y) => R - Math.sqrt(Math.max(R * R - y * y, 0));
-    const pos = items.map((_, i) => {
-      const y = top + i * gap;
-      return { x: side * (half + 16 + bulge(y) * 0.5), y: y + shift, side, round: false };
-    });
-    const maxReach = Math.max(...pos.map((p, i) => Math.abs(p.x) + widths[i]));
-    const wide = maxReach + 16;
-    const up = Math.max(half + 12, -(top + shift) + 30);
-    const down = Math.max(half + 12, bottom + shift + 30);
-    return { need: side > 0 ? [half + 12, wide, up, down] : [wide, half + 12, up, down], pos };
+    const places = ringPlaces(room, n, half);
+    fanned = !!places.fan;
+    const pos = places.map((p) => ({ ...p, round: true }));
+    if (fanned) {
+      const mid = Math.atan2(places.reduce((t, p) => t + Math.sin(p.ang), 0), places.reduce((t, p) => t + Math.cos(p.ang), 0));
+      sayAt = past(mid, Math.max(...places.map((p) => Math.hypot(p.x, p.y))));
+    }
+    return { need: sayRoom(needOf(pos, half)), pos };
   }
-
   function build(list, labelOf) {
     items = list.map((a, i) => {
       const el = document.createElement("div");
@@ -222,9 +222,6 @@ export function createMenu({ root, invoke, reduced, onPick, onClose, label = "Te
       el.addEventListener("click", (e) => {
         e.stopPropagation();
         if (live) choose(i);
-      });
-      el.addEventListener("pointerenter", () => {
-        if (live && armed && pointerMoved() && style === "arc") select(i);
       });
       return { a, el, label: label.textContent, x: 0, y: 0 };
     });
@@ -318,8 +315,8 @@ export function createMenu({ root, invoke, reduced, onPick, onClose, label = "Te
   const foldMs = (ms) => (motion() ? ms + items.length * 10 + 20 : 110);
 
   /** Opens around Pebble. `actions` are {id, ...}; `labelOf` names them; Ask is always last. */
-  async function open({ style: wanted, actions, labelOf, askLabel, hold = false }) {
-    style = ["ring", "arc", "dial"].includes(wanted) ? wanted : "ring";
+  async function open({ style: wanted, actions, labelOf, askLabel }) {
+    style = wanted === "dial" ? "dial" : "ring";
     live = false;
     armed = false;
     origin = lastPoint = null;
@@ -334,9 +331,7 @@ export function createMenu({ root, invoke, reduced, onPick, onClose, label = "Te
     const pos = placed.pos;
     items.forEach((it, i) => {
       Object.assign(it, pos[i]);
-      it.el.classList.toggle("round", !!pos[i].round);
-      it.el.classList.toggle("start", pos[i].side > 0);
-      it.el.classList.toggle("end", pos[i].side < 0);
+      it.el.classList.add("round");
       it.el.style.transform = `translate(${it.x}px, ${it.y}px)`;
     });
     const anchor = (await invoke("bubble_menu_place", { need }).catch(() => null)) ?? { x: need[0], y: need[2] };
@@ -346,7 +341,7 @@ export function createMenu({ root, invoke, reduced, onPick, onClose, label = "Te
     bloom();
     sound("bloom");
     clearTimeout(hideTimer);
-    if (!hold) hideTimer = setTimeout(() => close(), AUTO_HIDE_MS); // held open while the microphone listens
+    hideTimer = setTimeout(() => close(), AUTO_HIDE_MS);
   }
 
   function stop() {
@@ -364,16 +359,6 @@ export function createMenu({ root, invoke, reduced, onPick, onClose, label = "Te
       stage.replaceChildren();
       onClose();
     }, foldMs(180));
-  }
-
-  /** Folds the menu away without closing the bubble (an answer came another way, e.g. by voice). */
-  function dismiss() {
-    if (!live) return;
-    stop();
-    settleDial();
-    fold(-1, 160);
-    say.classList.remove("on");
-    setTimeout(() => stage.replaceChildren(), foldMs(160));
   }
 
   /** The picked item flies into Pebble, the rest fold away, then `onPick` starts the work. */
@@ -406,8 +391,14 @@ export function createMenu({ root, invoke, reduced, onPick, onClose, label = "Te
       if (!e.repeat) close();
       return true;
     }
-    if (e.key === "ArrowUp" || e.key === "ArrowLeft") return select(selected - 1), true;
-    if (e.key === "ArrowDown" || e.key === "ArrowRight") return select(selected + 1), true;
+    const dir = ARROWS[e.key];
+    if (dir) {
+      // A full ring goes round in order (Orbit's keys); a fan in rows moves the way the arrow points.
+      if (!fanned) return select(selected + (dir[0] + dir[1] < 0 ? -1 : 1)), true;
+      const to = neighbour(items, selected, dir);
+      if (to !== null) select(to);
+      return true;
+    }
     if (e.key === "Enter") return e.repeat || choose(selected), true;
     const d = digit(e.code);
     if (d) {
@@ -423,29 +414,27 @@ export function createMenu({ root, invoke, reduced, onPick, onClose, label = "Te
     lastPoint = { x: e.clientX, y: e.clientY };
     origin ??= lastPoint;
     if (style === "dial" || !armed || !pointerMoved()) return;
-    if (style === "ring") {
-      const c = stage.getBoundingClientRect();
-      const dx = e.clientX - c.left;
-      const dy = e.clientY - c.top;
-      if (Math.hypot(dx, dy) < half + 8) return;
-      if (fanned) {
-        let near = selected;
-        let nd = Infinity;
-        items.forEach((it, i) => {
-          const d = Math.hypot(dx - it.x, dy - it.y);
-          if (d < nd) [nd, near] = [d, i];
-        });
-        return void select(near);
-      }
-      const a = Math.atan2(dy, dx);
-      let best = selected;
-      let bd = 9;
+    const c = stage.getBoundingClientRect();
+    const dx = e.clientX - c.left;
+    const dy = e.clientY - c.top;
+    if (Math.hypot(dx, dy) < half + 8) return;
+    if (fanned) {
+      let near = selected;
+      let nd = Infinity;
       items.forEach((it, i) => {
-        const diff = Math.abs(Math.atan2(Math.sin(a - it.ang), Math.cos(a - it.ang)));
-        if (diff < bd) [bd, best] = [diff, i];
+        const d = Math.hypot(dx - it.x, dy - it.y);
+        if (d < nd) [nd, near] = [d, i];
       });
-      select(best);
+      return void select(near);
     }
+    const a = Math.atan2(dy, dx);
+    let best = selected;
+    let bd = 9;
+    items.forEach((it, i) => {
+      const diff = Math.abs(Math.atan2(Math.sin(a - it.ang), Math.cos(a - it.ang)));
+      if (diff < bd) [bd, best] = [diff, i];
+    });
+    select(best);
   });
   root.addEventListener(
     "wheel",
@@ -457,5 +446,5 @@ export function createMenu({ root, invoke, reduced, onPick, onClose, label = "Te
     { passive: false },
   );
 
-  return { open, key, close, dismiss, get active() { return live; } };
+  return { open, key, close, get active() { return live; } };
 }

@@ -1,4 +1,5 @@
-// First run: hello, language, AI key, microphone, a 3-task practice on sample text, done.
+// First run: hello, language, AI key, microphone, a 3-task practice on sample text, a short tour
+// of the main shortcuts (#130), done.
 // The practice talks to the AI directly. It never reads or pastes into another app.
 import { init, t, apply } from "../i18n.js";
 
@@ -6,7 +7,15 @@ const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 const $ = (id) => document.getElementById(id);
 
-const STEPS = ["hello", "lang", "key", "mic", "practice", "done"];
+const STEPS = ["hello", "lang", "key", "mic", "practice", "tour", "done"];
+// The tour: each main feature with the person's own shortcut; Try opens the safe ones.
+const TOUR = [
+  { id: "voice", key: "command_shortcut", kumo: "thinking" },
+  { id: "menu", key: "shortcut", kumo: "idle" },
+  { id: "find", key: "find_shortcut", kumo: "happy", open: "finder_open" },
+  { id: "chat", key: "chat_shortcut", kumo: "happy" },
+];
+let stop = 0;
 const SAMPLE = "Our meeting is moved to thursday becuase the client cant come on monday.";
 // Shown, marked as an example, when there is no key yet.
 const EXAMPLES = {
@@ -30,8 +39,27 @@ function show(n) {
   for (const s of document.querySelectorAll(".step")) s.hidden = Number(s.dataset.step) !== n;
   [...$("dots").children].forEach((d, i) => d.classList.toggle("on", i === n));
   if (STEPS[n] === "practice") startPractice();
+  if (STEPS[n] === "tour") {
+    stop = 0;
+    setStop();
+  }
   if (STEPS[n] === "done") $("done-body").textContent = t("ob.done.body", { shortcut: cur.shortcut });
   document.querySelector(`[data-step="${n}"] .btn.primary`)?.focus();
+}
+
+function setStop() {
+  const s = TOUR[stop];
+  $("tour-count").textContent = t("ob.practice.count", { n: stop + 1, total: TOUR.length });
+  $("tour-kumo").src = `pebble/${s.kumo}.svg`;
+  $("tour-title").textContent = t(`ob.tour.${s.id}`);
+  $("tour-body").textContent = t(`ob.tour.${s.id}.body`, { keys: cur[s.key] ?? "" });
+  $("tour-keys").replaceChildren(...String(cur[s.key] ?? "").split("+").filter(Boolean).map((k) => {
+    const kbd = document.createElement("kbd");
+    kbd.textContent = k;
+    return kbd;
+  }));
+  $("tour-try").hidden = !s.open;
+  $("tour-next").focus();
 }
 
 function say(id, text, kind = "") {
@@ -209,9 +237,19 @@ async function main() {
       task += 1;
       setTask();
     } else {
-      show(5);
+      show(STEPS.indexOf("tour"));
     }
   });
+  $("tour-next").addEventListener("click", () => {
+    if (stop + 1 < TOUR.length) {
+      stop += 1;
+      setStop();
+    } else {
+      show(STEPS.indexOf("done"));
+    }
+  });
+  $("tour-skip").addEventListener("click", () => show(STEPS.indexOf("done")));
+  $("tour-try").addEventListener("click", () => TOUR[stop].open && invoke(TOUR[stop].open).catch(() => {}));
   $("finish").addEventListener("click", finish);
   onResult();
   show(0);

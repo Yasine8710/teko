@@ -42,19 +42,15 @@ pub struct Open {
     /// A small picture of the picked area, shown so the person sees what "Ask about the picture"
     /// would send. The full picture stays in the session until they ask.
     pub shot: Option<String>,
-    /// "ring", "arc" or "dial": how the choice menu is laid out (Settings > Pebble).
+    /// "ring" or "dial": how the choice menu is laid out (Settings > Kumo).
     pub menu_style: &'static str,
-    /// Highlight and ask: the menu offers what to do with the marked picture, and the
-    /// microphone listens for it at the same time.
-    pub highlight: bool,
 }
 
 fn menu_style_name(s: &Settings) -> &'static str {
-    use teko_core::settings::MenuStyle;
-    match s.menu_style {
-        MenuStyle::Ring => "ring",
-        MenuStyle::Arc => "arc",
-        MenuStyle::Dial => "dial",
+    if s.menu_is_dial() {
+        "dial"
+    } else {
+        "ring"
     }
 }
 
@@ -76,7 +72,6 @@ impl Open {
             source: "ask",
             shot: None,
             menu_style: menu_style_name(s),
-            highlight: false,
         }
     }
 
@@ -87,7 +82,6 @@ impl Open {
         text: &str,
         shot: String,
         notice: Option<&'static str>,
-        highlight: bool,
     ) -> Self {
         let has_text = !text.trim().is_empty();
         Open {
@@ -96,7 +90,6 @@ impl Open {
             selection: text.to_string(),
             source: "screen",
             shot: Some(shot),
-            highlight,
             ..Open::ask(s, notice, None)
         }
     }
@@ -227,6 +220,12 @@ pub fn show(app: &AppHandle, open: Open, hwnd: isize, pebble: Rect) {
     }
     let _ = w.show();
     let _ = w.set_focus();
+    // Ask with nothing selected may become a job for Teko: read the window behind and open the
+    // AI connection while the person types.
+    if open.mode == "ask" && open.source == "selection" && hwnd != 0 {
+        crate::guide::prefetch(hwnd, false);
+        crate::guide::warm(app);
+    }
 }
 
 /// Moves and sizes the window. `w`/`h` are in units of `unit` physical pixels.
@@ -370,7 +369,7 @@ pub fn bubble_close(app: AppHandle) {
 pub fn copy_text(app: AppHandle, text: String) -> Result<(), String> {
     teko_win::clipboard::set_text(&text).map_err(|e| {
         log(&format!("copy failed: {e:?}"));
-        "Windows could not copy the text.".to_string()
+        teko_core::i18n::t("eng.copy_failed")
     })?;
     crate::sfx::play(&app, teko_core::sfx::Sfx::Copy);
     pebble::react(&app, teko_core::life::TekoEvent::Copied);
@@ -396,6 +395,7 @@ pub(crate) fn provider(name: &str) -> Option<Provider> {
         "anthropic" => Provider::Anthropic,
         "openai" => Provider::OpenAI,
         "ollama" => Provider::Ollama,
+        "compatible" => Provider::Compatible,
         _ => return None,
     })
 }
@@ -423,9 +423,23 @@ fn key_for(name: &str) -> Result<Option<String>, ()> {
     }))
 }
 
-/// Ollama runs locally and needs no key.
+/// Ollama and an OpenAI-compatible server (#240) run without a key.
+pub(crate) fn keyless(name: &str) -> bool {
+    matches!(name, "ollama" | "compatible")
+}
+
 pub(crate) fn needs_key(name: &str) -> bool {
-    name != "ollama" && !matches!(key_for(name), Ok(Some(_)))
+    !keyless(name) && !matches!(key_for(name), Ok(Some(_)))
+}
+
+/// The provider's config with the key and, for the OpenAI-compatible server, its address.
+pub(crate) fn config_for(p: Provider, key: Option<String>, s: &Settings) -> ProviderConfig {
+    ProviderConfig {
+        base_url: (p == Provider::Compatible)
+            .then(|| s.compatible_url.trim().to_string())
+            .filter(|u| !u.is_empty()),
+        ..ProviderConfig::new(p, key)
+    }
 }
 
 /// The tap result: a selection opens the action bubble, anything else the Ask box.
@@ -466,7 +480,6 @@ pub fn open_from_capture(app: &AppHandle, res: Result<Captured, CaptureError>) {
         source: "selection",
         shot: None,
         menu_style: menu_style_name(&s),
-        highlight: false,
     };
     show(app, open, hwnd, anchor);
 }
@@ -566,10 +579,10 @@ pub(crate) fn ai_config(s: &teko_core::settings::Settings) -> Result<ProviderCon
         return Err("generic");
     };
     let key = key_for(&s.provider).map_err(|_| "generic")?;
-    if key.is_none() && prov != Provider::Ollama {
+    if key.is_none() && !keyless(&s.provider) {
         return Err("no_key");
     }
-    let mut cfg = ProviderConfig::new(prov, key);
+    let mut cfg = config_for(prov, key, s);
     if !s.model.trim().is_empty() {
         cfg.model = s.model.trim().to_string();
     }
@@ -587,6 +600,51 @@ pub(crate) fn ai_config(s: &teko_core::settings::Settings) -> Result<ProviderCon
         }
     }
     Ok(cfg)
+}
+
+/// Ask (Free) ended. `reply`: the bubble run that started it (0: none). An answer shows in the
+/// hidden card as if it had streamed, and a follow-up can go on from it; anything else closes it.
+pub fn agent_end(app: &AppHandle, reply: u64, answer: Option<(String, String)>) {
+    if reply == 0 {
+        return;
+    }
+    {
+        let mut g = session();
+        let Some(x) = g.as_mut().filter(|x| x.run == reply) else {
+            return; // closed, or a newer bubble
+        };
+        let Some((question, text)) = answer else {
+            drop(g);
+            return close(app);
+        };
+        x.history.push((question, text.clone()));
+        drop(g);
+        if let Some(w) = app.get_webview_window(LABEL) {
+            let _ = w.show();
+            let _ = w.set_focus();
+        }
+        let _ = app.emit_to(
+            LABEL,
+            "ai://delta",
+            Delta {
+                id: reply,
+                text: &text,
+            },
+        );
+        let _ = app.emit_to(
+            LABEL,
+            "ai://done",
+            Done {
+                id: reply,
+                text: text.clone(),
+                diff: None,
+                note: None,
+            },
+        );
+        pebble::cue(app, teko_pebble::activity::Cue::Answer);
+        crate::sfx::play(app, teko_core::sfx::Sfx::Answer);
+        crate::read_aloud::answer(app, &text);
+    }
 }
 
 /// "Continue in chat": the last exchange becomes a thread and the chat window opens on it.
@@ -611,23 +669,28 @@ pub fn continue_in_chat(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 pub fn run_action(app: AppHandle, id: u64, action: Action) -> Result<(), String> {
     let s = settings(&app);
-    // Ask with nothing selected and a job in it: Teko does it, or shows where it is, in the
-    // window the person was using (the voice command's plan and steps, from typed words).
+    // Ask with nothing selected: Teko is the person's hands on the PC (Free). It does the order
+    // on its own in any window, or answers it here when it is a question.
     if let Action::Ask { question } = &action {
         let job = session()
-            .as_ref()
+            .as_mut()
             .filter(|x| {
                 x.open.mode == "ask"
                     && x.open.source == "selection"
                     && x.history.is_empty()
                     && x.hwnd != 0
+                    && !question.trim().is_empty()
             })
-            .map(|x| x.hwnd);
-        if let Some(hwnd) = job.filter(|_| teko_core::command::is_job(question)) {
-            close(&app);
-            // from_text opens the command window: never inside this command's WebView2 callback.
-            let (app, job) = (app.clone(), question.trim().to_string());
-            crate::lock::off_callback(move || crate::agent::from_text(&app, job, hwnd));
+            .map(|x| {
+                x.run = id;
+                x.hwnd
+            });
+        if let Some(hwnd) = job {
+            // Hidden, not closed: an answer comes back to this card.
+            if let Some(w) = app.get_webview_window(LABEL) {
+                let _ = w.hide();
+            }
+            crate::guide::begin_free(&app, hwnd, question.trim().to_string(), id);
             return Ok(());
         }
     }

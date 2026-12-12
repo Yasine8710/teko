@@ -261,8 +261,12 @@ def test_fix_streams_then_diff_then_tab_replaces(browser, base):
     assert not b.visible(".actions"), "no buttons while streaming"
     b.shot("02-fix-streaming.png")
     b.emit("ai://done", {"id": rid, "text": FIXED, "diff": diff_segs(SELECTION, FIXED)})
-    assert b.page.locator("#answer del").all_inner_texts() == ["thursday", "becuase", "cant", "monday."]
+    # Before and after: your text shows what went out, the result shows only the new text.
+    assert b.page.locator("#quote del").all_inner_texts() == ["thursday", "becuase", "cant", "monday."]
     assert b.page.locator("#answer ins").all_inner_texts() == ["Thursday", "because", "can't", "Monday."]
+    assert b.text("#answer") == FIXED and b.page.locator("#answer del").count() == 0
+    assert b.text("#you-lbl") == "Your text" and b.text("#result-lbl") == "Result"
+    assert "primary" not in b.page.get_attribute("#copy", "class"), "Replace is the one primary button"
     assert b.visible("#replace") and b.visible("#copy")
     assert b.text("#status") == "Fixed"
     assert b.page.get_attribute("#bubble", "data-mood") == "happy"
@@ -273,6 +277,51 @@ def test_fix_streams_then_diff_then_tab_replaces(browser, base):
     b.page.click("#copy")
     assert b.calls("copy_text")[-1] == {"text": FIXED}
     assert b.text("#copy") == "Copied"
+
+
+def test_answers_render_markdown_as_safe_elements(browser, base):
+    b = Bubble(browser, base, text_state(), size=(520, 820))
+    b.page.keyboard.press("e")
+    rid = b.last_run_id()
+    md = (
+        "A **CDN** keeps *copies* near you.\n\n### Why\n- **Faster** pages\n- Less load\n\n"
+        "1. One\n2. Two\n\nRun `npm i` then:\n```\n<script>window.__pwned=1</script>\n```\n---\n<b>not bold</b>"
+    )
+    b.emit("ai://delta", {"id": rid, "text": md[:40]})
+    assert b.page.locator("#answer strong").all_inner_texts() == ["CDN"], "markdown shows while streaming"
+    b.emit("ai://done", {"id": rid, "text": md, "diff": None})
+    b.page.wait_for_selector("#copy", state="visible")
+    a = b.page.locator("#answer")
+    assert a.locator("h4").all_inner_texts() == ["Why"]
+    assert a.locator("ul li").all_inner_texts() == ["Faster pages", "Less load"]
+    assert a.locator("ol li").all_inner_texts() == ["One", "Two"]
+    assert a.locator("em").all_inner_texts() == ["copies"] and a.locator("p code").all_inner_texts() == ["npm i"]
+    assert a.locator("pre code").inner_text() == "<script>window.__pwned=1</script>"
+    assert a.locator("script, b").count() == 0 and "<b>not bold</b>" in b.text("#answer")
+    assert b.page.evaluate("window.__pwned") is None
+    assert "**" not in b.text("#answer") and "###" not in b.text("#answer")
+    assert b.text("#result-lbl") == "Answer" and "primary" in b.page.get_attribute("#copy", "class")
+    b.page.click("#copy")
+    assert b.calls("copy_text")[-1] == {"text": md}, "Copy keeps the answer as written"
+    b.shot("05-markdown-answer.png")
+
+
+def test_try_again_runs_the_same_request(browser, base):
+    b = Bubble(browser, base, ask_state())
+    b.page.fill("#ask", "what is a CDN?")
+    b.page.press("#ask", "Enter")
+    first = b.calls("run_action")[-1]
+    assert b.text("#you-lbl") == "You asked" and b.text("#quote") == "what is a CDN?"
+    with_text = Bubble(browser, base, text_state())
+    with_text.page.fill("#ask", "what does it mean?")
+    with_text.page.press("#ask", "Enter")
+    assert with_text.text("#you-lbl") == "Your text" and with_text.text("#quote") == SELECTION.strip()
+    assert not b.visible("#retry"), "nothing to try again while it streams"
+    b.emit("ai://done", {"id": first["id"], "text": "A network.", "diff": None})
+    b.page.click("#retry")
+    again = b.calls("run_action")[-1]
+    assert again["action"] == first["action"] and again["id"] != first["id"]
+    assert b.text("#answer") == "" and b.text("#quote") == "what is a CDN?"
 
 
 def test_continue_in_chat_appears_after_an_answer(browser, base):
@@ -353,10 +402,10 @@ def test_the_ring_opens_with_no_selection_with_the_same_actions_and_finder(brows
     with_text = Bubble(browser, base, text_state(finder=True), menu=True)
     with_text.page.wait_for_selector(".mi.on")
     assert labels == with_text.page.locator(".mi .label").all_inner_texts(), "same ring with or without a selection"
-    assert labels[-5:] == ["Finder", "Screenshot", "Screen text", "Highlight", "Ask"]
+    assert labels[-4:] == ["Finder", "Screenshot", "Screen text", "Ask"]
     assert not b.visible("#ask"), "no text box until a choice is made"
     b.page.wait_for_timeout(700)
-    for _ in range(5):
+    for _ in range(4):
         b.page.keyboard.press("ArrowLeft")
     b.page.keyboard.press("Enter")
     wait_for(b.page, "window.__calls.some((c) => c[0] === 'finder_open')")
@@ -364,7 +413,7 @@ def test_the_ring_opens_with_no_selection_with_the_same_actions_and_finder(brows
 
 
 def test_screenshot_and_screen_text_start_their_pickers_from_the_ring(browser, base):
-    for steps, command in [(4, "screen_shot"), (3, "screen_pick"), (2, "screen_highlight")]:
+    for steps, command in [(3, "screen_shot"), (2, "screen_pick")]:
         b = Bubble(browser, base, text_state(finder=True), menu=True)
         b.page.wait_for_selector(".mi.on")
         b.page.wait_for_timeout(700)
@@ -373,6 +422,15 @@ def test_screenshot_and_screen_text_start_their_pickers_from_the_ring(browser, b
         b.page.keyboard.press("Enter")
         wait_for(b.page, f"window.__calls.some((c) => c[0] === '{command}')")
         assert b.calls("run_action") == []
+
+
+def test_a_missing_windows_voice_names_the_language_and_opens_speech_settings(browser, base):
+    b = Bubble(browser, base, text_state())
+    b.emit("bubble://notice", "no_voice:ar")
+    b.page.wait_for_selector(".notice.on")
+    assert "Windows has no Arabic voice" in b.page.inner_text("#notice-text")
+    b.page.click("#notice button")
+    assert b.calls("open_target") == [{"kind": "speech"}]
 
 
 def test_a_copied_screenshot_says_so_without_the_ring(browser, base):
@@ -643,80 +701,6 @@ def test_spoken_question_waits_for_the_transcript_then_asks(browser, base):
     assert run["action"] == {"kind": "ask", "question": "what is two plus two"}
     assert b.page.input_value("#ask") == "what is two plus two"
     b.shot("10-voice-asking.png")
-
-
-def mark_state(**kw):
-    return text_state(selection="Error 404", source="screen", shot=PIXEL, highlight=True, menu_style="ring", **kw)
-
-
-def test_a_mark_opens_the_menu_of_picture_choices_and_stays_open(browser, base):
-    b = Bubble(browser, base, mark_state(), menu=True)
-    b.page.wait_for_selector(".mi.on")
-    labels = b.page.locator(".mi .label").all_inner_texts()
-    assert labels == ["Explain", "Translate", "Copy text", "Summarize", "Save picture", "Ask"]
-    b.page.wait_for_timeout(11000)
-    assert b.calls("bubble_close") == [] and b.visible(".mi"), "held open while the microphone listens"
-
-
-def test_mark_choices_ask_about_the_picture_or_stay_local(browser, base):
-    b = Bubble(browser, base, mark_state(), menu=True)
-    b.page.wait_for_selector(".mi.on")
-    b.page.wait_for_timeout(700)
-    b.page.keyboard.press("Enter")
-    wait_for(b.page, "window.__calls.some((c) => c[0] === 'run_action')")
-    assert b.calls("run_action")[-1]["action"] == {"kind": "ask_picture", "question": "Explain what this shows."}
-    c = Bubble(browser, base, mark_state(), menu=True)
-    c.page.wait_for_selector(".mi.on")
-    c.page.wait_for_timeout(700)
-    c.page.keyboard.press("Digit3")
-    wait_for(c.page, "window.__calls.some((x) => x[0] === 'copy_text')")
-    assert c.calls("copy_text")[-1] == {"text": "Error 404"} and c.calls("run_action") == []
-    wait_for(c.page, "document.querySelector('.notice.on.ok')")
-    d = Bubble(browser, base, mark_state(), menu=True, highlight_save="shot_saved")
-    d.page.wait_for_selector(".mi.on")
-    d.page.wait_for_timeout(700)
-    d.page.keyboard.press("Digit5")
-    wait_for(d.page, "document.querySelector('.notice.on.ok')")
-    assert "saved in Pictures" in d.text("#notice-text") and d.calls("run_action") == []
-
-
-def test_speaking_during_the_mark_menu_folds_it_and_asks(browser, base):
-    b = Bubble(browser, base, mark_state(), menu=True)
-    b.page.wait_for_selector(".mi.on")
-    b.emit("highlight://spoken", "translate it to German")
-    run = b.calls("run_action")[-1]
-    assert run["action"] == {"kind": "ask_picture", "question": "translate it to German"}
-    wait_for(b.page, "!document.body.classList.contains('menu-phase')")
-    c = Bubble(browser, base, mark_state(), menu=True)
-    c.page.wait_for_selector(".mi.on")
-    c.emit("highlight://spoken", "copy the text")
-    wait_for(c.page, "window.__calls.some((x) => x[0] === 'copy_text')")
-    assert c.calls("run_action") == []
-
-
-def test_highlight_listens_then_asks_about_the_picture(browser, base):
-    b = Bubble(browser, base, text_state(selection="Error 404", source="screen", shot=PIXEL))
-    b.emit("highlight://listening", None)
-    assert "Listening" in b.text("#status")
-    b.emit("highlight://spoken", "what does this mean")
-    run = b.calls("run_action")[-1]
-    assert run["action"] == {"kind": "ask_picture", "question": "what does this mean"}
-    assert b.page.input_value("#ask") == "what does this mean"
-
-
-def test_highlight_silence_leaves_the_menu(browser, base):
-    b = Bubble(browser, base, text_state(selection="Error 404", source="screen", shot=PIXEL))
-    b.emit("highlight://listening", None)
-    b.emit("highlight://spoken", None)
-    assert b.calls("run_action") == []
-    assert b.text("#status") == ""
-
-
-def test_highlight_events_do_nothing_in_a_plain_bubble(browser, base):
-    b = Bubble(browser, base, text_state())
-    b.emit("highlight://listening", None)
-    b.emit("highlight://spoken", "hello")
-    assert b.calls("run_action") == [] and b.text("#status") == ""
 
 
 def test_voice_errors_show_plain_words(browser, base):

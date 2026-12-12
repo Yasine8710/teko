@@ -2,13 +2,16 @@
 import { init, t, apply } from "../i18n.js";
 import { createLangPicker } from "./langpicker.js";
 import { watchNames } from "./a11y.js";
+import { typeOut } from "./typeout.js";
 import { ALWAYS, BUILT_INS, DEFAULT_RING, MAX_RING, icon } from "./dropicons.js";
 
 const { invoke } = window.__TAURI__.core;
 const $ = (id) => document.getElementById(id);
 
 const CHECKS = ["capture", "ocr", "mic", "speaker", "search", "provider", "internet"];
-const SHORTCUTS = ["shortcut", "chat_shortcut", "speak_shortcut", "translate_shortcut", "command_shortcut", "find_shortcut", "brook_shortcut", "dictate_shortcut", "highlight_shortcut"];
+const SHORTCUTS = ["shortcut", "chat_shortcut", "speak_shortcut", "translate_shortcut", "command_shortcut", "find_shortcut", "brook_shortcut", "dictate_shortcut"];
+/** Shortcuts Teko holds only once they are switched on (off by default). */
+const SHORTCUT_SWITCHES = ["speak_shortcut_on", "translate_shortcut_on", "brook_shortcut_on"];
 const MODIFIER_CODES = /^(Control|Shift|Alt|Meta)(Left|Right)$/;
 
 let cur = null; // the settings in force
@@ -38,7 +41,7 @@ function fill() {
   $("tts-speed-value").textContent = t("set.tts_speed.value", { speed: cur.tts_speed ?? 1 });
   $("read_answers").checked = cur.read_answers ?? false;
   $("provider_fallback").checked = cur.provider_fallback ?? true;
-  $("read_along").checked = cur.read_along ?? true;
+  $("read_along").checked = cur.read_along ?? false;
   $("guide_enabled").checked = cur.guide_enabled ?? true;
   $("guide_voice").checked = cur.guide_voice ?? false;
   for (const b of document.querySelectorAll("#guide_mode [data-mode]")) {
@@ -46,17 +49,20 @@ function fill() {
     b.classList.toggle("primary", on);
     b.setAttribute("aria-pressed", String(on));
   }
-  for (const b of document.querySelectorAll("#guide_style [data-style]")) {
-    const on = b.dataset.style === (cur.guide_style ?? "comet");
+  for (const b of document.querySelectorAll("#guide_text [data-text]")) {
+    const on = b.dataset.text === (cur.guide_text ?? "stream");
     b.classList.toggle("primary", on);
     b.setAttribute("aria-pressed", String(on));
   }
+  // once: a re-render after a save must not wipe the preview while it writes itself in
+  if (!$("guide_text_demo").hasChildNodes()) $("guide_text_demo").textContent = t("guide_text.demo");
   $("provider").value = cur.provider;
+  $("menu_style").value = cur.menu_style === "dial" ? "dial" : "ring";
+  $("compatible-row").hidden = cur.provider !== "compatible";
+  $("compatible_url").value = cur.compatible_url ?? "";
   $("show").checked = cur.show_pebble;
   $("crash").checked = cur.crash_reports;
   $("dock").value = cur.dock;
-  $("menu_style").value = cur.menu_style ?? "ring";
-  $("highlight_mouse").value = cur.highlight_mouse ?? "off";
   fillLife();
   fillMascots();
   fillDrop();
@@ -64,7 +70,8 @@ function fill() {
   $("sfx_enabled").checked = cur.sfx_enabled ?? true;
   $("command_enabled").checked = cur.command_enabled ?? true;
   $("find_enabled").checked = cur.find_enabled ?? true;
-  $("dictate_enabled").checked = cur.dictate_enabled ?? true;
+  $("dictate_enabled").checked = cur.dictate_enabled ?? false;
+  for (const id of SHORTCUT_SWITCHES) $(id).checked = cur[id] ?? false;
   $("memory_enabled").checked = cur.memory_enabled ?? true;
   renderActions();
   $("screenshot_save").checked = cur.screenshot_save ?? false;
@@ -72,6 +79,7 @@ function fill() {
   $("brook_connections").value = cur.brook_connections ?? 8;
   $("brook-connections-value").textContent = String(cur.brook_connections ?? 8);
   $("brook_limit_kbps").value = String(cur.brook_limit_kbps ?? 0);
+  $("brook_night_at").value = cur.brook_night_at ?? "01:00";
   $("usage_daily_limit").value = String(cur.usage_daily_limit ?? 0);
   $("clip_history").checked = cur.clip_history ?? false;
   $("brook_watch_clipboard").checked = cur.brook_watch_clipboard ?? false;
@@ -471,7 +479,7 @@ async function keyStatus() {
   $("key-row").hidden = p === "ollama";
   if (p === "ollama") return;
   const has = await invoke("has_key", { provider: p });
-  $("key-help").textContent = t(has ? "set.key.have" : "set.key.none");
+  $("key-help").textContent = t(has ? "set.key.have" : p === "compatible" ? "set.key.optional" : "set.key.none");
 }
 
 /** Checks the pasted key live and saves it only if the provider accepts it. */
@@ -516,7 +524,8 @@ async function loadModels() {
   $("model-help").textContent = fallback
     ? info.error ?? t("set.model.none")
     : t("set.model.help", { model: info.default });
-  const opts = [["", t("set.model.default", { model: info.default })]];
+  // An empty default (OpenAI-compatible server) means the model the server runs.
+  const opts = [["", info.default ? t("set.model.default", { model: info.default }) : t("set.model.server")]];
   const ids = info.models.includes(cur.model) || !cur.model ? info.models : [cur.model, ...info.models];
   for (const id of ids) opts.push([id, id]);
   sel.replaceChildren(...opts.map(([v, label]) => new Option(label, v)));
@@ -639,7 +648,7 @@ async function getLocalVoice() {
 }
 
 /** AI > Today: requests and estimated tokens per provider, counted on this PC (#78). */
-const PROVIDER_NAMES = { gemini: "Gemini", anthropic: "Claude", openai: "OpenAI", ollama: "Ollama" };
+const PROVIDER_NAMES = { gemini: "Gemini", anthropic: "Claude", openai: "OpenAI", ollama: "Ollama", compatible: "OpenAI-compatible" };
 async function loadUsage() {
   let per = {};
   try {
@@ -713,7 +722,7 @@ async function applyBackup() {
 let builtins = [];
 /** What the editor is open on: a built-in id, a custom index, or -1 for a new custom action. */
 let editing = null;
-const PROVIDERS = ["gemini", "anthropic", "openai", "ollama"];
+const PROVIDERS = ["gemini", "anthropic", "openai", "ollama", "compatible"];
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -1013,6 +1022,55 @@ function renderMemory(items) {
   for (const it of memoryItems) box.append(memoryRow(it));
 }
 
+function renderReminders(list) {
+  const box = $("remind-list");
+  box.replaceChildren();
+  if (!list?.length) {
+    const row = document.createElement("div");
+    row.className = "row";
+    const help = document.createElement("div");
+    help.className = "help";
+    help.textContent = t("remind.empty");
+    row.append(help);
+    box.append(row);
+    return;
+  }
+  for (const r of list) {
+    const row = document.createElement("div");
+    row.className = "row";
+    const text = document.createElement("div");
+    text.style.flex = "1";
+    text.style.minWidth = "0";
+    const label = document.createElement("div");
+    label.className = "label";
+    label.textContent = r.text;
+    const help = document.createElement("div");
+    help.className = "help";
+    help.textContent = r.app
+      ? t("remind.when_app", { app: r.app })
+      : new Date(r.at * 1000).toLocaleString(cur.ui_lang, { weekday: "short", hour: "2-digit", minute: "2-digit" });
+    text.append(label, help);
+    const ctl = document.createElement("div");
+    ctl.className = "ctl";
+    const del = document.createElement("button");
+    del.className = "btn remind-delete";
+    del.textContent = t("memory.delete");
+    del.setAttribute("aria-label", `${t("memory.delete")}: ${r.text}`);
+    del.addEventListener("click", () => remindCall("remind_delete", { id: r.id }));
+    ctl.append(del);
+    row.append(text, ctl);
+    box.append(row);
+  }
+}
+
+async function remindCall(cmd, args) {
+  try {
+    renderReminders(await invoke(cmd, args));
+  } catch (e) {
+    say(String(e), "oops");
+  }
+}
+
 async function memoryCall(cmd, args) {
   try {
     renderMemory(await invoke(cmd, args));
@@ -1305,17 +1363,20 @@ async function main() {
   $("command_enabled").addEventListener("change", (e) => save({ command_enabled: e.target.checked }));
   $("find_enabled").addEventListener("change", (e) => save({ find_enabled: e.target.checked }));
   $("dictate_enabled").addEventListener("change", (e) => save({ dictate_enabled: e.target.checked }));
+  for (const id of SHORTCUT_SWITCHES) $(id).addEventListener("change", (e) => save({ [id]: e.target.checked }));
   for (const b of document.querySelectorAll("#theme [data-theme]")) b.addEventListener("click", () => save({ theme: b.dataset.theme }));
   $("memory_enabled").addEventListener("change", (e) => save({ memory_enabled: e.target.checked }));
   $("memory-add").addEventListener("click", addMemory);
   $("memory-new").addEventListener("keydown", (e) => e.key === "Enter" && addMemory());
   $("memory-wipe").addEventListener("click", wipeMemory);
   memoryCall("memory_list");
+  remindCall("remind_list");
   $("screenshot_save").addEventListener("change", (e) => save({ screenshot_save: e.target.checked }));
   $("brook_folder").addEventListener("change", (e) => save({ brook_folder: e.target.value.trim() }));
   $("brook_connections").addEventListener("input", (e) => { $("brook-connections-value").textContent = e.target.value; });
   $("brook_connections").addEventListener("change", (e) => save({ brook_connections: Number(e.target.value) }));
   $("brook_limit_kbps").addEventListener("change", (e) => save({ brook_limit_kbps: Math.max(0, Math.floor(Number(e.target.value) || 0)) }));
+  $("brook_night_at").addEventListener("change", (e) => e.target.value && save({ brook_night_at: e.target.value }));
   $("usage_daily_limit").addEventListener("change", async (e) => {
     await save({ usage_daily_limit: Math.min(1000000, Math.max(0, Math.floor(Number(e.target.value) || 0))) });
     loadUsage();
@@ -1338,7 +1399,15 @@ async function main() {
   $("guide_enabled").addEventListener("change", (e) => save({ guide_enabled: e.target.checked }));
   $("guide_voice").addEventListener("change", (e) => save({ guide_voice: e.target.checked }));
   for (const b of document.querySelectorAll("#guide_mode [data-mode]")) b.addEventListener("click", () => save({ guide_mode: b.dataset.mode }));
-  for (const b of document.querySelectorAll("#guide_style [data-style]")) b.addEventListener("click", () => save({ guide_style: b.dataset.style }));
+  let stopDemo = () => {};
+  for (const b of document.querySelectorAll("#guide_text [data-text]")) {
+    b.addEventListener("click", () => {
+      save({ guide_text: b.dataset.text });
+      stopDemo(); // the preview writes a sample line in the picked way, at Guide's real speed
+      const text = t("guide_text.demo");
+      stopDemo = typeOut($("guide_text_demo"), text, b.dataset.text, 250 + 18 * [...text].length);
+    });
+  }
   $("tts-preview").addEventListener("click", () => invoke("preview_speech", { text: t("set.tts_preview.text") }).catch((e) => say(String(e), "oops")));
   $("mic").addEventListener("change", (e) => save({ mic: e.target.value }));
   $("voice_input").addEventListener("change", async (e) => { await save({ voice_input: e.target.value }); showLocalVoice(); });
@@ -1357,14 +1426,14 @@ async function main() {
   });
   loadLocalVoice();
   $("provider").addEventListener("change", (e) => save({ provider: e.target.value, model: "" }));
+  $("menu_style").addEventListener("change", (e) => save({ menu_style: e.target.value }));
+  $("compatible_url").addEventListener("change", (e) => save({ compatible_url: e.target.value.trim(), model: "" }));
   $("show").addEventListener("change", (e) => save({ show_pebble: e.target.checked }));
   $("crash").addEventListener("change", (e) => save({ crash_reports: e.target.checked }));
   $("dock").addEventListener("change", (e) => save({ dock: e.target.value }));
-  $("menu_style").addEventListener("change", (e) => save({ menu_style: e.target.value }));
   $("pebble_drop").addEventListener("change", (e) => save({ pebble_drop: e.target.checked }).then(fillDrop));
   $("pebble_drop_catch").addEventListener("change", (e) => save({ pebble_drop_catch: e.target.value }));
   wireSeats();
-  $("highlight_mouse").addEventListener("change", (e) => save({ highlight_mouse: e.target.value }));
   $("life_personality").addEventListener("change", (e) => {
     if (e.target.value === "custom") return saveLifeCustom(lifeEffective().on, lifeEffective().energy);
     save({ pebble_life: { ...(cur.pebble_life ?? {}), personality: e.target.value } });

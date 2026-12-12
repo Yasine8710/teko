@@ -7,7 +7,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use teko_core::settings::{self, Settings};
 use teko_win::keys;
 
-pub const PROVIDERS: [&str; 4] = ["gemini", "anthropic", "openai", "ollama"];
+pub const PROVIDERS: [&str; 5] = ["gemini", "anthropic", "openai", "ollama", "compatible"];
 
 fn known(provider: &str) -> Result<(), String> {
     if PROVIDERS.contains(&provider) {
@@ -19,10 +19,10 @@ fn known(provider: &str) -> Result<(), String> {
 
 fn plain(e: keys::KeyError) -> String {
     match e {
-        keys::KeyError::Invalid => "That key looks empty or too long.".into(),
+        keys::KeyError::Invalid => teko_core::i18n::t("eng.key_invalid"),
         keys::KeyError::Os(m) => {
             log(&format!("credential manager: {m}"));
-            "Windows could not save the key.".into()
+            teko_core::i18n::t("eng.key_save")
         }
     }
 }
@@ -68,6 +68,9 @@ pub fn actions_info() -> Vec<BuiltinInfo> {
 /// Validate settings before touching global registrations or the saved file.
 fn validate(s: &Settings) -> Result<(), String> {
     known(&s.provider)?;
+    if !teko_core::settings::server_url_ok(&s.compatible_url) {
+        return Err(teko_core::i18n::t("eng.server_url"));
+    }
     if !LANGS.contains(&s.ui_lang.as_str()) {
         return Err(format!("unknown language {}", s.ui_lang));
     }
@@ -82,19 +85,16 @@ fn validate(s: &Settings) -> Result<(), String> {
         return Err(format!("unknown tone {}", s.rewrite_tone));
     }
     if s.translate_target.chars().count() > 40 {
-        return Err("That language name is too long.".into());
+        return Err(teko_core::i18n::t("eng.lang_long"));
     }
     if s.mic.chars().count() > 300 {
-        return Err("That microphone id is too long.".into());
+        return Err(teko_core::i18n::t("eng.mic_id_long"));
     }
     if !s.tts_speed.is_finite() || !(0.5..=2.0).contains(&s.tts_speed) {
-        return Err("Choose a reading speed between 0.5 and 2.".into());
+        return Err(teko_core::i18n::t("eng.speed_range"));
     }
     if s.tts_voice.chars().count() > 1000 {
-        return Err("That voice id is too long.".into());
-    }
-    if !matches!(s.highlight_mouse.as_str(), "off" | "back" | "forward") {
-        return Err("Choose off, back or forward for the mouse button.".into());
+        return Err(teko_core::i18n::t("eng.voice_id_long"));
     }
     teko_core::shortcut::validate_all(s.shortcuts())?;
     Ok(())
@@ -111,7 +111,7 @@ fn keep_server_fields(old: &Settings, new: Settings) -> Settings {
 fn exe() -> Result<std::path::PathBuf, String> {
     std::env::current_exe().map_err(|e| {
         log(&format!("current_exe failed: {e}"));
-        "Teko could not find itself.".to_string()
+        teko_core::i18n::t("eng.self_missing")
     })
 }
 
@@ -132,7 +132,7 @@ pub fn set_autostart(on: bool) -> Result<(), String> {
     use teko_win::autostart::{set_enabled, RUN_KEY, VALUE};
     set_enabled(RUN_KEY, VALUE, &exe()?, on).map_err(|e| {
         log(&format!("autostart: {e}"));
-        "Windows would not change the startup entry.".to_string()
+        teko_core::i18n::t("eng.startup_failed")
     })
 }
 
@@ -168,11 +168,11 @@ pub fn save_settings(
             log(&rollback);
         }
         log(&format!("settings save failed: {e}"));
-        return Err("Windows could not save your settings.".into());
+        return Err(teko_core::i18n::t("eng.settings_save"));
     }
+    teko_core::i18n::set_lang(&new.ui_lang);
     *state.0.lock().unwrap_or_else(|e| e.into_inner()) = new.clone();
     shortcut::clear_conflict_notice(&app);
-    teko_win::mouse::set_button(teko_win::mouse::Button::parse(&new.highlight_mouse));
     crate::sync_tray(&app, &new);
     crate::crash::set_enabled(new.crash_reports);
     pebble::apply(&new); // never under the lock: apply() may re-enter via the display hook
@@ -206,47 +206,57 @@ pub const CHECKS: [&str; 7] = [
     "capture", "ocr", "mic", "speaker", "search", "provider", "internet",
 ];
 
-fn run_check(name: &str, provider: &str) -> Check {
+fn run_check(name: &str, s: &Settings) -> Check {
     use teko_win::{audio, ocr, screen, search, tts};
     let (ok, detail) = match name {
         "capture" => match screen::capture_rect(0, 0, 16, 16) {
-            Ok(_) => (true, "Teko can see the screen.".to_string()),
-            Err(e) => (false, format!("Screen capture failed: {e}")),
+            Ok(_) => (true, teko_core::i18n::t("eng.check.screen_ok")),
+            Err(e) => (
+                false,
+                teko_core::i18n::tf("eng.check.screen_failed", &[("error", &e.to_string())]),
+            ),
         },
         "ocr" => match ocr::languages() {
-            Ok(l) if !l.is_empty() => (true, format!("Text reading: {}.", l.join(", "))),
-            Ok(_) => (false, "No text-reading language is installed.".into()),
-            Err(e) => (false, format!("Text reading failed: {e:?}")),
+            Ok(l) if !l.is_empty() => (
+                true,
+                teko_core::i18n::tf("eng.check.ocr_ok", &[("list", &l.join(", "))]),
+            ),
+            Ok(_) => (false, teko_core::i18n::t("eng.check.ocr_none")),
+            Err(e) => (
+                false,
+                teko_core::i18n::tf("eng.check.ocr_failed", &[("error", &format!("{e:?}"))]),
+            ),
         },
         // Opens the mic and waits for samples; no loudness test (a quiet room is fine).
         "mic" => match audio::Recorder::start(None, |_| {}) {
             Ok(r) => {
                 std::thread::sleep(Duration::from_millis(300));
                 match r.stop() {
-                    Ok(wav) if wav.len() > 1000 => (true, "The microphone works.".into()),
-                    Ok(_) => (false, "The microphone gave no sound data.".into()),
-                    Err(e) => (false, format!("Microphone failed: {e:?}")),
+                    Ok(wav) if wav.len() > 1000 => (true, teko_core::i18n::t("eng.check.mic_ok")),
+                    Ok(_) => (false, teko_core::i18n::t("eng.check.mic_silent")),
+                    Err(e) => (
+                        false,
+                        teko_core::i18n::tf(
+                            "eng.check.mic_failed",
+                            &[("error", &format!("{e:?}"))],
+                        ),
+                    ),
                 }
             }
             Err(e) => (
                 false,
-                format!(
-                    "No microphone, or Windows blocks it (Settings > Privacy > Microphone): {e:?}"
-                ),
+                teko_core::i18n::tf("eng.check.mic_blocked", &[("error", &format!("{e:?}"))]),
             ),
         },
         "speaker" => match tts::list_voices() {
             Ok(v) if !v.is_empty() => (true, format!("{} voices installed.", v.len())),
-            _ => (false, "No Windows voice is installed.".into()),
+            _ => (false, teko_core::i18n::t("eng.check.no_voice")),
         },
         "search" => match search::find_indexed("a", 1, Duration::from_secs(3)) {
-            Some(_) => (true, "Windows Search answers.".into()),
-            None => (
-                false,
-                "Windows Search is off. Find still works, but slower.".into(),
-            ),
+            Some(_) => (true, teko_core::i18n::t("eng.check.search_ok")),
+            None => (false, teko_core::i18n::t("eng.check.search_off")),
         },
-        "provider" => provider_check(provider),
+        "provider" => provider_check(s),
         "internet" => {
             use std::net::{TcpStream, ToSocketAddrs};
             let up = ("github.com", 443)
@@ -255,14 +265,18 @@ fn run_check(name: &str, provider: &str) -> Check {
                 .and_then(|mut a| a.next())
                 .is_some_and(|a| TcpStream::connect_timeout(&a, Duration::from_secs(4)).is_ok());
             if up {
-                (true, "The internet is reachable.".into())
+                (true, teko_core::i18n::t("eng.check.net_ok"))
             } else {
-                (false, "Teko cannot reach the internet.".into())
+                (false, teko_core::i18n::t("eng.check.net_down"))
             }
         }
         _ => (false, format!("unknown check {name}")),
     };
     Check { ok, detail }
+}
+
+fn settings_of(state: &State) -> Settings {
+    state.0.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 fn lang(state: &State) -> String {
@@ -292,10 +306,10 @@ pub async fn validate_key(
         (Some(k), _) => Some(k.clone()),
         (None, _) => keys::get(keys::SERVICE, &provider).map_err(plain)?,
     };
-    if api_key.is_none() && provider != "ollama" {
+    if api_key.is_none() && !crate::bubble::keyless(&provider) {
         return Err(teko_ai::AiError::BadKey.user_message(&lang));
     }
-    let cfg = teko_ai::ProviderConfig::new(p, api_key);
+    let cfg = crate::bubble::config_for(p, api_key, &settings_of(&state));
     match teko_ai::validate_key(&cfg).await {
         Ok(()) | Err(teko_ai::AiError::Quota) => {}
         Err(e) => return Err(e.user_message(&lang)),
@@ -328,8 +342,10 @@ pub async fn provider_models(
     let default = p.default_model().to_string();
     let listed = match keys::get(keys::SERVICE, &provider) {
         Err(e) => Err(plain(e)),
-        Ok(None) if provider != "ollama" => Err(teko_ai::AiError::BadKey.user_message(&lang)),
-        Ok(key) => teko_ai::list_models(&teko_ai::ProviderConfig::new(p, key))
+        Ok(None) if !crate::bubble::keyless(&provider) => {
+            Err(teko_ai::AiError::BadKey.user_message(&lang))
+        }
+        Ok(key) => teko_ai::list_models(&crate::bubble::config_for(p, key, &settings_of(&state)))
             .await
             .map_err(|e| e.user_message(&lang)),
     };
@@ -347,7 +363,8 @@ pub async fn provider_models(
     })
 }
 
-fn provider_check(provider: &str) -> (bool, String) {
+fn provider_check(s: &Settings) -> (bool, String) {
+    let provider = s.provider.as_str();
     let Some(p) = crate::bubble::provider(provider) else {
         return (false, format!("unknown provider {provider}"));
     };
@@ -355,13 +372,13 @@ fn provider_check(provider: &str) -> (bool, String) {
         Ok(k) => k,
         Err(e) => return (false, plain(e)),
     };
-    if key.is_none() && provider != "ollama" {
-        return (false, "No AI key yet. Add one in the AI tab.".into());
+    if key.is_none() && !crate::bubble::keyless(provider) {
+        return (false, teko_core::i18n::t("eng.check.no_key"));
     }
-    let cfg = teko_ai::ProviderConfig::new(p, key);
+    let cfg = crate::bubble::config_for(p, key, s);
     match tauri::async_runtime::block_on(teko_ai::validate_key(&cfg)) {
-        Ok(()) => (true, "The AI answered.".into()),
-        Err(e) => (false, e.user_message("en")),
+        Ok(()) => (true, teko_core::i18n::t("eng.check.ai_ok")),
+        Err(e) => (false, e.user_message(teko_core::i18n::lang())),
     }
 }
 
@@ -372,20 +389,15 @@ pub async fn check_pc(state: tauri::State<'_, State>, name: String) -> Result<Ch
     if !CHECKS.contains(&name.as_str()) {
         return Err(format!("unknown check {name}"));
     }
-    let provider = state
-        .0
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .provider
-        .clone();
+    let s = settings_of(&state);
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let _ = tx.send(run_check(&name, &provider));
+        let _ = tx.send(run_check(&name, &s));
     });
     tauri::async_runtime::spawn_blocking(move || {
         rx.recv_timeout(Duration::from_secs(20)).unwrap_or(Check {
             ok: false,
-            detail: "This test did not answer in time.".into(),
+            detail: teko_core::i18n::t("eng.check.timeout"),
         })
     })
     .await
@@ -452,7 +464,7 @@ mod tests {
 
     #[test]
     fn unknown_check_name_is_not_run() {
-        assert!(!run_check("nope", "gemini").ok);
+        assert!(!run_check("nope", &Settings::default()).ok);
     }
 
     #[test]

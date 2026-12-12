@@ -335,6 +335,97 @@ impl Live {
     }
 }
 
+/// A live request's audio grows to about this long, then its words are sealed and the next
+/// requests start after them: every request stays small however long the dictation runs.
+pub const SEAL_SECS: usize = 20;
+/// Each window also takes this much audio before the sealed words end, so a word cut at the seal
+/// is heard whole again.
+pub const OVERLAP_SECS: usize = 2;
+/// Window words that may be a cut word heard as noise, before the repeated sealed words.
+const SKIP: usize = 3;
+/// The overlap holds at most this many words (2 s of very fast speech): a longer match is a
+/// phrase said twice, not the overlap.
+const OVERLAP_WORDS: usize = 12;
+
+/// The live dictation's sliding window: live requests send only the audio from a little before
+/// the sealed words end, and the sealed words are kept here, so each answer still gives the
+/// transcript of the whole recording so far.
+pub struct Window {
+    base: usize,
+    sealed: Vec<String>,
+    seal: usize,
+    overlap: usize,
+}
+
+/// Where a window's transcript joins the sealed words: (sealed words kept, first new window
+/// word). The window repeats the sealed tail, so the longest run of window words (starting at one
+/// of its first few) that equals sealed words ending at the last one, or at one of the `HOLD`
+/// before it (a cut word the window hears whole), is the overlap. A single shared word counts only
+/// at both edges; without an overlap every window word is new.
+fn stitch(sealed: &[String], heard: &[String]) -> (usize, usize) {
+    let f = |w: &[String]| {
+        w.iter()
+            .map(|x| fold(x).trim().to_string())
+            .collect::<Vec<_>>()
+    };
+    let (s, h) = (f(sealed), f(heard));
+    let mut best = (s.len(), 0, 0);
+    for i in 0..=SKIP.min(h.len()) {
+        for end in (s.len().saturating_sub(HOLD)..=s.len()).rev() {
+            let m = (1..=end.min(h.len() - i).min(OVERLAP_WORDS))
+                .rev()
+                .find(|&m| h[i..i + m] == s[end - m..end])
+                .unwrap_or(0);
+            let need = if i == 0 && end == s.len() { 1 } else { 2 };
+            if m >= need && m > best.2 {
+                best = (end, i + m, m);
+            }
+        }
+    }
+    (best.0, best.1)
+}
+
+impl Window {
+    /// `rate` is the recording's samples per second.
+    pub fn new(rate: usize) -> Window {
+        Window {
+            base: 0,
+            sealed: Vec::new(),
+            seal: SEAL_SECS * rate,
+            overlap: OVERLAP_SECS * rate,
+        }
+    }
+
+    /// Where the sealed words end (in samples): an answer names it to show it is current.
+    pub fn base(&self) -> usize {
+        self.base
+    }
+
+    /// Where the next request's audio starts.
+    pub fn start(&self) -> usize {
+        self.base.saturating_sub(self.overlap)
+    }
+
+    /// The (cleaned) transcript of the audio from `start()` to `upto`, asked when the window was at
+    /// `base`: the transcript of the whole recording so far, or None when the window has moved
+    /// since (the answer is late). A long window is sealed here.
+    pub fn answer(&mut self, base: usize, upto: usize, transcript: &str) -> Option<String> {
+        if base != self.base {
+            return None;
+        }
+        let heard: Vec<String> = transcript.split_whitespace().map(str::to_string).collect();
+        let (keep, from) = stitch(&self.sealed, &heard);
+        let mut all = self.sealed[..keep].to_vec();
+        all.extend_from_slice(&heard[from..]);
+        let full = all.join(" ");
+        if upto >= self.base + self.seal {
+            self.sealed = all;
+            self.base = upto;
+        }
+        Some(full)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -532,6 +623,133 @@ mod tests {
                 add: String::new(),
                 tail: String::new()
             }
+        );
+    }
+
+    /// Words fully inside the audio [start, end) of a script where word k is said from k*0.4 s to
+    /// k*0.4+0.3 s; a word cut at the start comes back garbled, one cut at the end is left out
+    /// (as the live prompt asks).
+    fn heard_between(script: &[String], rate: usize, start: usize, end: usize) -> String {
+        let span = |k: usize| (k * rate * 2 / 5, k * rate * 2 / 5 + rate * 3 / 10);
+        let mut out = Vec::new();
+        for (k, w) in script.iter().enumerate() {
+            let (a, b) = span(k);
+            if b <= end && a >= start {
+                out.push(w.clone());
+            } else if a < start && b > start && b <= end {
+                out.push("mmf".to_string());
+            }
+        }
+        out.join(" ")
+    }
+
+    #[test]
+    fn a_window_repeats_the_sealed_tail_and_only_new_words_are_added() {
+        let w = |s: &str| s.split_whitespace().map(str::to_string).collect::<Vec<_>>();
+        let sealed = w("so we meet on Tuesday at three");
+        // A garbled first word (cut in the middle), then the overlap, then new words.
+        assert_eq!(
+            stitch(&sealed, &w("ee Tuesday at three and then lunch")),
+            (7, 4)
+        );
+        // The sealed answer's last word was a cut one: the window's form replaces it.
+        assert_eq!(
+            stitch(&w("so we meet on Tues"), &w("meet on Tuesday at three")),
+            (4, 2)
+        );
+        // No overlap found (it was quiet): every word is new.
+        assert_eq!(stitch(&sealed, &w("Next point")), (7, 0));
+        // One shared word further in is not proof of an overlap.
+        assert_eq!(stitch(&w("we went to the"), &w("I saw the cat")), (4, 0));
+    }
+
+    #[test]
+    fn a_window_answer_gives_the_whole_transcript_and_seals_long_windows() {
+        let rate = 10;
+        let mut win = Window::new(rate);
+        assert_eq!((win.base(), win.start()), (0, 0));
+        assert_eq!(
+            win.answer(0, 5 * rate, "Hello there"),
+            Some("Hello there".into())
+        );
+        assert_eq!(win.base(), 0, "a short window is not sealed");
+        let upto = SEAL_SECS * rate;
+        assert_eq!(
+            win.answer(0, upto, "Hello there, how are you"),
+            Some("Hello there, how are you".into())
+        );
+        assert_eq!(win.base(), upto, "a long window is sealed");
+        assert_eq!(win.start(), upto - OVERLAP_SECS * rate);
+        assert_eq!(
+            win.answer(0, upto + 9, "late"),
+            None,
+            "asked before the seal: dropped"
+        );
+        assert_eq!(
+            win.answer(upto, upto + 30, "are you doing today"),
+            Some("Hello there, how are you doing today".into())
+        );
+    }
+
+    #[test]
+    fn five_minutes_of_dictation_keep_typing_words_to_the_end() {
+        let rate = 16_000;
+        let vocab = "so the plan for today is that we finish the report then call Sami about \
+            the budget and maybe book a room for Friday because everyone is free"
+            .split_whitespace()
+            .collect::<Vec<_>>();
+        let secs = 330; // five and a half minutes
+        let n = secs * 5 / 2;
+        let script: Vec<String> = (0..n).map(|k| vocab[k % vocab.len()].to_string()).collect();
+        let (tick, every, latency) = (rate / 20, rate * 9 / 10, rate); // 50 ms, 0.9 s, 1 s
+        let mut win = Window::new(rate);
+        let mut live = Live::new();
+        let mut asked: Vec<(usize, usize, usize, usize)> = Vec::new(); // (due, base, start, upto)
+        let (mut sent, mut shown, mut longest) = (0usize, 0usize, 0usize);
+        let mut typed_at = Vec::new();
+        let mut now = 0;
+        while now < secs * rate {
+            now += tick;
+            while asked.first().is_some_and(|a| a.0 <= now) {
+                let (_, base, start, upto) = asked.remove(0);
+                if upto < shown {
+                    continue;
+                }
+                shown = upto;
+                if let Some(full) =
+                    win.answer(base, upto, &heard_between(&script, rate, start, upto))
+                {
+                    live.heard(&full);
+                }
+            }
+            if now >= sent.max(every) + every && asked.len() < 2 {
+                sent = now;
+                longest = longest.max(now - win.start());
+                asked.push((now + latency, win.base(), win.start(), now));
+            }
+            if now % (30 * rate) == 0 {
+                typed_at.push(live.typed().split_whitespace().count());
+            }
+        }
+        let typed: Vec<String> = live
+            .typed()
+            .split_whitespace()
+            .map(str::to_string)
+            .collect();
+        assert_eq!(
+            typed[..],
+            script[..typed.len()],
+            "every word once, in order"
+        );
+        assert!(typed.len() + 12 >= n, "typed {} of {n} words", typed.len());
+        assert!(
+            typed_at.windows(2).all(|w| w[1] > w[0] + 50),
+            "words keep coming every 30 s: {typed_at:?}"
+        );
+        assert!(
+            longest <= (SEAL_SECS + OVERLAP_SECS + 3) * rate,
+            "each request stays short: {} s",
+            longest / rate
         );
     }
 }

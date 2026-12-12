@@ -14,8 +14,8 @@ from test_bubble import LANG_FAKE, OPEN, OUT, STUB, serve, take_violations, wait
 
 DEFAULTS = {
     "dock": "bottom_right", "show_pebble": True, "shortcut": "Ctrl+Alt+Space",
-    "tts_voice": "", "tts_speed": 1.0, "read_answers": False, "read_along": True, "guide_enabled": True, "guide_voice": False, "guide_mode": "ask", "guide_style": "comet",
-    "chat_shortcut": "Alt+Q", "speak_shortcut": "Ctrl+Alt+R", "translate_shortcut": "Ctrl+Alt+T", "command_shortcut": "Ctrl+Alt+G", "command_enabled": True, "find_shortcut": "Ctrl+Alt+F", "find_enabled": True, "dictate_shortcut": "Ctrl+Alt+M", "dictate_enabled": True, "highlight_shortcut": "Ctrl+Alt+P", "highlight_mouse": "off", "memory_enabled": True, "theme": "system", "actions": {"overrides": {}, "custom": []}, "brook_shortcut": "Ctrl+Alt+J", "brook_folder": "", "brook_connections": 8, "brook_limit_kbps": 0, "brook_watch_clipboard": False,
+    "tts_voice": "", "tts_speed": 1.0, "read_answers": False, "read_along": False, "guide_enabled": True, "guide_voice": False, "guide_mode": "ask", "guide_text": "stream",
+    "chat_shortcut": "Ctrl+Alt+Q", "speak_shortcut": "Ctrl+Alt+R", "speak_shortcut_on": False, "translate_shortcut": "Ctrl+Alt+T", "translate_shortcut_on": False, "command_shortcut": "Ctrl+Alt+G", "command_enabled": True, "find_shortcut": "Ctrl+Alt+F", "find_enabled": True, "dictate_shortcut": "Ctrl+Alt+M", "dictate_enabled": False, "memory_enabled": True, "theme": "system", "actions": {"overrides": {}, "custom": []}, "brook_shortcut": "Ctrl+Alt+J", "brook_shortcut_on": False, "brook_folder": "", "brook_connections": 8, "brook_limit_kbps": 0, "brook_watch_clipboard": False,
     "voice_engine": "provider", "provider_voice": "", "sfx_enabled": True, "sfx_volume": 60,
     "pebble_mascot": "kumo", "pebble_life": {"personality": "playful", "custom": [], "energy": 6},
     "pebble_drop": False, "pebble_drop_catch": "mist", "pebble_drop_actions": ["chat", "shred", "tidy", "zip", "text"], "pebble_drop_undo": 5,
@@ -30,7 +30,7 @@ def _preset(name, on, energy):
 
 MASCOTS = [
     {"id": i, "svg": f'<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="40" fill="{c}"/></svg>'}
-    for i, c in [("kumo", "#eef2ff"), ("pebble", "#b9c6ff"), ("sprout", "#7ddc94"), ("nova", "#ff9142"), ("mochi", "#f3efe2")]
+    for i, c in [("kumo", "#eef2ff"), ("pebble", "#b9c6ff")]
 ]
 
 LIFE_PRESETS = [
@@ -107,7 +107,7 @@ def no_raw_keys(s):
     assert not raw, f"untranslated keys: {raw}"
 
 
-def test_ten_tabs_and_general(browser, base):
+def test_eleven_tabs_and_general(browser, base):
     s = Settings(browser, base)
     assert s.page.locator("[data-tab]").all_inner_texts() == ["General", "AI", "Voice", "Kumo", "Actions", "Brook", "Memory", "History", "Privacy", "About"]
     assert s.text("#shortcut") == "Ctrl+Alt+Space"
@@ -157,13 +157,8 @@ def test_brook_has_its_own_tab_with_every_download_setting(browser, base):
     s.shot("21-settings-brook.png")
 
 
-def test_menu_style_saves_and_the_orbit_keys_are_listed(browser, base):
+def test_the_orbit_keys_are_listed(browser, base):
     s = Settings(browser, base)
-    s.tab("pebble")
-    assert s.page.input_value("#menu_style") == "ring"
-    for style in ["arc", "dial", "ring"]:
-        s.page.select_option("#menu_style", style)
-        assert s.calls("save_settings")[-1]["new"]["menu_style"] == style
     s.tab("general")
     keys = s.page.locator("#keylist dt").all_inner_texts()
     flat = " ".join(keys)
@@ -275,6 +270,16 @@ def test_show_me_buttons_play_every_move_by_name(browser, base):
     assert [c["name"] for c in s.calls("pebble_play")] == ["hop", "hearts", "butterfly", "answer"]
     assert not re.search(r"\b(gesture|life)\.[a-z_]+\b", s.text("#life-moves")), "no raw keys"
     s.shot("83-settings-pebble-life.png")
+
+
+def test_menu_style_picks_ring_or_dial_and_an_old_arc_shows_as_ring(browser, base):
+    s = Settings(browser, base, settings={"menu_style": "arc"})
+    s.tab("pebble")
+    assert s.page.locator("#menu_style option").evaluate_all("o => o.map(x => x.value)") == ["ring", "dial"]
+    assert s.page.input_value("#menu_style") == "ring"
+    s.page.select_option("#menu_style", "dial")
+    assert s.calls("save_settings")[-1]["new"]["menu_style"] == "dial"
+    assert s.text("label[for=menu_style]") == "Choice menu"
 
 
 def test_kumo_drop_is_off_until_switched_on_then_saves_the_catch(browser, base):
@@ -397,16 +402,15 @@ def test_mascot_tiles_show_every_mascot_and_save_the_pick(browser, base):
     s = Settings(browser, base)
     s.tab("pebble")
     ids = s.page.eval_on_selector_all("[data-mascot]", "els => els.map(e => e.dataset.mascot)")
-    assert ids == ["kumo", "pebble", "sprout", "nova", "mochi"]
+    assert ids == ["kumo", "pebble"], "Sprout, Nova and Mochi are hidden for 1.0 (#179)"
     assert s.page.get_attribute('[data-mascot="kumo"]', "aria-checked") == "true"
-    assert s.page.get_attribute('[data-mascot="mochi"]', "aria-checked") == "false"
-    assert s.page.locator('[data-mascot="nova"] svg').count() == 1
-    assert s.text('[data-mascot="sprout"]').startswith("Sprout"), "named in words, not keys"
+    assert s.page.locator('[data-mascot="pebble"] svg').count() == 1
+    assert s.text('[data-mascot="pebble"]').startswith("Pebble"), "named in words, not keys"
     assert "mascot." not in s.text("#mascots")
-    s.page.click('[data-mascot="sprout"]')
-    s.page.wait_for_function("() => document.querySelector('[data-mascot=sprout]').getAttribute('aria-checked') === 'true'")
-    assert s.calls("save_settings")[-1]["new"]["pebble_mascot"] == "sprout"
-    assert s.page.get_attribute('[data-mascot="pebble"]', "aria-checked") == "false"
+    s.page.click('[data-mascot="pebble"]')
+    s.page.wait_for_function("() => document.querySelector('[data-mascot=pebble]').getAttribute('aria-checked') === 'true'")
+    assert s.calls("save_settings")[-1]["new"]["pebble_mascot"] == "pebble"
+    assert s.page.get_attribute('[data-mascot="kumo"]', "aria-checked") == "false"
     s.shot("mascot-tiles.png")
 
 
@@ -568,7 +572,7 @@ def test_providers_other_than_gemini_are_advanced(browser, base):
     s = Settings(browser, base)
     s.tab("ai")
     assert s.page.locator("#provider > option").evaluate_all("o => o.map(x => x.value)") == ["gemini"]
-    assert s.page.locator("#advanced option").evaluate_all("o => o.map(x => x.value)") == ["anthropic", "openai", "ollama"]
+    assert s.page.locator("#advanced option").evaluate_all("o => o.map(x => x.value)") == ["anthropic", "openai", "ollama", "compatible"]
     assert s.page.get_attribute("#advanced", "label") == "Advanced"
 
 
@@ -579,6 +583,25 @@ def test_ollama_needs_no_key(browser, base):
     assert s.calls("save_settings")[-1]["new"]["provider"] == "ollama"
     assert s.calls("save_settings")[-1]["new"]["model"] == "", "a new provider starts on its default model"
     assert not s.visible("#key-row"), "Ollama needs no key"
+
+
+def test_compatible_server_takes_an_address_and_an_optional_key(browser, base):
+    """#240: llama-server / LM Studio through the OpenAI-style API."""
+    models = {"default": "", "models": ["qwen3-8b"], "error": None}
+    s = Settings(browser, base, provider_models=models)
+    s.tab("ai")
+    assert not s.visible("#compatible-row"), "only shown for the compatible server"
+    s.page.select_option("#provider", "compatible")
+    assert s.calls("save_settings")[-1]["new"]["provider"] == "compatible"
+    s.page.wait_for_selector("#compatible-row", state="visible")
+    assert s.visible("#key-row"), "a server may still ask for a key"
+    assert s.text("#key-help") == "No key needed unless your server asks for one."
+    assert s.page.locator("#model option").all_inner_texts() == ["The model your server runs", "qwen3-8b"]
+    s.page.fill("#compatible_url", " http://localhost:1234/v1 ")
+    s.page.press("#compatible_url", "Tab")
+    saved = s.calls("save_settings")[-1]["new"]
+    assert saved["compatible_url"] == "http://localhost:1234/v1" and saved["model"] == ""
+    s.shot("26-compatible-server.png")
 
 
 def test_model_picker_lists_live_models_and_saves(browser, base):
@@ -822,9 +845,9 @@ def test_voice_settings_save_and_preview(browser, base):
     assert s.text("#tts-speed-value") == "1.5x"
     s.page.check("#read_answers")
     assert s.calls("save_settings")[-1]["new"]["read_answers"] is True
-    assert s.page.is_checked("#read_along"), "the read-along card is on by default"
-    s.page.uncheck("#read_along")
-    assert s.calls("save_settings")[-1]["new"]["read_along"] is False
+    assert not s.page.is_checked("#read_along"), "the read-along card is off by default"
+    s.page.check("#read_along")
+    assert s.calls("save_settings")[-1]["new"]["read_along"] is True
     s.page.click("#tts-preview")
     assert "Teko" in s.calls("preview_speech")[-1]["text"]
     no_raw_keys(s)
@@ -857,15 +880,21 @@ def test_guide_mode_asks_by_default_and_saves_a_choice(browser, base):
     no_raw_keys(s)
 
 
-def test_do_it_for_me_looks_like_a_comet_by_default_and_saves_a_pick(browser, base):
+def test_step_text_is_glow_stream_by_default_and_a_pick_saves_and_plays(browser, base):
     s = Settings(browser, base)
     s.tab("voice")
-    assert s.page.get_attribute('#guide_style [data-style="comet"]', "aria-pressed") == "true"
-    assert [s.page.inner_text(f'#guide_style [data-style="{k}"]') for k in ("comet", "route", "halo")] == ["Comet", "Route map", "Halo"]
-    s.page.click('#guide_style [data-style="route"]')
-    assert s.calls("save_settings")[-1]["new"]["guide_style"] == "route"
-    s.page.wait_for_selector('#guide_style [data-style="route"][aria-pressed="true"]')
-    assert s.page.get_attribute('#guide_style [data-style="comet"]', "aria-pressed") == "false"
+    assert s.page.get_attribute('#guide_text [data-text="stream"]', "aria-pressed") == "true"
+    names = [s.page.inner_text(f'#guide_text [data-text="{k}"]') for k in ("stream", "typewriter", "words", "decode")]
+    assert names == ["Glow stream", "Typewriter", "Word glow", "Decode"], names
+    demo = "Issues: the to-do list. Report a bug or ask for a feature here."
+    assert s.page.text_content("#guide_text_demo") == demo, "the sample line shows before any pick"
+    s.page.click('#guide_text [data-text="typewriter"]')
+    assert s.calls("save_settings")[-1]["new"]["guide_text"] == "typewriter"
+    s.page.wait_for_selector('#guide_text [data-text="typewriter"][aria-pressed="true"]')
+    assert s.page.get_attribute('#guide_text [data-text="stream"]', "aria-pressed") == "false"
+    assert s.page.is_visible("#guide_text_demo .caret"), "the preview plays the picked way"
+    s.page.wait_for_timeout(1700)
+    assert s.page.text_content("#guide_text_demo") == demo
     no_raw_keys(s)
 
 
@@ -973,6 +1002,27 @@ def test_memory_tab_is_empty_without_memories(browser, base):
     s.tab("memory")
     assert "Nothing remembered" in s.text("#memory-list")
 
+
+
+REMINDERS = [{"id": 1, "text": "call Karim", "at": 1767290400, "app": None}, {"id": 2, "text": "show my todo", "at": None, "app": "VS Code"}]
+
+
+def test_voice_tab_lists_and_deletes_reminders(browser, base):
+    s = Settings(browser, base, remind_list=REMINDERS, remind_delete=REMINDERS[1:])
+    s.tab("voice")
+    rows = s.page.locator("#remind-list .row")
+    assert rows.count() == 2
+    assert "call Karim" in rows.nth(0).inner_text()
+    assert "When VS Code is open" in rows.nth(1).inner_text()
+    s.page.locator("#remind-list .remind-delete").nth(0).click()
+    assert s.calls("remind_delete")[-1] == {"id": 1}
+    assert s.page.locator("#remind-list .row").count() == 1
+
+
+def test_voice_tab_says_how_to_add_a_reminder(browser, base):
+    s = Settings(browser, base)
+    s.tab("voice")
+    assert "No reminders" in s.text("#remind-list")
 
 BUILTINS = [
     {"id": i, "prompt": p}
@@ -1092,6 +1142,16 @@ def test_theme_choice_saves_and_applies_to_the_page(browser, base):
     assert s.page.evaluate("document.documentElement.dataset.theme") == "light", "a change from the tray or another window arrives live"
 
 
+def test_do_it_for_me_and_kumo_drop_carry_a_beta_chip(browser, base):
+    s = Settings(browser, base)
+    s.tab("voice")
+    assert s.page.inner_text('#guide_mode [data-mode="teko"] .beta') == "Beta"
+    assert s.page.get_attribute('#guide_mode [data-mode="ask"]', "aria-pressed") == "true", "Ask each time stays the default"
+    s.tab("pebble")
+    assert s.page.inner_text('label[for="pebble_drop"] .beta') == "Beta"
+    assert s.page.locator(".beta").count() == 2, "only the two Beta features (#194)"
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     srv = serve()
@@ -1123,19 +1183,18 @@ def test_dictation_shortcut_and_switch_are_in_general(browser, base):
     s = Settings(browser, base)
     s.tab("general")
     assert s.text("#dictate_shortcut") == "Ctrl+Alt+M"
-    assert s.page.is_checked("#dictate_enabled")
-    s.page.uncheck("#dictate_enabled")
-    assert s.calls("save_settings")[-1]["new"]["dictate_enabled"] is False
+    assert not s.page.is_checked("#dictate_enabled"), "off by default: Teko does not hold its keys (#171)"
+    s.page.check("#dictate_enabled")
+    assert s.calls("save_settings")[-1]["new"]["dictate_enabled"] is True
 
 
-def test_highlight_shortcut_and_mouse_button_are_in_general(browser, base):
+def test_read_aloud_translate_and_brook_shortcuts_are_off_until_switched_on(browser, base):
     s = Settings(browser, base)
-    s.tab("general")
-    assert s.text("#highlight_shortcut") == "Ctrl+Alt+P"
-    assert s.page.input_value("#highlight_mouse") == "off"
-    s.page.select_option("#highlight_mouse", "back")
-    assert s.calls("save_settings")[-1]["new"]["highlight_mouse"] == "back"
-    assert "side button" in s.page.inner_text("body").lower()
+    for tab, sw in [("general", "speak_shortcut_on"), ("general", "translate_shortcut_on"), ("brook", "brook_shortcut_on")]:
+        s.tab(tab)
+        assert not s.page.is_checked(f"#{sw}"), sw
+        s.page.check(f"#{sw}")
+        assert s.calls("save_settings")[-1]["new"][sw] is True, sw
 
 
 if __name__ == "__main__":

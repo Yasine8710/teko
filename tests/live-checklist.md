@@ -33,7 +33,6 @@ Run by the owner on their PC. Tick only after seeing it work. v1.0.0 ships only 
 - [ ] Quit Teko and start it again: the chats are still there. Search finds a word from an old message and highlights it.
 - [ ] Rename, delete one chat, and "Delete all history" (two clicks) work. Settings > Privacy > Delete history does the same.
 - [ ] Paste an image (Ctrl+V), drop a .txt file and a PNG on the window: chips appear and the answer uses them. A .exe is refused with a plain message.
-- [ ] Screenshot button: the chat hides for a moment, the picture is attached, nothing is sent until you press Send.
 - [ ] Model picker: the list shows real models; picking one for a chat sticks after a restart. Switching provider in Settings does not send an old model to the new provider.
 - [ ] Select text in any app, ask or Fix, then "Continue in chat": the chat opens on a new thread with your request and Teko's answer.
 - [ ] With no key saved, sending shows "Teko needs your AI key" with an Add key button that opens Settings.
@@ -48,7 +47,7 @@ Run by the owner on their PC. Tick only after seeing it work. v1.0.0 ships only 
 ## Crash reports (#22)
 - [ ] Settings > Privacy > "Offer to send crash reports" is off on a new install. Turn it on and restart.
 - [ ] After a crash (ask the developer for a build with a test crash), the next start shows "Teko closed unexpectedly" with the report. It has no chat text, key or your user name (the home folder reads %USERPROFILE%).
-- [ ] "Send report" opens a GitHub issue page with the text filled in and sends nothing by itself. (Needs the public teko-releases repo from #23.) "No thanks" deletes the report.
+- [ ] "Send report" opens a GitHub issue page with the text filled in and sends nothing by itself. (Needs Yasine8710/teko to be public.) "No thanks" deletes the report.
 - [ ] With the setting off, a crash leaves no file in %APPDATA%\Teko\crashes.
 
 ## Actions (#30)
@@ -61,9 +60,7 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Default shortcut is Ctrl+Alt+Space; an install that still had Ctrl+Shift+Space moved to it once. Settings > shortcuts shows it. Ctrl+Alt+C, V, D and S are refused as shortcuts ("used in the answer box").
 - [ ] Select a sentence, press Ctrl+Alt+Space: Pebble flies in, the menu blooms around it, Fix is highlighted. Enter runs Fix. Do it again: 3 runs Translate, the arrows move (and wrap), Esc closes. Digits 0 and letters do nothing in the menu.
 - [ ] Leave the menu untouched for 10 seconds: it closes by itself and Pebble goes home.
-- [ ] Menu style in Settings > Pebble: Ring, Arc, Dial. Each opens at the selection, never off the screen. Try near each screen edge and the corner where Pebble rests. Arc opens to the left when there is no room on the right.
 - [ ] Ring: the pointer sitting near Pebble does not change the highlight until you move it; moving toward a choice highlights it; click picks.
-- [ ] Dial: scroll wheel and arrows turn it, the highlighted choice sits above Pebble with its name, digits pick directly.
 - [ ] The 9th choice onwards (your own actions, then Ask) have no number: reach them with the arrows. Ask opens the card with the box focused and nothing run.
 - [ ] After a pick the card grows out beside Pebble. With Windows animations off the menu fades instead.
 - [ ] Answer box: Ctrl+Alt+V replaces, Ctrl+Alt+C copies, Ctrl+Alt+D dismisses, Esc closes. With no API key the notice offers Add key and Ctrl+Alt+S opens Settings.
@@ -75,13 +72,13 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Select a few sentences, Ctrl+Alt+R: it reads in the provider voice, Esc stops it at once. Read a long paragraph: no gap between the pieces.
 - [ ] Turn the internet off (or use a wrong key) and read aloud: it reads with the Windows voice and, with the bubble open, says why.
 - [ ] Provider set to Claude or Ollama: Voice says it has no voices yet and Windows is used. With OpenAI: the OpenAI voice works (OpenAI ends this service on 2027-01-06).
-- [ ] Settings > Pebble > Sound effects: on by default. "Play a sound" plays at the slider's volume. Off: nothing plays anywhere. Listen for each: Pebble flying in, menu opening, moving, picking, answer arriving, Replace, Copy, an error, closing, hold-to-talk start and stop, read-aloud start and stop, screen area captured, chat send and reply. Say which sound you dislike or cannot hear.
+- [ ] Settings > Kumo > Sound effects: on by default. "Play a sound" plays at the slider's volume. Off: nothing plays anywhere. Listen for each: Pebble flying in, menu opening, moving, picking, answer arriving, Replace, Copy, an error, closing, hold-to-talk start and stop, read-aloud start and stop, screen area captured, chat send and reply. Say which sound you dislike or cannot hear.
 - [ ] The sounds never click, never play twice for one action, and stay quiet when the switch is off.
 
 ## Pebble's life (personalities, moves, effects)
-- [x] Settings > Pebble: Pebble's personality is Playful by default. In the corner Pebble floats gently, blinks every few seconds (sometimes twice), looks around and tilts its head, and does a small move every ten seconds or so.
+- [x] Settings > Kumo: Pebble's personality is Playful by default. In the corner Pebble floats gently, blinks every few seconds (sometimes twice), looks around and tilts its head, and does a small move every ten seconds or so.
 - [x] Move the pointer near Pebble: its eyes follow and it tilts toward you. Click it: it reacts (giggle, hop, wink or wiggle). Click it five times fast: it gets dizzy. Leave the pointer away for 15 seconds then come back: it waves.
-- [x] Settings > Pebble > Show me: press each move, face, hobby and "When Teko does something" button. All 37 play; hearts, notes, sparkles, a bubble, a butterfly, sweat, zz and the rest appear above Pebble and disappear. Nothing is left on screen afterwards, and clicks pass through the effects to the app underneath.
+- [x] Settings > Kumo > Show me: press each move, face, hobby and "When Teko does something" button. All 37 play; hearts, notes, sparkles, a bubble, a butterfly, sweat, zz and the rest appear above Pebble and disappear. Nothing is left on screen afterwards, and clicks pass through the effects to the app underneath.
 - [x] Switch personality: Calm (blinks only, as before), Lively, Curious (follows the pointer anywhere), Sleepy, Showtime. Open "Switch each behaviour on or off" and untick one: the personality becomes "Your own" and that behaviour stops.
 - [x] Teko reactions: an answer arrives (hearts and a hop), an error (sad shiver), thinking (eyes circle), hold-to-talk (big eyes, leans), reading aloud (notes, sways), Copy (nod), screen area (wink).
 - [x] Time of day (uses the PC clock): late evening and night give heavy eyelids and more yawns; the first morning start gives a stretch.
@@ -113,7 +110,7 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 ## Shortcuts and read aloud (#34 #18)
 
 - [ ] All four shortcuts work from another app; main tap and hold still behave as before.
-- [ ] Chat opens with Alt+Q and a saved lone F-key.
+- [ ] Chat opens with Ctrl+Alt+Q and a saved lone F-key.
 - [ ] Reserved, duplicate and bare letter/digit shortcuts show plain errors.
 - [ ] Another app owning a replacement leaves every previous shortcut working.
 - [ ] Rebinding several shortcuts rolls back if a later registration fails.
@@ -164,12 +161,12 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Ring menu (Ctrl+Alt+Space) shows Finder before Ask, with or without a selection; choosing it opens Finder.
 - [ ] A file in OneDrive and one in Desktop are both found; a file in AppData is not.
 
-## Mascots (Settings > Pebble > Mascot)
+## Mascots (Settings > Kumo > Mascot)
 - [ ] Pick Sprout, Nova, Mochi in turn: Pebble's window changes at once, no restart, position and size stay.
 - [ ] Each one on a bright and a dark wallpaper: no see-through body (Mochi is solid dark with a chalk outline).
 - [ ] Call it with the hotkey: it flies to the cursor, squashes on landing, eyes look at the cursor (Nova looks one pixel step at a time).
 - [ ] Ask, wait for an answer, break a request (Oops), idle until it sleeps: every mood has its own face and extra.
-- [ ] Settings > Pebble > Show me: every move plays for all four (hearts, stars, dizzy, wink).
+- [ ] Settings > Kumo > Show me: every move plays for all four (hearts, stars, dizzy, wink).
 - [ ] Restart Teko: the pick is kept. Quit and edit settings.json to "pebble_mascot":"zzz": Pebble shows, no crash.
 
 ## Brook downloads (#53, Ctrl+Alt+J, Settings > Brook)
@@ -204,7 +201,7 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Hold the shortcut: Pebble listens, waves pulse with your voice; release: it thinks.
 - [ ] Leave Teko and Pebble alone for 10 minutes with the bubble closed: Pebble falls asleep (sleeping face). Press the shortcut: it wakes at once and the bubble opens.
 - [ ] Read aloud: Pebble reacts when the voice starts, back to idle when it ends.
-- [ ] Settings > Pebble > Show Pebble off: no sleeping or reactions appear anywhere.
+- [ ] Settings > Kumo > Show Pebble off: no sleeping or reactions appear anywhere.
 
 ## Dictation (#41)
 - [ ] Click into Notepad, hold Ctrl+Alt+M, say "um so this is a test", let go: "So this is a test." is typed at the cursor. The clipboard you had before is back after.
@@ -244,43 +241,26 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 
 ## Screen tools fix and chat toggle (2026-11-26)
 - [ ] Tap the shortcut with nothing selected, click Screen (or Alt+S): the screen dims at once and you can drag. (It used to hang: the picker windows were built on the main thread.) Do the same from the ring: Screenshot and Screen text.
-- [ ] Alt+Q opens the chat; Alt+Q again (chat in front) hides it. If the chat is open behind another window, Alt+Q raises it.
+- [ ] Ctrl+Alt+Q opens the chat; Ctrl+Alt+Q again (chat in front) hides it. If the chat is open behind another window, Ctrl+Alt+Q raises it.
 
-## Guide: show me how (0.12.0)
-- [ ] Unmute the mic. Open Windows Settings. Press Ctrl+Alt+G and say "show me how to change the wallpaper". A curve is drawn from your cursor to a control, a ring pulses on it, a tip card says what to click, and Pebble sits beside it.
+## Guide: show me how
+- [ ] Unmute the mic. Open Windows Settings. Press Ctrl+Alt+G and say "show me how to change the wallpaper". Kumo flies to a control, a ring pulses on it and a tip card says what to click.
 - [ ] Click the ringed control yourself: the next step appears (Teko looks at the new screen each time). Teko never clicks or types for you.
 - [ ] Esc stops the guide at any step. Do nothing for 90 s: it says it stopped waiting.
 - [ ] Ask for a tutorial: "teach me how to use Excel pivot tables". It points at controls in the window in front; if the program is not open, it should say what to open first.
 - [ ] Settings > Voice > Show me how: off, then ask "how do I ...": Teko says Guide is off. On with "Read Guide steps aloud": each step is also spoken.
 - [ ] Two monitors: the overlay appears on the screen where the control is, lined up with it. At 125%/150% scale the ring still sits on the control.
 - [ ] Password fields are never pointed at and never sent. The log (%APPDATA%\Teko\teko.log) has no goal text or control names.
-- [ ] Reduced motion (Windows: animation effects off): the line appears at once, the ring does not pulse.
+- [ ] Reduced motion (Windows: animation effects off): Kumo jumps to the control at once, the ring does not pulse.
 - [ ] Known live check done in dev (2026-11-26, no voice): from Settings, goal "switch Teko to the dark theme" ringed the Dark button.
 
 ## Guide: Show me, or Do it for me (2026-11-27)
 - [ ] Ask "show me how to change the wallpaper": the screen dims, Pebble flies above the middle, two cards slide out. Click "Show me": it runs as before, you click each step.
+- [ ] Ctrl+Alt+Space > Ask with nothing selected, type "show me around this site" or "teach me how to make a pivot table in Excel" (0.54.1): Teko opens the app or site if needed, then the guide tour runs (glides, tour stops with text beside each part) in your Show me or Do it for me mode; it does not just answer in the bubble.
 - [ ] Ask again and click "Do it for me": each step shows a "Teko clicks" badge with a filling bar, then the ring taps and the control is pressed. Your mouse does not move.
 - [ ] The cards answer real mouse clicks (the overlay never takes focus). Keys 1 and 2 pick too; Esc cancels.
 - [ ] In "Do it for me", a text box, a Send/Delete/Pay button, or a bank or sign-in window gets a green "Your turn" badge and waits for your click.
 - [ ] Turn on "Always do this" before picking: next time there is no question. Settings > Voice > How Guide runs shows the saved choice; "Ask each time" brings the question back.
-
-## Highlight and ask (0.13.0, issue #54)
-- [ ] Press Ctrl+Alt+P: the screen dims a little, the cursor disappears and Pebble follows your mouse. Hold the left button and move: a glowing trail follows Pebble. Let go: the marked area opens in the bubble with its text and picture.
-- [ ] Say what you want right after letting go (Gemini + mic on): "Listening..." shows, then the answer is about the marked area. Say nothing for 6 s: the bubble just stays with its normal actions (Explain, Translate, ...), pick one.
-- [ ] Esc or right click cancels. A short click without moving takes nothing.
-- [ ] Settings > General > Highlight with a mouse button: choose Side button: Back (or Forward). Press that button anywhere: the same highlight mode starts. Other mouse buttons and normal clicking are untouched. Choose Off: the side button works as usual again (Back in a browser).
-- [ ] The chosen side button does nothing else while it is on, also after closing Settings and after waking the PC from sleep. Quit Teko: the button works again at once.
-- [ ] Two monitors and 125%/150% scale: the trail lines up with the pointer and the picture is the marked area, not another one.
-- [ ] Without a Gemini key the bubble opens with the actions only (no listening, no error).
-
-## Highlight and ask, take two (0.14.0)
-- [ ] Ctrl+Alt+A (your shortcut): the screen dims, your normal arrow stays with a small pearl dot beside it. Pebble stays in its corner (it is no longer the cursor).
-- [ ] Paint over something and let go: Pebble comes to where you let go and your menu (ring, arc or dial, as in Settings) opens with Explain, Translate, Copy text, Summarize, Save picture, Ask. It does not close by itself while Teko listens.
-- [ ] With the mic unmuted, say "translate it" or any question instead of clicking: the menu folds and the answer comes. "copy the text" copies; "save it" saves the picture.
-- [ ] Copy text and Save picture never send anything to the AI. Explain/Translate/Summarize send the picture only after the choice.
-- [ ] Start it from the menu: Ctrl+Alt+Space with nothing selected, pick Highlight.
-- [ ] Start it by voice: Ctrl+Alt+G, say "highlight this".
-- [ ] Live-checked in dev 2026-11-27 (no voice): picker showed arrow + dot, ring opened with the six choices.
 
 ## Kumo mascot (0.15.0)
 - [ ] Fresh settings (or Settings > Kumo > pick Kumo): the soft cloud floats in its corner, blinks, looks at the cursor.
@@ -321,11 +301,11 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Click elsewhere in the same document while dictating: typing continues at the new place and Teko never erases anything after that.
 - [ ] Switch to another window while dictating: the card says typing paused and nothing lands in the other window.
 - [ ] A password field: nothing is typed.
-- [ ] A 3-minute dictation on a free Gemini key: live words stop after 2 minutes (no quota errors), the last check types the rest.
+- [ ] Tap Ctrl+Alt+M and dictate for 5 minutes on a free Gemini key: words keep appearing to the end (about 1 to 2 s behind, no quota errors), none typed twice or skipped where one live request ends and the next starts (about every 20 s).
 
 ## Provider fallback (#77)
 - [ ] With a Gemini key out of quota and an OpenAI or Claude key saved: Ask answers, and the bubble status says "Answered by OpenAI (gpt-...)".
-- [ ] Same in chat (Alt+Q): the answer comes, then a small note says who answered.
+- [ ] Same in chat (Ctrl+Alt+Q): the answer comes, then a small note says who answered.
 - [ ] Settings > AI > "Try another provider when busy" off: the quota message shows instead, no other provider is called.
 - [ ] Only a Gemini key, Ollama not installed: the usual quota message, no delay beyond a few seconds.
 
@@ -341,10 +321,11 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 ## What's new card (#79)
 - [ ] Install a new version over an older one: the "What's new in Teko" card shows once at start; Esc or Got it closes it; the next start shows nothing.
 - [ ] A fresh install shows the tour, not the card.
+- [ ] The card lists six items (Ask does the job, routines, reminders, meeting notes and focus, Kumo drop ring, Brook page links); each one works as written (#193).
 
 ## Send feedback (#80)
 - [ ] Settings > About > Send feedback and tray > Send feedback… open a GitHub new-issue page titled Feedback with Teko version, Windows version and the last 50 log lines; your home folder shows as %USERPROFILE%. Nothing is filed until you press Submit.
-- [ ] Needs the public issue repo Yasine8710/teko-releases (same as crash reports); until it exists GitHub shows 404.
+- [ ] Opens a new issue on Yasine8710/teko (same as crash reports), not a 404 (needs the repo public).
 
 ## Export and import (#83)
 - [ ] Settings > Privacy > Export: Explorer opens on Documents with "Teko backup <date>.json"; open it in Notepad: no API key, no microphone id.
@@ -383,7 +364,7 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Windows high contrast (Settings > Accessibility > Contrast themes, "Night sky" and "Desert"): Settings, bubble, chat and Finder text readable, buttons have edges, no gradients.
 
 ## Chat: Kumo Sky (0.21.0)
-- [ ] Alt+Q: the chat (760x700) opens in the middle of the screen with Kumo beside the close button; it cannot be resized or dragged; Alt+Q again or Esc hides it, and it opens in the middle again.
+- [ ] Ctrl+Alt+Q: the chat (760x700) opens in the middle of the screen with Kumo beside the close button; it cannot be resized or dragged; Ctrl+Alt+Q again or Esc hides it, and it opens in the middle again.
 - [ ] Kumo is your chosen mascot (Settings > Kumo tab), tilts with thought bubbles while answering, hops when done.
 - [ ] Empty box: the round button is a mic; type a letter: it becomes send; while Kumo answers: stop.
 - [ ] Photo button: pick 2 photos: they show as tiles, then as polaroids in your message; click one to zoom, Esc closes it.
@@ -392,8 +373,7 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Drag a file from Explorer onto the window and paste a copied picture with Ctrl+V: both land in the tray.
 - [ ] Mic (Gemini): Kumo listens with rings and the bars move with your voice; press send: "Writing it down…", then the voice note is sent and answered; play replays it; "What you said" shows the words.
 - [ ] Trash or Esc while recording throws the note away; with the mic muted in Windows the chat says so.
-- [ ] Close and reopen the chat, open that thread from the clock button: the voice note shows its words, play is greyed out.
-- [ ] Clock button: drawer with New chat, search, your chats, this chat's model, Rename, Delete, Delete all history.
+- [ ] Close and reopen the chat, open that thread from the list on the left: the voice note shows its words, play is greyed out.
 - [ ] Light and dark theme both readable (Settings > Look).
 
 ## Kumo drop (0.22.0)
@@ -416,10 +396,9 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Voice "show me how to change the wallpaper" still offers the choice screen (or follows Settings); voice "do it for me" jobs skip it.
 - [ ] Two monitors and 150% scale: Kumo lands beside the right control, the frame fits the window.
 
-## Ask: Teko takes the pointer (Comet, Route map, Halo)
+## Ask: Teko takes the pointer (Comet)
 - [ ] Open a web form or a lab page, nothing selected, menu > Ask: "do the lab 1" (or "fill in this form"). Within a moment the spinning arc sits on the pointer; then the pointer glides to each box, clicks, types the answers, picks options, scrolls when needed.
 - [ ] Comet (default): a fading tail behind the pointer, a ring on each click, Kumo waits on the window's top corner. Whoosh on moves, glass tick on clicks, soft ticks while typing.
-- [ ] Settings > Voice > Do it for me look: Route map keeps the path with numbered stops (notes climb); Halo shows only a glow and a "Teko" tag on the pointer (small crisp clicks). Sounds off in Settings: silent.
 - [ ] A Submit / Send button: Teko stops on it and shows "Press “Submit lab”?" beside it. Not now (or Esc) stops with "Everything before it is done"; Press it (or Enter) clicks it.
 - [ ] Move the mouse while Teko works: it lets go at once ("You moved the mouse, so I let go"). Esc does the same.
 - [ ] A box that already has text: Teko adds to the end unless the AI says to replace it. Undo (Ctrl+Z) in the page brings the old text back.
@@ -430,10 +409,19 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] If a step changes nothing, Teko tries another way once, then stops with "I'm stuck on this screen". teko.log shows "guide: step <kind> on <control kind>" per step.
 - [ ] Two monitors and 150% scale: the pointer lands on the right control, the drawing follows it.
 
+## Ask: tours and faster steps (0.27.0)
+- [ ] Open a project page on github.com, menu > Ask: "teach me how to use GitHub, step by step". The pointer glides to each part (Code, branch, Code button, commits, README, Issues, Pull requests...), stops, a ring lights the part, the explanation writes itself in beside it, stays about 3 s, then Teko moves on without asking. It only clicks to open the next section.
+- [ ] Settings > Voice > Step text: Glow stream is picked by default. Each button plays a sample line in its way (Glow stream, Typewriter with a caret, Word glow, Decode). The next tour uses the picked one.
+- [ ] Speed: glides feel quick (about 0.15-0.4 s) but still easy to follow; a tour of one screen runs from one AI look (teko.log: "guide: step explain" several times after one "guide: look took").
+- [ ] Moving the mouse or Esc during a tour stops it at once.
+- [ ] Windows "reduce animations" on: the step text appears at once.
+- [ ] 0.28.0 speed: the pointer starts moving before the AI has finished (teko.log "first after N ms" is well under "look took"); in a tour there is no "Looking at the window" between batches on the same page; "read took" is lower than before (controls and picture read at once).
+- [ ] 0.29.0: hands off the mouse for a whole job: Teko never says "You moved the mouse". Nudge the mouse on purpose: it lets go at once (teko.log "the person's own mouse moved"). After a click that opens a known next screen, teko.log shows "planned steps, no new look" and the next step starts in about half a second.
+
 ## Kumo in a corner: choices stay on screen
 - [ ] Kumo docked bottom-right: drag a file onto Kumo. Every drop choice is fully on screen (fanned up-left), the name above the cursor is never cut off.
 - [ ] Same with Kumo docked top-left and bottom-left, and with 6 drop actions in Settings.
-- [ ] Kumo docked in a corner: open the Teko menu in each style (Ring, Arc, Dial). No choice is cut off; the selected choice's name does not cover another choice.
+- [ ] Kumo docked in a corner: open the Teko menu. No choice is cut off; the selected choice's name does not cover another choice.
 
 ## Kumo drop: your own ring actions (0.24.0)
 - [ ] Settings > Kumo > Actions in the ring shows 6 seats in ring order. Click a seat: its editor opens below. Earlier / Later and dragging a seat change the order; the ring follows on the next drag.
@@ -443,7 +431,7 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] New: Ask AI with name "3-line summary" and a prompt. Drop a PDF on it: a small chat rises beside Kumo with the file and the prompt, the answer types in, then "Want to dig deeper? Open in Chat" slides up.
 - [ ] Open in Chat (or the corner button): the small chat grows smoothly into the normal chat in the middle of the screen, same messages, History and the photo/file/screenshot buttons fade in. No flicker or jump at the end.
 - [ ] Ask AI on a picture, a Word file, a text file and a folder; on a video the AI petal is dimmed.
-- [ ] Alt+Q while the small chat is open: closes it; Alt+Q again opens it full size with the same chat.
+- [ ] Ctrl+Alt+Q while the small chat is open: closes it; Ctrl+Alt+Q again opens it full size with the same chat.
 - [ ] New: Open with a program "code" (or "paint"): drop a file on it, it opens in that program. A wrong program name says Kumo couldn't find it.
 - [ ] Kumo docked top-left: the small chat opens below Kumo, inside the screen. At 150% scale it is the same size on screen.
 
@@ -464,3 +452,107 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Drop a file on Kumo: the small chat beside Kumo has no list. Open in Chat: it grows to the middle and the list appears with the new chat in it.
 - [ ] Search, New chat, Rename, Delete chat and Delete all history work from the left list; Esc closes the window.
 - [ ] Dark theme and Arabic: the list sits on the correct side and stays readable.
+
+## Answer window: before and after (0.30.0)
+- [ ] Select a sentence with typos, Ctrl+Alt+Space, Fix: "Your text" shows the old words struck in red, the "Result" panel shows the clean sentence, Replace is the one blue button; Tab replaces it.
+- [ ] Ask "explain what a CDN is with a short list": the "Answer" panel shows bold words, headings and bullets, no ** or ### marks; Copy is blue and copies the answer as written.
+- [ ] Try again runs the same request once more; Show full answer sits inside the panel for long answers.
+- [ ] Dark theme and Arabic: labels and panels stay readable and on the correct side.
+
+## Ask: Teko does anything (0.31.0)
+- [ ] Ctrl+Alt+Space with nothing selected, Ask, type "search YouTube for lofi music": the bubble hides, the browser opens the YouTube results page at once, no "press it?" card.
+- [ ] Ask "open Notepad and write a shopping list with 3 items": Notepad opens and the list is typed in it.
+- [ ] Ask "send 'on my way' to <a contact> on WhatsApp" (WhatsApp open or installed): Teko finds the chat, types the message and presses Enter by itself.
+- [ ] Ask "open a new tab and go to wikipedia.org": Ctrl+T, the address typed, Enter.
+- [ ] Ask "what is the capital of Peru?": no clicks; the bubble comes back with the answer; a follow-up works.
+- [ ] Ask "set the volume to 30": Teko hands it to the voice command card, which sets it.
+- [ ] Between steps on the same screen there is no visible pause (pointer jumps, text appears at once); a page or app that opens is used as soon as it shows.
+- [ ] Moving the mouse or Esc stops Teko at once. A bank, PayPal or sign-in page stays yours: Teko points and waits.
+- [ ] 0.31.1: after you press Enter in Ask, Teko's first move comes in about 1 s ("Looking at your screen" barely shows). Ask "summarize this page" on a web page: Teko takes one extra look with a picture (a few seconds) and answers.
+- [ ] Repeat-open fix: Ask (typed, then by voice) "open YouTube and search for MrBeast" 3 times in a row, and once more while the browser is minimized: each time exactly ONE new tab with the results, never 2 or more. teko.log shows at most one "guide: same open again" line per run.
+- [ ] Plan line (#230, option D): Ask "set the volume to 30, then open Spotify and play lofi": the label on the glowing frame shows three dots and "1 of 3 · set volume to 30", then 2 of 3, 3 of 3, the current dot pulsing. Ask "open YouTube and search for MrBeast": the label stays "Teko is doing it · Esc to stop" (one part, no dots). Same in French: "2 sur 3 · ...".
+- [ ] More jobs (#229): Ask "play lofi on Spotify" (Spotify opens on the lofi search and a song plays); "pause the music" / "next song" (media keys); "email <your own address> that I will be late" (your mail app or Gmail opens with to, subject and a short body, then Send); put a text file "my details.txt" with your name and email in Documents, open any web form and Ask "fill this form with my details from my details file" (the boxes get YOUR details, never made-up ones); on an article Ask "summarize this into a note" (Teko looks, opens Notepad, types the summary). A file named like passwords.txt is never read.
+- [ ] Stronger model (#228): with the default model, give Ask a long job (fill a web form with 6 fields, or "find the cheapest flight Tunis to Paris next Friday and show it"): teko.log shows "guide: hard job, stronger model for the rest of it" once, and the job still finishes (if the stronger model is out of quota, the light one carries on). With a model picked in Settings > AI, the line never shows.
+- [ ] Web answers (#227): Ask "what is the weather in Tunis today? look it up" and "who won the last Champions League final?": no browser opens, the bubble answers with a link it read (teko.log "guide: read a page ok=true"). Ask "search YouTube for lofi": the browser still opens the results (showing, not reading).
+- [ ] Done check (#226): Ask "open YouTube and search for MrBeast": the job ends about 1 s after the page opens (teko.log "guide: done check took ... finished=true"), one tab. Ask "open Notepad and write hello": done once hello is in Notepad. A job that clearly failed (close the app Teko opened before it finishes) goes on or says so instead of "Done".
+- [ ] Several parts (#225): Ask "set the volume to 30, then open Spotify and play lofi": the command card sets the volume (no Ask stop), then Spotify opens and lofi plays. Ask "make a folder called Test on the Desktop and open YouTube": the card asks or makes the folder, then YouTube opens. Saying No on a command card stops the whole job.
+- [ ] Windows and tabs (#224): open a YouTube video in a Chrome tab, switch to another tab and then to another app (Outlook, Notepad). Ask "go back to the YouTube video": Chrome comes to the front on that tab, no new tab. Ask "switch to Notepad": Notepad comes to the front. Ask "switch to Word" with no Word open: Teko opens it (or says it cannot), never another window.
+- [ ] Follow-ups (#223): Ask "open YouTube and search for MrBeast", then within 10 min Ask "play the first one": Teko clicks the first video on the open page, no new search or tab. Then Ask "what is the capital of Peru?", then "and its population?": the second answer is about Lima/Peru. Restart Teko: "play the first one" no longer knows the old job.
+
+## Voice reminders (0.35.0, #120)
+- [ ] Say "remind me to drink water in 2 minutes": the card says "I'll remind you: drink water in 2 min"; 2 minutes later a chime, Kumo reacts, a Windows notification "Teko reminder".
+- [ ] Say "remind me to call Karim at <a time 3 minutes from now>": it fires at that minute, once.
+- [ ] Say "when I open Notepad, remind me to write the list": nothing until Notepad comes to the front, then it fires once.
+- [ ] Settings > Voice > Reminders lists the waiting ones (time in your language, "When Notepad is open"); Delete removes one and it never fires. Quit and restart Teko: waiting reminders are still there and still fire.
+
+## Meeting notes (0.36.0, #121)
+- [ ] Say "take notes of this meeting": the card asks for a yes (and says to tell the others); after yes a red pill "Teko is taking notes" with a running clock sits at the top centre, over every window, and never takes the keyboard.
+- [ ] Play a video with speech for 2-3 minutes and say a few sentences yourself; press Stop on the pill: it says "Stopping...", disappears, and a notification says the notes are in Chat.
+- [ ] Ctrl+Alt+Q: a new chat named after the meeting holds the transcript ("Others" for the video, "You" for your words) and notes with Summary, Decisions and Action items; a follow-up question about the meeting works.
+- [ ] Saying "stop the notes" instead of pressing Stop does the same. A meeting where nobody speaks gives "Teko heard nobody speak" and no chat.
+
+## Routines (0.39.0, #124)
+- [ ] Ask "open Notepad and write a shopping list with 3 items"; when done, say "save that as shopping list": Teko says it saved it.
+- [ ] Close Notepad, say "do my shopping list": Ask opens Notepad and writes a list again.
+- [ ] "list my routines" names it; "run shopping list every day at <2 minutes from now>": it runs at that minute and shows in Settings > Voice > Reminders for the next day; Delete there stops it.
+- [ ] "delete the routine shopping list": gone; "do my shopping list" now says there is no such routine.
+
+## Finder inside files (0.40.0, #125)
+- [ ] Save a Word file "notes-a.docx" containing "the boat leaves at noon" in Documents; wait a minute for Windows to index it. Ctrl+Alt+F, type "the document that says the boat leaves at noon", Enter: notes-a.docx is listed with Matched: inside: "the boat leaves at noon".
+- [ ] A PDF with a known sentence: found the same way if Windows indexes PDF contents on this PC (note which).
+- [ ] Typing plain words still shows results instantly (no pause from the content search).
+
+## Brook pages, Tonight, checksums (0.41.0, #126)
+- [ ] Paste a download page link (for example a project's releases page): Brook lists its files as offers; Download on one starts it.
+- [ ] Paste an Ubuntu ISO link (its folder has SHA256SUMS): when done the row says "checksum OK".
+- [ ] On an offer press Tonight: the row says "Starts at 01:00" (or your Settings > Brook time); set the time 2 minutes ahead before pressing it and it starts by itself then; Start now starts it at once.
+
+## Focus time (0.42.0, #127)
+- [ ] Say "focus for 2 minutes": a green pill "Focus time" counts down at the top centre.
+- [ ] When the time ends: chime and a notification "Focus time is over."
+- [ ] "stop focus" (or Stop on the pill) ends it at once without the chime.
+
+## First-run tour (0.43.0, #130)
+- [ ] Settings > About > Tutorial, go through the practice: four tour cards follow, each with your shortcut as keys; Try it on the Finder card opens Finder; Skip the tour jumps to "You're all set".
+- [ ] Arabic and dark theme: the cards read right to left and stay readable.
+
+## Conversations removed (0.55.0)
+- [ ] On a PC that had Conversations on, start 0.55.0: `%APPDATA%\Teko\convo` and `conversations.json` are gone, and Credential Manager has no `Teko/telegram` or `Teko/calendar` entry.
+- [ ] Settings has no Conversations tab; saying "what did I miss" or "send me my CV" gets no catch-up and no phone upload.
+- [ ] On your phone: WhatsApp > Linked devices still lists the old Teko session until you log it out there (Teko can't do that for you).
+
+## Hardening and memory (0.56.0)
+- [ ] Kumo drop: drop a file on Shred and let the undo window end: it is in the Recycle Bin under its own name and can be restored. With the undo set to Off, the same at once.
+- [ ] Kumo drop: drag a file, let go on Tidy or Zip: it still works (Teko now only acts on what was really dragged).
+- [ ] Ask with nothing selected: "open PowerShell and type dir": Teko says it does not open command windows. In an open PowerShell window, an Ask job that would type there hands it back.
+- [ ] Start Teko, open Settings from the tray, close it: Teko is still in the tray (it used to quit).
+- [ ] Open Finder and chat, close them, wait 11 minutes: Task Manager shows Teko's WebView2 processes gone and Teko near 60-90 MB; Finder and chat still open normally after.
+- [ ] `%APPDATA%\Teko\teko.log` lines start with a date; the file rolls over to `teko.log.1` past 1 MB.
+
+## Shortcuts held only when on (#171 #172 #173)
+- [ ] Fresh profile: `teko.log` shows 4 `shortcut registered` lines (Main, Chat, Command, Find), not 9. Ctrl+Alt+R, Ctrl+Alt+T, Ctrl+Alt+J and Ctrl+Alt+M reach the app in front.
+- [ ] Settings > General: switch Read aloud shortcut on: Ctrl+Alt+R reads the selection. Off again: Ctrl+Alt+R reaches the app in front.
+- [ ] Turn voice command off: Ctrl+Alt+G reaches the app in front; on again: Teko answers it.
+- [ ] Start Teko while another app holds 3 of its shortcuts: exactly 1 notification lists all 3; the tray tooltip says the same.
+- [ ] Fresh profile: chat opens with Ctrl+Alt+Q. An older settings file with Alt+Q moves to Ctrl+Alt+Q once; a custom chat shortcut is kept; read aloud, translate and Brook keep their keys after the update.
+- [ ] The menu has no Highlight choice; Settings has no menu style, Do it for me look or Highlight rows (#176 #177 #178).
+## Beta chips (#194)
+- [ ] Settings > Voice: "Teko does it" (Do it for me) carries a Beta chip; Settings > Kumo: Catch dropped files carries one. Check in French and Arabic too.
+
+## Engine messages in your language (#170)
+- [ ] Settings > General > Language: French. Mute the mic in Windows and start a voice command: the card says "Votre micro est coupé…". The tray menu shows French after a restart.
+- [ ] In French, a voice command that renames a file shows "Renommé en …" and the approval card for meeting notes reads in French.
+
+## Meeting consent line (#185)
+- [ ] Start meeting notes in French: the approval card and, for the first 10 s, the red pill say to tell the others (no clock during those 10 s); then the pill shows the time.
+
+## Quota says when it comes back (#191)
+- [ ] Use up the free Gemini quota (or wait for a per-minute 429): Ask, chat and voice say "You used today's free AI. It comes back at HH:MM." in local time and in the UI language; for voice without the local engine, the line points to Settings > Voice.
+
+## Install a voice prompt (#190)
+- [ ] Pick Arabic (or any language with no Windows voice) and read an answer aloud: the bubble says Windows has no Arabic voice, once per Teko start; Install a voice opens Windows Settings > Speech. Read aloud with Ctrl+Alt+R and no bubble: one Windows notification says the same.
+
+## OpenAI-compatible server (#240)
+- [ ] Run `llama-server -m <model>.gguf --jinja` (port 8080). Settings > AI > OpenAI-compatible, leave the address empty: the key line says no key is needed, the model list shows the server's model, Test key says it works.
+- [ ] Ask a question with Ctrl+Alt+Space and in chat: the answer streams. Type an order in Ask ("set the volume to 20"): the step runs. Stop the server: the bubble shows an error, not a hang.
+- [ ] Type `http://localhost:8080/v1` as the address: it still works. Type `localhost:8080`: Settings refuses it and keeps the old address.

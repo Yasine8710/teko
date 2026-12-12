@@ -83,6 +83,22 @@ pub struct Preview {
 /// The settings after the import: the file's values over the current ones, this PC's own fields
 /// kept. Unknown or broken fields in the file are ignored, as a settings file is.
 pub fn merged(cur: &Settings, b: &Backup) -> Settings {
+    let mut s = merged_fields(cur, b);
+    // A program to run comes only from this PC: a backup file (maybe someone else's) could
+    // otherwise plant one behind a Kumo drop seat. Kept only when this PC already had it.
+    for o in &mut s.pebble_drop_own {
+        if !cur
+            .pebble_drop_own
+            .iter()
+            .any(|c| c.id == o.id && c.program == o.program)
+        {
+            o.program.clear();
+        }
+    }
+    s
+}
+
+fn merged_fields(cur: &Settings, b: &Backup) -> Settings {
     let mut v = match serde_json::to_value(cur) {
         Ok(Value::Object(m)) => m,
         _ => return cur.clone(),
@@ -176,6 +192,39 @@ mod tests {
         let b = parse(&text).unwrap();
         assert_eq!(b.settings["rewrite_tone"], "formal");
         assert_eq!(b.memory[0].text, "I live in Tunis");
+    }
+
+    #[test]
+    fn an_import_never_brings_a_program_to_run() {
+        let own = |id: &str, program: &str| crate::drop::Own {
+            id: id.into(),
+            name: "Open".into(),
+            kind: "open".into(),
+            prompt: String::new(),
+            program: program.into(),
+        };
+        let cur = Settings {
+            pebble_drop_own: vec![own("own1", "code")],
+            ..Settings::default()
+        };
+        let mut b = parse(&export(&Settings::default(), &[], "1")).unwrap();
+        b.settings.insert(
+            "pebble_drop_own".into(),
+            serde_json::to_value(vec![own("own1", "code"), own("own2", r"C:\x\evil.exe")]).unwrap(),
+        );
+        let s = merged(&cur, &b);
+        let program = |id: &str| {
+            s.pebble_drop_own
+                .iter()
+                .find(|o| o.id == id)
+                .map(|o| o.program.clone())
+        };
+        assert_eq!(
+            program("own1").as_deref(),
+            Some("code"),
+            "this PC's own stays"
+        );
+        assert_ne!(program("own2").as_deref(), Some(r"C:\x\evil.exe"));
     }
 
     #[test]

@@ -31,7 +31,7 @@ pub fn feedback_send() -> Result<(), String> {
         .map(|_| ())
         .map_err(|e| {
             crate::log(&format!("open feedback issue failed: {e}"));
-            "Windows could not open your browser.".to_string()
+            teko_core::i18n::t("eng.browser_failed")
         })
 }
 

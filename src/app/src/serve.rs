@@ -27,7 +27,7 @@ pub fn serve(root: &Path) -> std::io::Result<(u16, bool)> {
             if stop.load(Ordering::Acquire) {
                 break;
             }
-            let _ = answer(stream, &root);
+            let _ = answer(stream, &root, port);
         }
     });
     Ok((port, true))
@@ -46,7 +46,7 @@ pub fn stop(root: &Path) {
     }
 }
 
-fn answer(mut s: TcpStream, root: &Path) -> std::io::Result<()> {
+fn answer(mut s: TcpStream, root: &Path, port: u16) -> std::io::Result<()> {
     s.set_read_timeout(Some(Duration::from_secs(3)))?;
     let mut buf = [0u8; 8192];
     let mut n = 0;
@@ -59,7 +59,19 @@ fn answer(mut s: TcpStream, root: &Path) -> std::io::Result<()> {
     let head = String::from_utf8_lossy(&buf[..n]);
     let mut first = head.lines().next().unwrap_or("").split(' ');
     let (method, target) = (first.next().unwrap_or(""), first.next().unwrap_or("/"));
-    let file = (method == "GET")
+    // A web page could point its own name at 127.0.0.1 (DNS rebinding) and read this folder:
+    // only this PC's own names are answered.
+    let host = head
+        .lines()
+        .skip(1)
+        .find_map(|l| {
+            l.split_once(':')
+                .filter(|(k, _)| k.eq_ignore_ascii_case("host"))
+                .map(|(_, v)| v.trim().to_ascii_lowercase())
+        })
+        .unwrap_or_default();
+    let local = [format!("127.0.0.1:{port}"), format!("localhost:{port}")].contains(&host);
+    let file = (method == "GET" && local)
         .then(|| resolve(root, target))
         .flatten()
         .and_then(|p| std::fs::read(&p).ok().map(|b| (p, b)));
@@ -142,8 +154,12 @@ mod tests {
     use super::*;
 
     fn get(port: u16, path: &str) -> String {
+        get_as(port, path, &format!("127.0.0.1:{port}"))
+    }
+
+    fn get_as(port: u16, path: &str, host: &str) -> String {
         let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
-        write!(s, "GET {path} HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
+        write!(s, "GET {path} HTTP/1.1\r\nHost: {host}\r\n\r\n").unwrap();
         let mut out = String::new();
         s.read_to_string(&mut out).unwrap();
         out
@@ -171,6 +187,18 @@ mod tests {
                 && home.ends_with("<h1>calc</h1>")
         );
         assert!(get(port, "/css/a%20b.css?v=1").contains("text/css"));
+        assert!(get_as(port, "/", &format!("LOCALHOST:{port}")).starts_with("HTTP/1.1 200"));
+        for host in [
+            "evil.example".to_string(),
+            "evil.example:80".to_string(),
+            format!("evil.example:{port}"),
+            String::new(),
+        ] {
+            assert!(
+                get_as(port, "/", &host).starts_with("HTTP/1.1 404"),
+                "host {host}"
+            );
+        }
         for bad in [
             "/../secret.txt",
             "/%2e%2e/secret.txt",

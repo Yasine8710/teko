@@ -26,10 +26,9 @@ pub enum Slot {
     Find,
     Download,
     Dictate,
-    Highlight,
 }
 
-pub const SLOTS: [Slot; 9] = [
+pub const SLOTS: [Slot; 8] = [
     Slot::Main,
     Slot::Chat,
     Slot::Speak,
@@ -38,7 +37,6 @@ pub const SLOTS: [Slot; 9] = [
     Slot::Find,
     Slot::Download,
     Slot::Dictate,
-    Slot::Highlight,
 ];
 
 /// Canonical spelling makes modifier order and aliases irrelevant to conflicts.
@@ -56,7 +54,7 @@ pub fn accelerator(value: &str, slot: Slot) -> Result<String, String> {
         };
         if let Some(i) = modifier {
             if mods[i] {
-                return Err("Use each modifier only once.".into());
+                return Err(crate::i18n::t("eng.keys.modifier_twice"));
             }
             mods[i] = true;
         } else {
@@ -101,13 +99,13 @@ pub fn accelerator(value: &str, slot: Slot) -> Result<String, String> {
                         | "BACKQUOTE"
                 );
             if !valid || key.replace((part, function)).is_some() {
-                return Err("Choose one letter, number, function key or navigation key.".into());
+                return Err(crate::i18n::t("eng.keys.one_key"));
             }
         }
     }
-    let (key, function) = key.ok_or("Add a key after the modifiers.")?;
+    let (key, function) = key.ok_or(&crate::i18n::t("eng.keys.add_key"))?;
     if !mods.iter().any(|m| *m) && !(slot == Slot::Chat && function) {
-        return Err("Hold Ctrl, Alt, Shift or Win with the key.".into());
+        return Err(crate::i18n::t("eng.keys.need_modifier"));
     }
     let mut parts: Vec<&str> = ["CTRL", "ALT", "SHIFT", "SUPER"]
         .into_iter()
@@ -128,7 +126,7 @@ pub fn accelerator(value: &str, slot: Slot) -> Result<String, String> {
     ]
     .contains(&canonical.as_str())
     {
-        return Err("That shortcut is reserved by Windows. Choose another.".into());
+        return Err(crate::i18n::t("eng.keys.reserved"));
     }
     if let Some((chord, what)) = ANSWER_CHORDS
         .iter()
@@ -141,16 +139,31 @@ pub fn accelerator(value: &str, slot: Slot) -> Result<String, String> {
     Ok(canonical)
 }
 
-pub fn validate_all(values: [&str; 9]) -> Result<(), String> {
+pub fn validate_all(values: [&str; 8]) -> Result<(), String> {
     let mut seen = Vec::new();
     for (slot, value) in SLOTS.into_iter().zip(values) {
         let value = accelerator(value, slot)?;
         if seen.contains(&value) {
-            return Err("Choose a different shortcut for each action.".into());
+            return Err(crate::i18n::t("eng.keys.duplicate"));
         }
         seen.push(value);
     }
     Ok(())
+}
+
+/// One notification for every shortcut that failed at start, instead of one each.
+pub fn conflict_notice(failed: &[&str]) -> Option<String> {
+    match failed {
+        [] => None,
+        [one] => Some(crate::i18n::tf("eng.shortcut.clash_one", &[("keys", one)])),
+        many => Some(crate::i18n::tf(
+            "eng.shortcut.clash_many",
+            &[
+                ("count", &many.len().to_string()),
+                ("keys", &many.join(", ")),
+            ],
+        )),
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -349,6 +362,18 @@ mod accelerator_tests {
         }
     }
     #[test]
+    fn startup_conflicts_make_one_notice_listing_them_all() {
+        assert_eq!(conflict_notice(&[]), None);
+        assert_eq!(
+            conflict_notice(&["Ctrl+Alt+R"]).unwrap(),
+            "1 shortcut is used by another app: Ctrl+Alt+R. Change it in Settings > Shortcuts."
+        );
+        assert_eq!(
+            conflict_notice(&["Ctrl+Alt+R", "Ctrl+Alt+T", "Ctrl+Alt+J"]).unwrap(),
+            "3 shortcuts are used by other apps: Ctrl+Alt+R, Ctrl+Alt+T, Ctrl+Alt+J. Change them in Settings > Shortcuts."
+        );
+    }
+    #[test]
     fn the_default_matches_orbit() {
         assert_eq!(DEFAULT, "Ctrl+Alt+Space");
         assert!(accelerator(DEFAULT, Slot::Main).is_ok());
@@ -357,27 +382,25 @@ mod accelerator_tests {
     fn duplicate_shortcuts_use_canonical_spelling() {
         assert!(validate_all([
             DEFAULT,
-            "Alt+Q",
+            "Ctrl+Alt+Q",
             "Ctrl+Alt+R",
             "Ctrl+Alt+T",
             "Ctrl+Alt+G",
             "Ctrl+Alt+F",
             "Ctrl+Alt+J",
-            "Ctrl+Alt+M",
-            "Ctrl+Alt+P"
+            "Ctrl+Alt+M"
         ])
         .is_ok());
-        for i in 1..9 {
+        for i in 1..8 {
             let mut values = [
                 DEFAULT,
-                "Alt+Q",
+                "Ctrl+Alt+Q",
                 "Ctrl+Alt+R",
                 "Ctrl+Alt+T",
                 "Ctrl+Alt+G",
                 "Ctrl+Alt+F",
                 "Ctrl+Alt+J",
                 "Ctrl+Alt+M",
-                "Ctrl+Alt+P",
             ];
             values[i] = "alt+control+space";
             assert!(validate_all(values).is_err());

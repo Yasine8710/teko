@@ -5,13 +5,11 @@
 <title>Teko</title>
 <link rel="stylesheet" href="theme.css">
 <style>
-  html, body { background: transparent; height: 100%; overflow: hidden; user-select: none; cursor: crosshair; }
+  /* The normal arrow with a small ink dot beside it (from the old Highlight and ask). */
+  html, body { background: transparent; height: 100%; overflow: hidden; user-select: none; cursor: default; }
   /* Before dragging, the whole screen is dimmed a little. */
   .dim { position: fixed; inset: 0; background: rgba(5, 6, 8, 0.38); }
-  .dim[hidden], .sel[hidden], .size[hidden], .brush[hidden], #ink[hidden] { display: none; }
-  /* Highlight mode: the normal arrow with a small ink dot beside it, leaving a glowing trail. */
-  body.paint { cursor: default; }
-  #ink { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .dim[hidden], .sel[hidden], .size[hidden], .brush[hidden] { display: none; }
   .brush { position: fixed; left: 0; top: 0; width: 10px; height: 10px; margin: 13px 0 0 10px; border-radius: 50%; pointer-events: none; background: linear-gradient(135deg, #ffd6f5, #b9c6ff 40%, #9ff0e4 72%, #fff3b8); border: 1.5px solid var(--accent); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45); }
   /* While dragging, the rectangle is clear and the huge shadow dims everything around it. */
   .sel {
@@ -35,7 +33,6 @@
   <div class="dim" id="dim"></div>
   <div class="sel" id="sel" hidden></div>
   <div class="size" id="size" hidden></div>
-  <canvas id="ink" hidden></canvas>
   <div class="brush" id="brush" hidden></div>
   <div class="hint"><span id="hint" data-i18n="region.hint"></span><kbd>Esc</kbd></div>
 <script type="module" src="lib/region.js"></script>

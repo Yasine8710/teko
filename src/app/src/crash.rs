@@ -10,7 +10,7 @@ use teko_core::settings;
 
 const LABEL: &str = "crash";
 /// Public, releases-only repo (the source repo is private). Created with #23.
-pub(crate) const ISSUE_REPO: &str = "Yasine8710/teko-releases";
+pub(crate) const ISSUE_REPO: &str = "Yasine8710/teko";
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
 
@@ -102,7 +102,7 @@ pub fn crash_pending() -> Option<String> {
 /// Submit on GitHub.
 #[tauri::command]
 pub fn crash_send(app: AppHandle) -> Result<(), String> {
-    let text = crash::newest(&dir()).ok_or("There is no crash report.")?;
+    let text = crash::newest(&dir()).ok_or(&teko_core::i18n::t("eng.no_crash"))?;
     let url = crash::issue_url(ISSUE_REPO, "Crash report", &text);
     // rundll32 takes the link as one argument; `cmd /c start` would split it at every "&".
     std::process::Command::new("rundll32")
@@ -110,7 +110,7 @@ pub fn crash_send(app: AppHandle) -> Result<(), String> {
         .spawn()
         .map_err(|e| {
             log(&format!("open crash issue failed: {e}"));
-            "Windows could not open your browser.".to_string()
+            teko_core::i18n::t("eng.browser_failed")
         })?;
     crash::clear(&dir());
     close(&app);

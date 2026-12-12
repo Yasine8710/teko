@@ -19,6 +19,33 @@ pub(crate) fn hwnd(h: isize) -> HWND {
     HWND(h as *mut _)
 }
 
+/// Where window `h` is drawn on screen (x, y, w, h), without the invisible resize borders
+/// Windows adds around it, so a maximized window starts at the monitor's corner.
+pub fn bounds(h: isize) -> Option<(i32, i32, i32, i32)> {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
+    let mut r = RECT::default();
+    unsafe {
+        DwmGetWindowAttribute(
+            hwnd(h),
+            DWMWA_EXTENDED_FRAME_BOUNDS,
+            (&mut r as *mut RECT).cast(),
+            std::mem::size_of::<RECT>() as u32,
+        )
+    }
+    .ok()?;
+    let (w, hh) = (r.right - r.left, r.bottom - r.top);
+    (w > 0 && hh > 0).then_some((r.left, r.top, w, hh))
+}
+
+/// Window `h`'s title ("" when none): Ask watches it to know a page or app has opened.
+pub fn title(h: isize) -> String {
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowTextW;
+    let mut buf = [0u16; 256];
+    let n = unsafe { GetWindowTextW(hwnd(h), &mut buf) } as usize;
+    String::from_utf16_lossy(&buf[..n.min(buf.len())])
+}
+
 /// The current foreground window (0 when none).
 pub fn get() -> isize {
     unsafe { GetForegroundWindow() }.0 as isize
@@ -118,4 +145,59 @@ fn token_elevated(proc: HANDLE) -> Option<bool> {
 /// True when `h` is elevated and Teko is not: Windows (UIPI) would silently drop our SendInput.
 pub fn input_blocked(h: isize) -> bool {
     is_elevated(h) == Some(true) && token_elevated(unsafe { GetCurrentProcess() }) != Some(true)
+}
+
+/// The windows a person can switch to, front first: visible, titled, not owned by another
+/// window, not a tool window and not cloaked (a suspended Store app or one on another desktop).
+/// Each is (handle, title, exe name).
+pub fn windows() -> Vec<(isize, String, String)> {
+    use windows::core::BOOL;
+    use windows::Win32::Foundation::LPARAM;
+    use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindow, GetWindowLongW, IsWindowVisible, GWL_EXSTYLE, GW_OWNER,
+        WS_EX_TOOLWINDOW,
+    };
+    unsafe extern "system" fn each(h: HWND, out: LPARAM) -> BOOL {
+        let list = unsafe { &mut *(out.0 as *mut Vec<isize>) };
+        list.push(h.0 as isize);
+        BOOL(1)
+    }
+    let mut all: Vec<isize> = Vec::new();
+    let _ = unsafe { EnumWindows(Some(each), LPARAM(&mut all as *mut Vec<isize> as isize)) };
+    all.into_iter()
+        .filter(|&h| {
+            let w = hwnd(h);
+            let mut cloaked = 0u32;
+            let cloaked = unsafe {
+                DwmGetWindowAttribute(
+                    w,
+                    DWMWA_CLOAKED,
+                    (&mut cloaked as *mut u32).cast(),
+                    std::mem::size_of::<u32>() as u32,
+                )
+            }
+            .is_ok()
+                && cloaked != 0;
+            let shown = unsafe {
+                IsWindowVisible(w).as_bool()
+                    && GetWindow(w, GW_OWNER).is_err()
+                    && (GetWindowLongW(w, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0) == 0
+            };
+            shown && !cloaked
+        })
+        .filter_map(|h| {
+            let t = title(h);
+            (!t.trim().is_empty() && t != "Program Manager")
+                .then(|| (h, t, process_name(h).unwrap_or_default()))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn no_window_has_no_bounds() {
+        assert_eq!(super::bounds(0), None);
+    }
 }

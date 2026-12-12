@@ -200,11 +200,30 @@ def test_do_it_for_me_frames_the_window_and_lights_the_control_at_once(browser, 
     assert g.box("#frame") == [400, 120, 560, 460]
     assert g.page.inner_text("#frame") == "Teko is doing it · Esc to stop"
     assert not g.page.is_visible("#badge"), "no countdown bar: the glide shows what comes"
-    assert g.page.evaluate("document.body.dataset.style") == "comet"
     g.emit("guide://show", {**DRIVE, "style": "comet"})
     assert g.on("#frame"), "the frame stays between steps"
     g.emit("guide://end", {"ok": True, "text": "That's it. You're done."})
     assert not g.on("#frame"), "the frame goes when Teko is done"
+
+
+def test_a_job_with_parts_shows_its_place_on_the_frame_label(browser, base):
+    # #230, owner's pick D: one line on the frame, "2 of 3 · Open Spotify", with a dot per part.
+    g = Guide(browser, base)
+    plan = {"parts": ["Set the volume to 30", "Open Spotify", "Play lofi"], "part": 2}
+    g.emit("guide://show", {**DRIVE, "style": "comet", "plan": plan})
+    assert g.page.inner_text("#frame-text") == "2 of 3 · Open Spotify"
+    dots = g.page.evaluate("[...document.querySelectorAll('#dots i')].map(d => d.className)")
+    assert dots == ["done", "now", ""], dots
+    g.emit("guide://show", {**DRIVE, "style": "comet", "plan": {**plan, "part": 3}})
+    assert g.page.inner_text("#frame-text") == "3 of 3 · Play lofi"
+    g.page.screenshot(path=str(OUT / "97-guide-plan-line.png"))
+    # A one-part order keeps today's label, without dots.
+    g.emit("guide://show", {**DRIVE, "style": "comet"})
+    assert g.page.inner_text("#frame-text") == "Teko is doing it · Esc to stop"
+    assert not g.page.is_visible("#dots")
+    fr = Guide(browser, base, lang="fr")
+    fr.emit("guide://show", {**DRIVE, "style": "comet", "plan": plan})
+    assert fr.page.inner_text("#frame-text").startswith("2 sur 3"), fr.page.inner_text("#frame-text")
 
 
 def test_a_caption_shows_only_while_its_step_runs(browser, base):
@@ -254,44 +273,7 @@ def test_comet_draws_a_tail_along_the_glide_and_a_ring_on_each_click(browser, ba
     assert fx(g, "f.last") == {"x": 730, "y": 242}, "it ends exactly on the control"
     g.emit("guide://tap", {"at": {"x": 730, "y": 242}, "n": 1, "style": "comet"})
     assert fx(g, "f.rings.length") == 1
-    assert fx(g, "f.stops.length") == 0, "numbered stops are Route map's"
     wait_for(g.page, "window.__fx.rings.length === 0 && window.__fx.trail.length === 0")
-
-
-def test_route_map_keeps_the_path_and_numbers_each_stop(browser, base):
-    g = Guide(browser, base)
-    g.emit("guide://show", {**DRIVE, "style": "route"})
-    glide(g, "route", ms=120)
-    wait_for(g.page, "window.__fx.glide === null")
-    g.emit("guide://tap", {"at": {"x": 730, "y": 242}, "n": 1, "style": "route"})
-    glide(g, "route", to=(520, 400), ms=120)
-    wait_for(g.page, "window.__fx.glide === null")
-    g.emit("guide://tap", {"at": {"x": 520, "y": 400}, "n": 2, "style": "route"})
-    g.page.wait_for_timeout(700)
-    assert [s["n"] for s in fx(g, "f.stops")] == [1, 2]
-    assert fx(g, "f.route.length") > 4, "the path stays drawn after the glide"
-    assert g.page.evaluate("getComputedStyle(document.querySelector('#ring')).fill") == "none", "an outline only"
-    g.page.screenshot(path=str(OUT / "98-guide-route.png"))
-    g.emit("guide://end", {"ok": True, "text": "That's it. You're done."})
-    assert g.page.evaluate("document.querySelector('#trail').classList.contains('fade')"), "the map fades out at the end"
-    wait_for(g.page, "window.__fx.stops.length === 0 && window.__fx.route.length === 0")
-
-
-def test_halo_rides_on_the_pointer_with_a_name_tag(browser, base):
-    g = Guide(browser, base)
-    g.emit("guide://show", {**DRIVE, "style": "halo"})
-    glide(g, "halo", ms=150)
-    wait_for(g.page, "window.__fx.glide === null && document.querySelector('#halo').classList.contains('on')")
-    g.page.wait_for_timeout(250)
-    assert g.page.evaluate("getComputedStyle(document.querySelector('#halo')).transform") == "matrix(1, 0, 0, 1, 730, 242)"
-    assert g.page.inner_text("#halo .tag") == "Teko"
-    g.emit("guide://tap", {"at": {"x": 730, "y": 242}, "n": 1, "style": "halo"})
-    assert g.page.evaluate("document.querySelector('#halo').classList.contains('tap')"), "the glow squeezes on a click"
-    g.page.screenshot(path=str(OUT / "98-guide-halo.png"))
-    g.emit("guide://show", {**DRIVE, "style": "comet"})
-    glide(g, "comet", ms=50)
-    g.page.wait_for_timeout(100)
-    assert not g.page.evaluate("document.querySelector('#halo').classList.contains('on')"), "only Halo shows the tag"
 
 
 def test_a_risky_button_waits_for_a_yes_on_a_card_beside_it(browser, base):
@@ -322,6 +304,42 @@ def test_the_confirm_card_reads_in_french(browser, base):
     wait_for(g.page, "document.querySelector('#confirm-q').innerText.length > 0")
     assert g.page.inner_text("#confirm-q") == "Appuyer sur « Envoyer » ?"
     assert "Pas maintenant" in g.page.inner_text("#confirm-no")
+
+
+def test_tour_text_writes_itself_in_each_picked_way_within_its_time(browser, base):
+    g = Guide(browser, base)
+    say = "Issues: the to-do list. Report a bug here."
+    for kind, mark in (("stream", ".ts"), ("typewriter", ".caret"), ("words", ".tw"), ("decode", ".td")):
+        g.emit("guide://show", {**DRIVE, "say": say, "style": "comet", "text": kind, "type_ms": 600})
+        assert g.page.evaluate("document.querySelector('#say').dataset.text") == kind
+        assert g.page.evaluate(f"!!document.querySelector('#say {mark}')"), f"{kind} draws its own way"
+        if kind == "typewriter":
+            g.page.wait_for_timeout(120)
+            got = g.page.evaluate("document.querySelector('#say').textContent")
+            assert 0 < len(got) < len(say), f"typewriter is part way after 120 ms: {got!r}"
+        g.page.wait_for_timeout(750)
+        assert g.page.evaluate("document.querySelector('#say').textContent") == say, f"{kind} done in type_ms"
+        if kind == "words":
+            assert g.page.evaluate("[...document.querySelectorAll('#say .tw')].every(w => w.classList.contains('in'))")
+        if kind == "decode":
+            assert not g.page.evaluate("!!document.querySelector('#say .scramble')"), "every letter locked"
+    g.emit("guide://show", {**DRIVE, "say": say, "style": "comet", "text": "nonsense", "type_ms": 300})
+    assert g.page.evaluate("document.querySelector('#say').dataset.text") == "stream", "unknown is the default"
+
+
+def test_a_new_step_stops_the_old_text_writing(browser, base):
+    g = Guide(browser, base)
+    g.emit("guide://show", {**DRIVE, "say": "A long first stop that is still writing", "text": "typewriter", "type_ms": 2000})
+    g.page.wait_for_timeout(100)
+    g.emit("guide://show", {**DRIVE, "say": "Second.", "text": "typewriter", "type_ms": 200})
+    g.page.wait_for_timeout(2100)
+    assert g.page.evaluate("document.querySelector('#say').textContent") == "Second.", "the old writer never comes back"
+
+
+def test_reduced_motion_writes_the_text_at_once(browser, base):
+    g = Guide(browser, base, reduced=True)
+    g.emit("guide://show", {**DRIVE, "say": "At once.", "text": "decode", "type_ms": 2000})
+    assert g.page.evaluate("document.querySelector('#say').textContent") == "At once."
 
 
 def main():

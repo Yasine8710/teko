@@ -87,23 +87,29 @@ pub fn kind_exts(kind: &str) -> &'static [&'static str] {
     }
 }
 
-/// Lowercase and drop the common Latin accents, so "résumé" matches "resume". Other scripts
-/// (Arabic, Cyrillic...) are only lowercased.
+/// Lowercase and drop the common Latin accents, so "résumé" matches "resume", also when the
+/// accent is a separate combining mark (names from Macs). Other scripts are only lowercased.
 pub fn fold(s: &str) -> String {
-    s.chars()
-        .flat_map(char::to_lowercase)
-        .map(|c| match c {
-            'à' | 'á' | 'â' | 'ä' | 'ã' | 'å' => 'a',
-            'ç' => 'c',
-            'è' | 'é' | 'ê' | 'ë' => 'e',
-            'ì' | 'í' | 'î' | 'ï' => 'i',
-            'ñ' => 'n',
-            'ò' | 'ó' | 'ô' | 'ö' | 'õ' => 'o',
-            'ù' | 'ú' | 'û' | 'ü' => 'u',
-            'ý' | 'ÿ' => 'y',
-            _ => c,
-        })
-        .collect()
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars().flat_map(char::to_lowercase) {
+        match c {
+            '\u{300}'..='\u{36f}' => {}
+            'à' | 'á' | 'â' | 'ä' | 'ã' | 'å' => out.push('a'),
+            'ç' => out.push('c'),
+            'è' | 'é' | 'ê' | 'ë' => out.push('e'),
+            'ì' | 'í' | 'î' | 'ï' => out.push('i'),
+            'ñ' => out.push('n'),
+            'ò' | 'ó' | 'ô' | 'ö' | 'õ' | 'ø' => out.push('o'),
+            'ù' | 'ú' | 'û' | 'ü' => out.push('u'),
+            'ý' | 'ÿ' => out.push('y'),
+            'ł' => out.push('l'),
+            'œ' => out.push_str("oe"),
+            'æ' => out.push_str("ae"),
+            'ß' => out.push_str("ss"),
+            _ => out.push(c),
+        }
+    }
+    out
 }
 
 impl FindQuery {
@@ -163,12 +169,60 @@ impl FindQuery {
         }
     }
 
-    fn accepts_ext(&self, ext: &str) -> bool {
+    pub fn accepts_ext(&self, ext: &str) -> bool {
         if self.kinds.is_empty() && self.exts.is_empty() {
             return true;
         }
         self.exts.iter().any(|e| e == ext) || self.kinds.iter().any(|k| kind_exts(k).contains(&ext))
     }
+}
+
+/// What Windows Search is asked for a search inside files (#125): the words, all of them
+/// (AQS AND); without words, any of the other ways to say it. Empty: nothing to look for.
+pub fn content_words(q: &FindQuery) -> String {
+    if !q.terms.is_empty() {
+        q.terms.join(" ")
+    } else {
+        q.alternatives.join(" OR ")
+    }
+}
+
+/// The sentence of `text` that holds the words, cut to about 120 characters around them, for
+/// "why it matched". None when no sentence holds every word.
+pub fn snippet(text: &str, q: &FindQuery) -> Option<String> {
+    let words: Vec<&String> = if q.terms.is_empty() {
+        q.alternatives.iter().take(1).collect()
+    } else {
+        q.terms.iter().collect()
+    };
+    if words.is_empty() {
+        return None;
+    }
+    let sentence = text
+        .split(['.', '!', '?', '\n', '\r'])
+        .map(str::trim)
+        .find(|s| {
+            let f = fold(s);
+            words.iter().all(|w| f.contains(w.as_str()))
+        })?;
+    let chars: Vec<char> = sentence.chars().collect();
+    if chars.len() <= 120 {
+        return Some(sentence.to_string());
+    }
+    // Where the first word sits, counted in characters of the folded sentence (about the same
+    // place in the sentence itself; folding never adds characters).
+    let folded = fold(sentence);
+    let at = folded[..folded.find(words[0].as_str()).unwrap_or(0)]
+        .chars()
+        .count();
+    let start = at.saturating_sub(40).min(chars.len().saturating_sub(120));
+    let cut: String = chars[start..(start + 120).min(chars.len())]
+        .iter()
+        .collect();
+    Some(format!(
+        "{}{cut}\u{2026}",
+        if start > 0 { "\u{2026}" } else { "" }
+    ))
 }
 
 /// "2026-03-31" to seconds since 1970 at 00:00 UTC.
@@ -327,6 +381,42 @@ Never invent file names or paths."
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn folding_drops_combining_marks_and_splits_ligatures() {
+        assert_eq!(fold("re\u{301}sume\u{301}"), "resume");
+        assert_eq!(fold("Œuvre"), "oeuvre");
+        assert_eq!(fold("Æsop Straße Łata"), "aesop strasse lata");
+    }
+
+    #[test]
+    fn a_search_inside_files_asks_for_the_words_and_shows_the_sentence() {
+        let q = FindQuery::words("30 days notice");
+        assert_eq!(content_words(&q), "30 days notice");
+        let alt = FindQuery {
+            alternatives: vec!["invoice".into(), "facture".into()],
+            ..FindQuery::default()
+        };
+        assert_eq!(content_words(&alt), "invoice OR facture");
+        assert_eq!(content_words(&FindQuery::default()), "");
+        let text =
+            "Contract.\nEither side may end it with 30 days notice in writing. Signed in Tunis.";
+        assert_eq!(
+            snippet(text, &q).unwrap(),
+            "Either side may end it with 30 days notice in writing"
+        );
+        assert_eq!(snippet("nothing here", &q), None);
+        let long = format!(
+            "{} the 30 days notice applies {}",
+            "x".repeat(200),
+            "y".repeat(200)
+        );
+        let s = snippet(&long, &q).unwrap();
+        assert!(
+            s.contains("30 days notice") && s.starts_with('\u{2026}') && s.ends_with('\u{2026}')
+        );
+        assert!(s.chars().count() <= 122);
+    }
 
     fn files() -> Vec<Entry> {
         let mar = parse_day("2026-03-12").unwrap();

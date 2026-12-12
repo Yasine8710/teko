@@ -3,6 +3,7 @@
 import { init, t, apply } from "../i18n.js";
 import { createLangPicker } from "./langpicker.js";
 import { createMenu } from "./menu.js";
+import { renderMarkdown } from "./md.js";
 
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
@@ -22,6 +23,7 @@ const DONE_STATUS = {
 let session = { selection: "", mode: "ask", actions: [] };
 let runId = 0; // events for older runs are ignored
 let current = null; // { id, action, kind, text }
+let last = null; // the arguments of the last run, for Try again
 let voiceId = null; // the transcription this bubble waits for
 let autoClose = 0; // seconds of quiet after an answer before the bubble closes itself; 0 never
 let closeTimer = null;
@@ -48,31 +50,9 @@ function startMenu(s) {
   $("menu").focus();
   menu.open({
     style: s.menu_style,
-    actions: [...s.actions, ...(s.finder ? [{ id: "finder" }] : []), ...(fileLink(s.selection) ? [{ id: "download" }] : []), { id: "screenshot" }, { id: "screentext" }, { id: "highlight" }],
+    actions: [...s.actions, ...(s.finder ? [{ id: "finder" }] : []), ...(fileLink(s.selection) ? [{ id: "download" }] : []), { id: "screenshot" }, { id: "screentext" }],
     labelOf: (a) => a.label ?? t(`action.${a.id}`),
     askLabel: t("action.ask"),
-  });
-}
-
-/** What Highlight and ask offers for the marked picture, in this order; Ask is added last. */
-const MARK_ACTIONS = ["explain", "translate", "screentext", "summarize", "screenshot"];
-/** Spoken words that mean a local choice; anything else is a question about the picture. */
-const SAID_COPY = /\b(copy|copie[rz]?|copia[r]?|kopier\w*)\b|انسخ/i;
-const SAID_SAVE = /\b(save|screenshot|enregistre\w*|guarda\w*|speicher\w*)\b|احفظ/i;
-
-/** Highlight and ask: the menu (ring, arc or dial) offers what to do with the marked picture.
- *  It stays open while the microphone listens; whichever answer comes first wins. */
-function startMarkMenu(s) {
-  menuPhase = true;
-  document.body.classList.add("menu-phase");
-  document.activeElement?.blur?.();
-  $("menu").focus();
-  menu.open({
-    style: s.menu_style,
-    actions: MARK_ACTIONS.map((id) => ({ id })),
-    labelOf: (a) => t(`mark.${a.id}`),
-    askLabel: t("action.ask"),
-    hold: true,
   });
 }
 
@@ -83,32 +63,9 @@ function showCard() {
   fit().finally(() => requestAnimationFrame(() => bubble.classList.add("shown")));
 }
 
-/** A choice for the marked picture. Copy and Save stay on this PC; the rest send the picture. */
-function markChoice(id) {
-  if (id === "screentext") {
-    const text = session.selection.trim();
-    if (!text) return notice("err.no_text");
-    invoke("copy_text", { text }).then(() => notice("mark.copied", "ok")).catch((e) => noticeText(String(e)));
-    return;
-  }
-  if (id === "screenshot") {
-    invoke("highlight_save").then((k) => notice(`err.${k}`, "ok")).catch((e) => noticeText(String(e)));
-    return;
-  }
-  if (id === "ask") return ask.focus();
-  const q = t(`mark.q.${id}`);
-  ask.value = "";
-  run("ask_picture", q);
-}
-
 /** The menu is done: the card takes the window and grows out where Pebble is, then the pick runs. */
 function leaveMenu(id) {
   showCard();
-  if (session.highlight) return markChoice(id);
-  if (id === "highlight") {
-    invoke("screen_highlight").catch((e) => noticeText(String(e)));
-    return;
-  }
   if (id === "finder") {
     invoke("finder_open").catch((e) => noticeText(String(e)));
     return;
@@ -160,8 +117,24 @@ function addKeyButton() {
   return b;
 }
 
+/** No Windows voice for the language that was read (#190): name it, offer Windows' speech page. */
+function noVoice(lang) {
+  const b = document.createElement("button");
+  b.className = "btn primary";
+  b.style.paddingInlineEnd = "12px";
+  b.textContent = t("button.install_voice");
+  b.addEventListener("click", () => invoke("open_target", { kind: "speech" }));
+  notice("err.no_voice", "oops", b);
+  let language = lang;
+  try {
+    language = new Intl.DisplayNames([document.documentElement.lang || "en"], { type: "language" }).of(lang) || lang;
+  } catch {}
+  $("notice-text").textContent = t("err.no_voice", { language });
+}
+
 function showNotice(code) {
   if (code === "no_key") notice("err.no_key", "oops", addKeyButton());
+  else if (typeof code === "string" && code.startsWith("no_voice:")) noVoice(code.slice(9));
   else if (code === "shot_copied" || code === "shot_saved") notice(`err.${code}`, "ok");
   else if (code) notice(`err.${code}`);
   else notice(null);
@@ -279,8 +252,8 @@ function open(s) {
   renderChips(text ? session.actions : []);
   $("chips").hidden = !text;
   $("more").hidden = true;
-  $("quote").hidden = !text;
-  $("quote").textContent = text ? s.selection.trim() : "";
+  last = null;
+  showYou(null);
   ask.value = "";
   ask.placeholder = t(text ? "ask.placeholder_text" : "ask.placeholder");
   answer.textContent = "";
@@ -300,20 +273,44 @@ function open(s) {
   bubble.classList.remove("shown");
   menuPhase = false;
   document.body.classList.remove("menu-phase");
-  if (s.highlight && !s.voice) return startMarkMenu(s);
   // The ring opens with or without a selection; with none it offers what needs no text.
   if (!s.voice && (text || (!s.shot && !s.notice))) return startMenu(s);
   requestAnimationFrame(() => bubble.classList.add("shown"));
   ask.focus();
 }
 
-async function run(actionId, question, targetLang, followUp = false) {
+/** The "before" half: the selection an action works on (`q` null), or what was asked. */
+function showYou(q, label = "label.you_asked") {
+  const sel = q === null;
+  const text = sel ? (session.mode === "text" ? session.selection.trim() : "") : q.trim();
+  $("you").hidden = !text;
+  $("you-lbl").textContent = t(sel ? "label.your_text" : label);
+  $("quote").textContent = text;
+}
+
+/** Shows the result as it streams: answers are markdown, edited text stays exactly as written. */
+function showText(text) {
+  const md = current?.kind === "answer";
+  answer.classList.toggle("md", md);
+  if (md) renderMarkdown(answer, text);
+  else answer.textContent = text;
+}
+
+/** `shown` is what the "You asked" line shows when the question sent carries extra words. */
+async function run(actionId, question, targetLang, followUp = false, shown) {
   const id = ++runId;
   stopAutoClose();
+  last = [actionId, question, targetLang, followUp, shown];
   const view = session.actions.find((a) => a.id === actionId);
   current = { id, action: actionId, kind: view?.kind ?? "answer", text: "" };
   markChip(actionId);
   answer.textContent = "";
+  answer.classList.remove("collapsed");
+  $("expand").hidden = true;
+  // With a selection the "before" is always your text (your question stays in the Ask box).
+  if (session.mode === "text" || !(actionId === "ask" || actionId === "ask_picture")) showYou(null);
+  else showYou(shown ?? question ?? "", shown !== undefined ? "label.your_text" : "label.you_asked");
+  $("result-lbl").textContent = t(current.kind === "answer" ? "label.answer" : "label.result");
   $("used").hidden = true;
   $("status").textContent = t("status.thinking");
   notice(null);
@@ -336,12 +333,24 @@ async function run(actionId, question, targetLang, followUp = false) {
   }
 }
 
+/** Your text with what was taken out struck through; the result with what came in. */
 function renderDiff(segs) {
+  const quote = $("quote");
+  answer.classList.remove("md");
   answer.textContent = "";
+  quote.textContent = "";
   for (const s of segs) {
-    const el = s.kind === "same" ? document.createTextNode(s.text) : document.createElement(s.kind);
-    if (s.kind !== "same") el.textContent = s.text;
-    answer.append(el);
+    const mark = () => {
+      const n = document.createElement(s.kind);
+      n.textContent = s.text;
+      return n;
+    };
+    if (s.kind === "del") quote.append(mark());
+    else if (s.kind === "ins") answer.append(mark());
+    else {
+      quote.append(s.text);
+      answer.append(s.text);
+    }
   }
 }
 
@@ -372,7 +381,7 @@ function onDone({ id, text, diff, note }) {
   showUsed(id);
   current.text = text;
   if (diff) renderDiff(diff);
-  else answer.textContent = text;
+  else showText(text);
   const unchanged = diff && diff.every((s) => s.kind === "same");
   const key = unchanged ? "status.unchanged" : DONE_STATUS[current.action];
   // When the model asked for was busy, say which one answered instead.
@@ -382,6 +391,8 @@ function onDone({ id, text, diff, note }) {
   const pasteable = session.mode === "text" && session.source !== "screen";
   $("replace").hidden = !(current.kind !== "answer" && pasteable) || unchanged;
   bubble.classList.toggle("can-replace", !$("replace").hidden);
+  // One primary button: Replace when the result can go back into your app, else Copy.
+  $("copy").classList.toggle("primary", $("replace").hidden);
   $("copy").textContent = t("button.copy");
   $("to-chat").hidden = false;
   ask.placeholder = t("ask.follow_up");
@@ -504,7 +515,7 @@ document.addEventListener("keydown", (e) => {
     const q = ask.value.trim();
     if (q) run("ask", pending ? `${pending} this text:
 
-${q}` : q, undefined, bubble.dataset.state === "done");
+${q}` : q, undefined, bubble.dataset.state === "done", pending ? q : undefined);
     return;
   }
   // Alt+S in the Ask box (a bare S would fire while you start typing a question).
@@ -528,6 +539,7 @@ ask.addEventListener("input", () => (typed = ask.value !== ""));
 $("replace").addEventListener("click", replace);
 $("copy").addEventListener("click", copy);
 $("expand").addEventListener("click", toggleExpand);
+$("retry").addEventListener("click", () => last && bubble.dataset.state === "done" && run(...last));
 $("ask-picture").addEventListener("click", () => run("ask_picture", ask.value.trim()));
 $("to-chat").addEventListener("click", () => invoke("continue_in_chat").catch((e) => noticeText(String(e))));
 
@@ -551,7 +563,7 @@ new ResizeObserver(fit).observe(bubble);
 listen("ai://delta", ({ payload }) => {
   if (!current || payload.id !== current.id) return;
   current.text += payload.text;
-  answer.textContent = current.text;
+  showText(current.text);
   answer.scrollTop = answer.scrollHeight;
 });
 listen("ai://done", ({ payload }) => onDone(payload));
@@ -585,25 +597,6 @@ listen("voice://error", ({ payload }) => {
   const code = payload.message;
   if (["too_short", "no_speech"].includes(code)) notice(`err.${code}`);
   else noticeText(code);
-});
-// Highlight and ask: the bubble holds the marked area and the microphone is open for the
-// instruction; the words become a question about the picture, silence leaves the menu.
-listen("highlight://listening", () => {
-  if (current || session?.source !== "screen") return;
-  $("status").textContent = t("status.highlight_listening");
-});
-listen("highlight://spoken", ({ payload }) => {
-  if (current || session?.source !== "screen") return;
-  $("status").textContent = "";
-  if (!payload) return; // silence: the menu stays
-  if (menuPhase) {
-    menu.dismiss();
-    showCard();
-  }
-  if (SAID_COPY.test(payload)) return markChoice("screentext");
-  if (SAID_SAVE.test(payload)) return markChoice("screenshot");
-  ask.value = payload;
-  run("ask_picture", payload);
 });
 listen("bubble://notice", ({ payload }) => showNotice(payload));
 

@@ -12,7 +12,10 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 
 const FIRST_CHECK: Duration = Duration::from_secs(60);
 const EVERY: Duration = Duration::from_secs(6 * 60 * 60);
-pub const CHECK_LABEL: &str = "Check for updates";
+/// The tray item's label while no update is waiting.
+pub fn check_label() -> String {
+    teko_core::i18n::t("eng.update.check")
+}
 
 /// The tray item that checks, then offers the found version.
 pub struct UpdateItem(pub MenuItem<tauri::Wry>);
@@ -49,7 +52,7 @@ async fn check(app: &AppHandle, asked: bool) {
     match result {
         Ok(Some(u)) => {
             let version = u.version.clone();
-            let offer = format!("Update to {version}");
+            let offer = teko_core::i18n::tf("eng.update.offer", &[("version", &version)]);
             set_item(app, &offer, true);
             let before = FOUND
                 .lock()
@@ -59,16 +62,19 @@ async fn check(app: &AppHandle, asked: bool) {
             if asked || before.as_deref() != Some(version.as_str()) {
                 notify(
                     app,
-                    &format!("Teko {version} is ready. In the tray menu, choose {offer}."),
+                    &teko_core::i18n::tf(
+                        "eng.update.ready",
+                        &[("version", &version), ("offer", &offer)],
+                    ),
                 );
             }
         }
-        Ok(None) if asked => notify(app, "Teko is up to date."),
+        Ok(None) if asked => notify(app, &teko_core::i18n::t("eng.update.current")),
         Ok(None) => {}
         Err(e) => {
             log(&format!("update check failed: {e}"));
             if asked {
-                notify(app, "Teko could not check for updates. Try again later.");
+                notify(app, &teko_core::i18n::t("eng.update.check_failed"));
             }
         }
     }
@@ -81,11 +87,12 @@ async fn install(app: &AppHandle, u: Update) {
         Ok(()) => app.restart(),
         Err(e) => {
             log(&format!("update install failed: {e}"));
-            notify(
+            notify(app, &teko_core::i18n::t("eng.update.failed"));
+            set_item(
                 app,
-                "The update did not install. Teko keeps the current version.",
+                &teko_core::i18n::tf("eng.update.offer", &[("version", &u.version)]),
+                true,
             );
-            set_item(app, &format!("Update to {}", u.version), true);
             *FOUND.lock().unwrap_or_else(|e| e.into_inner()) = Some(u);
         }
     }

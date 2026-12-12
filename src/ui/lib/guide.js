@@ -5,6 +5,7 @@
 // devicePixelRatio.
 import { init, t, apply } from "../i18n.js";
 import * as drive from "./drive.js";
+import { typeOut } from "./typeout.js";
 
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
@@ -16,8 +17,11 @@ const TIP_W = 320;
 const LAND = 420;
 
 let timers = [];
+/** Stops the step text that is still writing itself in. */
+let stopType = () => {};
 
 function clear() {
+  stopType();
   timers.forEach(clearTimeout);
   timers = [];
   for (const id of ["ring", "tip", "end", "dim", "choose", "looking"]) $(id).classList.remove("on", "tap", "closing", "done");
@@ -53,7 +57,7 @@ function badge(by) {
   $("badge-text").textContent = by === "yours" ? t("guide.badge.yours") : "";
 }
 
-/** Teko clicks: the lit control squeezes, drive.js draws the style's ring or stop. */
+/** Teko clicks: the lit control squeezes, drive.js draws its ring. */
 function tap(p) {
   const ring = $("ring");
   if (ring.classList.contains("on")) {
@@ -125,12 +129,34 @@ function placeTip(r, from) {
   tip.style.left = `${Math.min(Math.max(GAP, r.x + r.w / 2 - w / 2), innerWidth - w - GAP)}px`;
 }
 
+/** Ask, a job with parts (#230): "2 of 3 · Open Spotify" and a dot per part on the frame label;
+ * a job without a plan keeps the usual label. */
+function plan(p) {
+  const dots = $("dots");
+  const text = $("frame-text");
+  const parts = p && Array.isArray(p.parts) ? p.parts : [];
+  if (parts.length < 2) {
+    dots.hidden = true;
+    text.textContent = t("guide.driving");
+    return;
+  }
+  const now = Math.min(Math.max(Number(p.part) || 1, 1), parts.length);
+  dots.replaceChildren(...parts.map((_, i) => {
+    const d = document.createElement("i");
+    d.className = i + 1 < now ? "done" : i + 1 === now ? "now" : "";
+    return d;
+  }));
+  dots.hidden = false;
+  text.textContent = t("guide.plan.now", { n: now, total: parts.length, part: parts[now - 1] });
+}
+
 function show(p) {
   clear();
+  plan(p.plan);
   $("num").textContent = t("guide.step", { n: p.n });
-  $("say").textContent = p.say;
+  // the step text writes itself in (setting guide_text), finishing in type_ms like Rust expects
+  stopType = typeOut($("say"), p.say, p.text, p.type_ms);
   badge(p.by);
-  if (p.drive) document.body.dataset.style = p.style || "comet";
   frame(p.frame);
   const r = p.to && { x: css(p.to.x), y: css(p.to.y), w: css(p.to.w), h: css(p.to.h) };
   const from = p.from ? { x: css(p.from.x), y: css(p.from.y) } : null;
@@ -182,7 +208,7 @@ for (const c of document.querySelectorAll(".choice")) {
 }
 $("always").addEventListener("change", (e) => invoke("guide_choice", { mode: "", always: e.target.checked }));
 
-drive.setup($("trail"), $("halo"));
+drive.setup($("trail"));
 window.__fx = drive.fx; // the UI tests read what is drawn
 
 const s = await invoke("get_settings");

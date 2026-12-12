@@ -11,16 +11,6 @@ pub enum Corner {
     BottomRight,
 }
 
-/// How the choice menu is laid out around Pebble.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum MenuStyle {
-    #[default]
-    Ring,
-    Arc,
-    Dial,
-}
-
 /// Who reads answers aloud: the chosen AI provider's voice (Windows voices when it has none, or
 /// fails) or always the installed Windows voices.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -43,7 +33,10 @@ pub struct Settings {
     pub shortcut: String,
     pub chat_shortcut: String,
     pub speak_shortcut: String,
+    /// The read-aloud and translate shortcuts are held only when switched on (off by default).
+    pub speak_shortcut_on: bool,
     pub translate_shortcut: String,
+    pub translate_shortcut_on: bool,
     /// Voice command: press, say what to do, Pebble does it.
     pub command_shortcut: String,
     pub command_enabled: bool,
@@ -64,19 +57,21 @@ pub struct Settings {
     pub brook_connections: u32,
     /// Brook: speed limit in KB/s for each download; 0 is none.
     pub brook_limit_kbps: u64,
+    /// When downloads put off with "Tonight" start, "HH:MM" local (#126).
+    pub brook_night_at: String,
     /// Brook: offer a download when a link to a file is copied.
     pub brook_watch_clipboard: bool,
     /// Brook: opens the card to type or paste a link.
     pub brook_shortcut: String,
+    pub brook_shortcut_on: bool,
     /// Dictation: hold it, speak, and the words are typed into the app that has the cursor.
     pub dictate_shortcut: String,
     pub dictate_enabled: bool,
-    /// Highlight and ask: paint over anything on screen with Pebble, then say or pick what to do.
-    pub highlight_shortcut: String,
-    /// A mouse side button that starts it too: "off", "back" or "forward".
-    pub highlight_mouse: String,
-    /// AI provider: gemini, anthropic, openai or ollama. Its key lives in Credential Manager.
+    /// AI provider: gemini, anthropic, openai, ollama or compatible. Its key lives in Credential Manager.
     pub provider: String,
+    /// Address of the OpenAI-compatible server (llama-server, LM Studio); empty is
+    /// http://localhost:8080 (#240).
+    pub compatible_url: String,
     /// Empty: the provider's default model.
     pub model: String,
     /// When the provider is busy or out of quota, try the others that have a key, then Ollama.
@@ -108,8 +103,8 @@ pub struct Settings {
     pub guide_voice: bool,
     /// How Guide runs: "ask" each time, "click" (the person clicks) or "teko" (Teko presses).
     pub guide_mode: String,
-    /// How Do it for me looks and sounds: "comet" (default), "route" or "halo".
-    pub guide_style: String,
+    /// How Guide's step text writes itself in: "stream" (default), "typewriter", "words" or "decode".
+    pub guide_text: String,
     /// Provider voice or Windows voices for reading aloud.
     pub voice_engine: VoiceEngine,
     /// The provider's voice name (a Gemini or OpenAI voice); empty or unknown is that provider's default.
@@ -124,8 +119,9 @@ pub struct Settings {
     pub onboarded: bool,
     /// The Teko version that last started; a different one shows "What's new" once (#79).
     pub last_version: String,
-    /// Ring, arc or dial (Settings > Pebble).
-    pub menu_style: MenuStyle,
+    /// How the choice menu is laid out (Settings > Kumo): "ring" or "dial"; anything else, such
+    /// as the removed "arc", is the ring.
+    pub menu_style: String,
     /// How alive Pebble looks in its corner: a personality, or the person's own switches.
     pub pebble_life: crate::life::LifeConfig,
     /// Which mascot floats beside the text: kumo, pebble, sprout, nova or mochi (anything else is kumo).
@@ -154,7 +150,10 @@ fn no_keys_version() -> u32 {
 }
 
 /// Bumped when the shortcut defaults change.
-pub const KEYS_VERSION: u32 = 1;
+pub const KEYS_VERSION: u32 = 2;
+/// Chat's default before 0.57: Alt+Q is the menu key of many apps (Office's Tell Me).
+const OLD_CHAT: &str = "Alt+Q";
+const CHAT: &str = "Ctrl+Alt+Q";
 
 impl Default for Settings {
     fn default() -> Self {
@@ -162,9 +161,11 @@ impl Default for Settings {
             dock: Corner::BottomRight,
             show_pebble: true,
             shortcut: crate::shortcut::DEFAULT.into(),
-            chat_shortcut: "Alt+Q".into(),
+            chat_shortcut: CHAT.into(),
             speak_shortcut: "Ctrl+Alt+R".into(),
+            speak_shortcut_on: false,
             translate_shortcut: "Ctrl+Alt+T".into(),
+            translate_shortcut_on: false,
             command_shortcut: "Ctrl+Alt+G".into(),
             command_enabled: true,
             find_shortcut: "Ctrl+Alt+F".into(),
@@ -176,15 +177,16 @@ impl Default for Settings {
             brook_folder: String::new(),
             brook_connections: 8,
             brook_limit_kbps: 0,
+            brook_night_at: "01:00".into(),
             brook_watch_clipboard: false,
             brook_shortcut: "Ctrl+Alt+J".into(),
+            brook_shortcut_on: false,
             dictate_shortcut: "Ctrl+Alt+M".into(),
-            highlight_shortcut: "Ctrl+Alt+P".into(),
-            highlight_mouse: "off".into(),
-            dictate_enabled: true,
+            dictate_enabled: false,
             provider: "gemini".into(),
             model: String::new(),
             provider_fallback: true,
+            compatible_url: String::new(),
             usage_daily_limit: 0,
             ui_lang: "en".into(),
             auto_close_secs: 0,
@@ -196,11 +198,11 @@ impl Default for Settings {
             tts_voice: String::new(),
             tts_speed: 1.0,
             read_answers: false,
-            read_along: true,
+            read_along: false,
             guide_enabled: true,
             guide_voice: false,
             guide_mode: "ask".into(),
-            guide_style: "comet".into(),
+            guide_text: "stream".into(),
             voice_engine: VoiceEngine::Provider,
             provider_voice: String::new(),
             sfx_enabled: true,
@@ -208,7 +210,7 @@ impl Default for Settings {
             crash_reports: false,
             onboarded: false,
             last_version: String::new(),
-            menu_style: MenuStyle::Ring,
+            menu_style: "ring".into(),
             pebble_life: crate::life::LifeConfig::default(),
             pebble_mascot: "kumo".into(),
             pebble_drop: false,
@@ -228,6 +230,16 @@ impl Default for Settings {
 
 /// The order other providers are tried in when the chosen one is busy or out of quota.
 const FALLBACK_ORDER: [&str; 4] = ["openai", "anthropic", "gemini", "ollama"];
+
+/// An address Settings accepts for the OpenAI-compatible server: empty (the default) or a plain
+/// http(s) address.
+pub fn server_url_ok(url: &str) -> bool {
+    let u = url.trim();
+    u.is_empty()
+        || ((u.starts_with("http://") || u.starts_with("https://"))
+            && u.len() <= 300
+            && !u.chars().any(char::is_whitespace))
+}
 
 impl Settings {
     /// Cleans the Kumo drop ring and the person's own actions (`drop::tidy_ring`).
@@ -258,7 +270,12 @@ impl Settings {
             .collect()
     }
 
-    pub fn shortcuts(&self) -> [&str; 9] {
+    /// The menu is the dial; every other value is the ring.
+    pub fn menu_is_dial(&self) -> bool {
+        self.menu_style == "dial"
+    }
+
+    pub fn shortcuts(&self) -> [&str; 8] {
         [
             &self.shortcut,
             &self.chat_shortcut,
@@ -268,8 +285,30 @@ impl Settings {
             &self.find_shortcut,
             &self.brook_shortcut,
             &self.dictate_shortcut,
-            &self.highlight_shortcut,
         ]
+    }
+
+    /// Whether Teko holds this slot's shortcut: a feature that is off leaves its keys to other apps.
+    pub fn slot_on(&self, slot: crate::shortcut::Slot) -> bool {
+        use crate::shortcut::Slot;
+        match slot {
+            Slot::Main | Slot::Chat => true,
+            Slot::Speak => self.speak_shortcut_on,
+            Slot::Translate => self.translate_shortcut_on,
+            Slot::Command => self.command_enabled,
+            Slot::Find => self.find_enabled,
+            Slot::Download => self.brook_shortcut_on,
+            Slot::Dictate => self.dictate_enabled,
+        }
+    }
+
+    /// The shortcuts to register, in slot order: only those whose feature is on.
+    pub fn active_shortcuts(&self) -> Vec<(crate::shortcut::Slot, &str)> {
+        crate::shortcut::SLOTS
+            .into_iter()
+            .zip(self.shortcuts())
+            .filter(|(slot, _)| self.slot_on(*slot))
+            .collect()
     }
 }
 
@@ -305,12 +344,23 @@ pub fn load(path: &Path) -> Settings {
         let _ = std::fs::write(path.with_extension("json.bak"), &bytes);
         Settings::default()
     });
-    if settings.keys_version < KEYS_VERSION {
-        if settings.shortcut == crate::shortcut::LEGACY_DEFAULT {
-            settings.shortcut = crate::shortcut::DEFAULT.into();
-        }
-        settings.keys_version = KEYS_VERSION;
+    if settings.keys_version < 1 && settings.shortcut == crate::shortcut::LEGACY_DEFAULT {
+        settings.shortcut = crate::shortcut::DEFAULT.into();
     }
+    if settings.keys_version < 2 {
+        // Read aloud, translate and Brook held their keys before 0.57: keep them for people who had them.
+        settings.speak_shortcut_on = true;
+        settings.translate_shortcut_on = true;
+        settings.brook_shortcut_on = true;
+        let taken = |v: &str| {
+            let canon = |x: &str| crate::shortcut::accelerator(x, crate::shortcut::Slot::Chat);
+            settings.shortcuts().iter().any(|s| canon(s) == canon(v))
+        };
+        if settings.chat_shortcut == OLD_CHAT && !taken(CHAT) {
+            settings.chat_shortcut = CHAT.into();
+        }
+    }
+    settings.keys_version = settings.keys_version.max(KEYS_VERSION);
     settings.sfx_volume = settings.sfx_volume.min(100);
     settings.tidy_drop();
     settings
@@ -372,6 +422,37 @@ mod tests {
             ..super::Settings::default()
         };
         assert!(off.fallback_providers(|_| true).is_empty());
+    }
+
+    #[test]
+    fn compatible_server_is_never_a_fallback_and_its_address_is_checked() {
+        let own = super::Settings {
+            provider: "compatible".into(),
+            ..super::Settings::default()
+        };
+        // A local server picked on purpose is never tried behind another provider's back.
+        assert_eq!(
+            own.fallback_providers(|_| true),
+            ["openai", "anthropic", "gemini", "ollama"]
+        );
+        assert!(!super::Settings::default()
+            .fallback_providers(|_| true)
+            .contains(&"compatible"));
+        for ok in ["", "  ", "http://localhost:8080", "https://box.lan:1234/v1"] {
+            assert!(super::server_url_ok(ok), "{ok}");
+        }
+        for bad in [
+            "localhost:8080",
+            "ftp://x",
+            "http://a b",
+            "javascript:alert(1)",
+        ] {
+            assert!(!super::server_url_ok(bad), "{bad}");
+        }
+        assert!(!super::server_url_ok(&format!(
+            "http://{}",
+            "a".repeat(300)
+        )));
     }
 
     use super::*;
@@ -464,17 +545,15 @@ mod tests {
             s.shortcuts(),
             [
                 "Ctrl+Alt+Space",
-                "Alt+Q",
+                "Ctrl+Alt+Q",
                 "Ctrl+Alt+R",
                 "Ctrl+Alt+T",
                 "Ctrl+Alt+G",
                 "Ctrl+Alt+F",
                 "Ctrl+Alt+J",
                 "Ctrl+Alt+M",
-                "Ctrl+Alt+P"
             ]
         );
-        assert_eq!(s.menu_style, MenuStyle::Ring);
         assert_eq!(s.voice_engine, VoiceEngine::Provider);
         assert_eq!((s.sfx_enabled, s.sfx_volume), (true, 60));
         assert_eq!(s.provider_voice, "");
@@ -485,10 +564,7 @@ mod tests {
         assert!(!s.read_answers);
         assert!(s.guide_enabled && !s.guide_voice);
         assert_eq!(s.guide_mode, "ask");
-        assert_eq!(
-            s.guide_style, "comet",
-            "the owner's default look for Do it for me"
-        );
+        assert_eq!(s.guide_text, "stream", "the owner picked Glow stream");
     }
 
     #[test]
@@ -584,22 +660,95 @@ mod tests {
     }
 
     #[test]
-    fn menu_style_round_trips_and_unknown_falls_back_to_defaults() {
+    fn removed_looks_and_highlight_fields_load_as_ring_and_comet_and_the_dial_is_kept() {
         let d = tempfile::tempdir().unwrap();
         let p = d.path().join("settings.json");
+        fs::write(
+            &p,
+            r#"{"menu_style":"dial","guide_style":"halo","highlight_shortcut":"Ctrl+Alt+P","highlight_mouse":"back","chat_shortcut":"F8","keys_version":2}"#,
+        )
+        .unwrap();
+        let s = load(&p);
+        assert_eq!(s.chat_shortcut, "F8", "the rest of the file is read");
+        assert_eq!(s.menu_style, "dial", "the dial is back");
+        assert!(!super::Settings::default().menu_is_dial());
+        let arc = super::Settings {
+            menu_style: "arc".into(),
+            ..super::Settings::default()
+        };
+        assert!(!arc.menu_is_dial(), "the removed arc opens as the ring");
+        assert!(
+            !p.with_extension("json.bak").exists(),
+            "not taken as corrupt"
+        );
+        save(&p, &s).unwrap();
+        let written = fs::read_to_string(&p).unwrap();
+        assert!(
+            written.contains("\"menu_style\": \"dial\"")
+                || written.contains("\"menu_style\":\"dial\"")
+        );
+        for gone in ["guide_style", "highlight"] {
+            assert!(!written.contains(gone), "{gone} is dropped on save");
+        }
+    }
+
+    #[test]
+    fn a_fresh_profile_holds_four_shortcuts() {
+        use crate::shortcut::Slot;
+        let s = Settings::default();
+        let slots: Vec<Slot> = s.active_shortcuts().into_iter().map(|(k, _)| k).collect();
+        assert_eq!(slots, [Slot::Main, Slot::Chat, Slot::Command, Slot::Find]);
+        let mut s = s;
+        s.command_enabled = false;
+        assert!(
+            !s.active_shortcuts()
+                .iter()
+                .any(|(k, _)| *k == Slot::Command),
+            "voice command off releases Ctrl+Alt+G"
+        );
+        s.speak_shortcut_on = true;
+        s.dictate_enabled = true;
+        assert_eq!(s.active_shortcuts().len(), 5);
+    }
+
+    #[test]
+    fn chat_moves_off_alt_q_once_and_older_files_keep_their_shortcuts() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("settings.json");
+        fs::write(&p, r#"{"chat_shortcut":"Alt+Q","keys_version":1}"#).unwrap();
+        let s = load(&p);
+        assert_eq!(s.chat_shortcut, "Ctrl+Alt+Q");
+        assert_eq!(s.keys_version, KEYS_VERSION);
+        assert!(
+            s.speak_shortcut_on && s.translate_shortcut_on && s.brook_shortcut_on,
+            "an update never silently drops a working shortcut"
+        );
+        // chosen again after the move: kept
         save(
             &p,
             &Settings {
-                menu_style: MenuStyle::Dial,
-                ..Default::default()
+                chat_shortcut: "Alt+Q".into(),
+                speak_shortcut_on: false,
+                ..s
             },
         )
         .unwrap();
-        assert_eq!(load(&p).menu_style, MenuStyle::Dial);
-        assert!(std::fs::read_to_string(&p).unwrap().contains("\"dial\""));
-        fs::write(&p, r#"{"menu_style":"hexagon"}"#).unwrap();
-        // an unknown style makes the file unreadable: kept as .bak, defaults used
-        assert_eq!(load(&p), Settings::default());
+        let s = load(&p);
+        assert_eq!(s.chat_shortcut, "Alt+Q");
+        assert!(
+            !s.speak_shortcut_on,
+            "switched off after the update: stays off"
+        );
+        // a custom chat shortcut is kept
+        fs::write(&p, r#"{"chat_shortcut":"Ctrl+Shift+K","keys_version":1}"#).unwrap();
+        assert_eq!(load(&p).chat_shortcut, "Ctrl+Shift+K");
+        // Ctrl+Alt+Q already taken by another slot: chat stays where it was
+        fs::write(
+            &p,
+            r#"{"chat_shortcut":"Alt+Q","speak_shortcut":"Alt+Ctrl+Q","keys_version":1}"#,
+        )
+        .unwrap();
+        assert_eq!(load(&p).chat_shortcut, "Alt+Q");
     }
 
     #[test]

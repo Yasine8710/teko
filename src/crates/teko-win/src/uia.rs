@@ -365,3 +365,107 @@ pub fn press_at(h: isize, x: i32, y: i32, wanted: &str) -> Result<Pressed> {
         Ok(Pressed::NotFound { seen: Vec::new() })
     })
 }
+
+/// The tabs of browser window `h` (names, in order), without reading the pages: page content
+/// (Document) is skipped. Reads at most 1500 controls.
+pub fn tabs(h: isize) -> Result<Vec<String>> {
+    tab_walk(h, None).map(|(names, _)| names)
+}
+
+/// Selects tab number `index` (from 0, in the order `tabs` lists them) of window `h` with the
+/// tab's own Select action, without moving the mouse. By place, not name: Chrome adds a memory
+/// figure to a tab's name that changes. False when there is no such tab.
+pub fn select_tab(h: isize, index: usize) -> Result<bool> {
+    tab_walk(h, Some(index)).map(|(_, done)| done)
+}
+
+fn tab_walk(h: isize, select: Option<usize>) -> Result<(Vec<String>, bool)> {
+    with_uia(|uia| unsafe {
+        let walker = uia.ControlViewWalker()?;
+        let mut stack = vec![uia.ElementFromHandle(hwnd(h))?];
+        let (mut names, mut visited) = (Vec::new(), 0usize);
+        while let Some(e) = stack.pop() {
+            visited += 1;
+            if visited > 1500 {
+                break;
+            }
+            let ct = e
+                .CurrentControlType()
+                .map_or("Unknown", |c| control_type_name(c.0));
+            if ct == "Document" {
+                continue;
+            }
+            if ct == "TabItem" {
+                let name = e.CurrentName().map(|n| n.to_string()).unwrap_or_default();
+                if name.trim().is_empty() {
+                    continue;
+                }
+                if select == Some(names.len()) {
+                    let p = e.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(
+                        UIA_SelectionItemPatternId,
+                    )?;
+                    p.Select()?;
+                    return Ok((names, true));
+                }
+                names.push(name);
+                continue;
+            }
+            let mut kids = Vec::new();
+            let mut child = walker.GetFirstChildElement(&e).ok();
+            while let Some(c) = child {
+                child = walker.GetNextSiblingElement(&c).ok();
+                kids.push(c);
+            }
+            stack.extend(kids.into_iter().rev());
+        }
+        Ok((names, false))
+    })
+}
+
+/// Read-only probe: `cargo test -p teko-win --lib windows_and_tabs_probe -- --ignored --nocapture`.
+#[cfg(test)]
+#[test]
+#[ignore]
+fn windows_and_tabs_probe() {
+    let t = std::time::Instant::now();
+    let wins = foreground::windows();
+    eprintln!("{} windows in {} ms", wins.len(), t.elapsed().as_millis());
+    for (h, _, exe) in &wins {
+        let t = std::time::Instant::now();
+        let n = if ["chrome.exe", "msedge.exe", "firefox.exe", "brave.exe"]
+            .contains(&exe.to_lowercase().as_str())
+        {
+            tabs(*h).map(|t| t.len() as i64).unwrap_or(-1)
+        } else {
+            -2
+        };
+        eprintln!("{exe} tabs={n} in {} ms", t.elapsed().as_millis());
+    }
+}
+
+/// Tab probe on a dedicated test browser (scratch tab_probe.py starts it off screen with tabs
+/// "Teko Alpha Probe" and "Teko Beta Probe"): lists the tabs and selects Beta.
+#[cfg(test)]
+#[test]
+#[ignore]
+fn tab_select_probe() {
+    let (h, _, _) = foreground::windows()
+        .into_iter()
+        .find(|(_, t, _)| t.contains("Teko Alpha Probe") || t.contains("Teko Beta Probe"))
+        .expect("the probe browser");
+    let names = tabs(h).expect("tabs read");
+    eprintln!("tabs: {names:?}");
+    assert!(names.iter().any(|n| n.contains("Teko Beta Probe")));
+    let beta = names
+        .iter()
+        .position(|n| n.contains("Teko Beta Probe"))
+        .unwrap();
+    assert!(select_tab(h, beta).expect("select"));
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    let now = foreground::title(h);
+    eprintln!("window title after: {}", now.contains("Teko Beta Probe"));
+    assert!(
+        now.contains("Teko Beta Probe"),
+        "the Beta tab is the one shown"
+    );
+}

@@ -19,12 +19,12 @@ fn with<T>(f: impl FnOnce(&Store) -> cliphist::Result<T>) -> Result<T, String> {
     if g.is_none() {
         *g = Some(Store::open(&cliphist::default_path()).map_err(|e| {
             log(&format!("clipboard history open failed: {e}"));
-            "Teko could not open its clipboard history.".to_string()
+            teko_core::i18n::t("eng.cliphist_open")
         })?);
     }
     f(g.as_ref().expect("opened above")).map_err(|e| {
         log(&format!("clipboard history error: {e}"));
-        "Teko could not read or save its clipboard history.".to_string()
+        teko_core::i18n::t("eng.cliphist_save")
     })
 }
 

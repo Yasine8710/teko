@@ -35,12 +35,10 @@ pub enum Sfx {
     Glass,
     Key,
     YourTurn,
-    Pencil,
-    Crisp,
 }
 
 impl Sfx {
-    pub const ALL: [Sfx; 35] = [
+    pub const ALL: [Sfx; 33] = [
         Sfx::Fly,
         Sfx::Bloom,
         Sfx::Tick,
@@ -74,8 +72,6 @@ impl Sfx {
         Sfx::Glass,
         Sfx::Key,
         Sfx::YourTurn,
-        Sfx::Pencil,
-        Sfx::Crisp,
     ];
 
     /// The file stem and the name pages use.
@@ -114,8 +110,6 @@ impl Sfx {
             Sfx::Glass => "glass",
             Sfx::Key => "key",
             Sfx::YourTurn => "your_turn",
-            Sfx::Pencil => "pencil",
-            Sfx::Crisp => "crisp",
         }
     }
 
@@ -156,7 +150,7 @@ mod tests {
             assert_eq!(Sfx::parse(s.name()), Some(s));
             assert!(seen.insert(s.name()), "{}", s.name());
         }
-        assert_eq!(seen.len(), 35);
+        assert_eq!(seen.len(), 33);
     }
 
     #[test]

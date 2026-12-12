@@ -1,7 +1,7 @@
 //! Kumo drop: files dragged onto Kumo. Kumo's own window notices the drag (OLE, in
 //! `teko_pebble::drop`); this file then shows the drop page (`drop.html`) around Kumo. The page
 //! takes the drag over (Tauri's drag-drop events), draws the ring and the catch, and calls back
-//! here for the file work. Shred and Tidy keep an undo window; Shred deletes when it ends.
+//! here for the file work. Shred and Tidy keep an undo window; Shred sends to the Recycle Bin when it ends.
 
 use crate::{log, pebble, State};
 use serde::{Deserialize, Serialize};
@@ -50,6 +50,14 @@ struct OwnView {
 }
 
 static SCENE: Mutex<Option<Scene>> = Mutex::new(None);
+/// What was really dragged onto Kumo, seen by Rust (Kumo's drop target or the drop page's
+/// window). File work is done only on these: the page alone never names what to touch.
+static DRAGGED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+fn was_dragged(paths: &[PathBuf]) -> bool {
+    let d = lock(&DRAGGED);
+    paths.iter().all(|p| d.contains(p))
+}
 
 /// A Shred or Tidy that can still be undone. Shreds are listed on disk so a quit or crash in the
 /// undo window still finishes them at the next start.
@@ -105,9 +113,7 @@ fn finish_leftovers() {
     };
     let list: Vec<Pending> = serde_json::from_slice(&bytes).unwrap_or_default();
     for p in list.iter().filter(|p| p.shred && p.to.exists()) {
-        if let Err(e) = core::delete(&p.to) {
-            log(&format!("leftover shred not deleted: {e}"));
-        }
+        recycle_shred(p);
     }
     save_pending(&[]);
 }
@@ -132,6 +138,17 @@ fn window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     .focusable(false)
     .inner_size(REACH, REACH)
     .build()
+    .inspect(|w| {
+        w.on_window_event(|e| {
+            if let tauri::WindowEvent::DragDrop(
+                tauri::DragDropEvent::Enter { paths, .. }
+                | tauri::DragDropEvent::Drop { paths, .. },
+            ) = e
+            {
+                *lock(&DRAGGED) = paths.clone();
+            }
+        });
+    })
 }
 
 /// At start: finish leftover shreds, then follow the settings.
@@ -180,7 +197,10 @@ fn on_drag(app: &AppHandle, d: Drag) {
                 rest();
             }
         }
-        Drag::Drop(paths, _) => open(app, paths),
+        Drag::Drop(paths, _) => {
+            *lock(&DRAGGED) = paths.clone();
+            open(app, paths)
+        }
     }
 }
 
@@ -392,7 +412,39 @@ fn text_of(p: &Path) -> Result<String, String> {
         .ok_or_else(|| "no_text".to_string())
 }
 
-/// Ends an undo window: Shred deletes for good, Tidy just forgets.
+/// Puts a parked (Shred) or moved (Tidy) item back under its old name, or a free one if that
+/// name is taken now. Returns where it is.
+fn put_back(p: &Pending) -> std::io::Result<PathBuf> {
+    let to = if p.from.exists() {
+        core::unique(
+            p.from.parent().unwrap_or(Path::new(".")),
+            &p.from.file_name().unwrap_or_default().to_string_lossy(),
+            |q| q.exists(),
+        )
+    } else {
+        p.from.clone()
+    };
+    std::fs::rename(&p.to, &to)?;
+    if p.shred {
+        teko_win::control::set_hidden(&to, false);
+    }
+    Ok(to)
+}
+
+/// A Shred whose undo window ended goes to the Recycle Bin under its own name, so it can be
+/// restored from there. If Windows refuses, it stays where it was: nothing is lost.
+fn recycle_shred(p: &Pending) {
+    match put_back(p) {
+        Ok(back) => {
+            if let Err(e) = teko_win::control::recycle(&[back]) {
+                log(&format!("shred not recycled, file kept: {e}"));
+            }
+        }
+        Err(e) => log(&format!("shred not restored for the Recycle Bin: {e}")),
+    }
+}
+
+/// Ends an undo window: Shred goes to the Recycle Bin, Tidy just forgets.
 fn finish(id: u64) {
     let done: Vec<Pending> = {
         let mut list = lock(&PENDING);
@@ -402,9 +454,7 @@ fn finish(id: u64) {
         done
     };
     for p in done.iter().filter(|p| p.shred) {
-        if let Err(e) = core::delete(&p.to) {
-            log(&format!("shred delete failed: {e}"));
-        }
+        recycle_shred(p);
     }
 }
 
@@ -423,15 +473,26 @@ fn keep_for_undo(items: Vec<Pending>, secs: u32) -> Option<u64> {
 }
 
 fn shred(paths: &[PathBuf], secs: u32) -> Result<Outcome, String> {
+    if secs == 0 {
+        teko_win::control::recycle(paths).map_err(|_| "failed".to_string())?;
+        return Ok(Outcome {
+            count: paths.len(),
+            ..Default::default()
+        });
+    }
     let id = new_id();
-    let mut parked = Vec::new();
+    let mut parked: Vec<Pending> = Vec::new();
     for p in paths {
-        if secs == 0 {
-            core::delete(p).map_err(|_| "failed".to_string())?;
-            continue;
-        }
         let to = core::staged(p, id);
-        std::fs::rename(p, &to).map_err(|_| "failed".to_string())?;
+        if std::fs::rename(p, &to).is_err() {
+            // One file would not move: the ones already parked come back, nothing is half done.
+            for done in &parked {
+                if let Err(e) = put_back(done) {
+                    log(&format!("shred rollback failed: {e}"));
+                }
+            }
+            return Err("failed".into());
+        }
         teko_win::control::set_hidden(&to, true);
         parked.push(Pending {
             id,
@@ -502,7 +563,7 @@ pub async fn drop_run(
 ) -> Result<Outcome, String> {
     let s = settings(&app);
     let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
-    if paths.is_empty() {
+    if paths.is_empty() || !was_dragged(&paths) {
         return Err("failed".into());
     }
     if matches!(action.as_str(), "shred" | "tidy" | "zip") {
@@ -636,20 +697,11 @@ pub fn drop_undo(id: u64) -> Result<(), String> {
     if back.is_empty() {
         return Err("too_late".into());
     }
-    for p in back {
-        let to = if p.from.exists() {
-            core::unique(
-                p.from.parent().unwrap_or(Path::new(".")),
-                &p.from.file_name().unwrap_or_default().to_string_lossy(),
-                |q| q.exists(),
-            )
-        } else {
-            p.from.clone()
-        };
-        std::fs::rename(&p.to, &to).map_err(|_| "failed".to_string())?;
-        if p.shred {
-            teko_win::control::set_hidden(&to, false);
-        }
+    // Every item is tried, so one that fails never leaves the others hidden.
+    let failed = back.iter().filter(|p| put_back(p).is_err()).count();
+    if failed > 0 {
+        log(&format!("undo: {failed} item(s) could not come back"));
+        return Err("failed".into());
     }
     Ok(())
 }
@@ -658,4 +710,28 @@ pub fn drop_undo(id: u64) -> Result<(), String> {
 #[tauri::command]
 pub fn drop_copy(text: String) -> Result<(), String> {
     teko_win::clipboard::set_text(&text).map_err(|_| "failed".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_shred_that_fails_halfway_puts_back_what_it_already_hid() {
+        let d = std::env::temp_dir().join(format!("teko-shred-rollback-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let ok = d.join("keep.txt");
+        std::fs::write(&ok, "x").unwrap();
+        let missing = d.join("not-there.txt");
+        assert!(shred(&[ok.clone(), missing], 5).is_err());
+        assert!(ok.exists(), "the first file is back under its own name");
+        let left: Vec<_> = std::fs::read_dir(&d).unwrap().flatten().collect();
+        assert_eq!(left.len(), 1, "no hidden .teko-shred- copy is left behind");
+        assert!(
+            lock(&PENDING).is_empty(),
+            "nothing waits for an undo that can't happen"
+        );
+        std::fs::remove_dir_all(d).unwrap();
+    }
 }

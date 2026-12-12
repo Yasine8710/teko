@@ -40,6 +40,15 @@ pub enum MediaAction {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RoutineAction {
+    Save,
+    Run,
+    Delete,
+    List,
+    Schedule,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FileAction {
     Open,
     Reveal,
@@ -85,6 +94,26 @@ pub enum Step {
         label: String,
     },
     Lock,
+    /// A reminder kept across restarts: at a local time (`at`, "18:00"), after `minutes`, or when
+    /// the program `app` is in front. At least one of them.
+    Remind {
+        text: String,
+        at: Option<String>,
+        minutes: Option<u32>,
+        app: Option<String>,
+    },
+    /// Saved routines (#124): save the last Ask job under `name`, run, delete or list them, or
+    /// schedule one at `at` (HH:MM), every day when `daily`.
+    Routine {
+        action: RoutineAction,
+        name: String,
+        at: Option<String>,
+        daily: bool,
+    },
+    /// Focus time (#127): Some(minutes) starts it, None ends it early.
+    Focus(Option<u32>),
+    /// Meeting notes: start (true) records the call until stop (false).
+    Meeting(bool),
     /// Show the person the way to `goal` on their screen (the Guide feature). `teko`: the person
     /// asked Teko to do it for them, so Teko presses the safe controls itself (Do it for me);
     /// otherwise Guide asks or follows the `guide_mode` setting.
@@ -92,8 +121,6 @@ pub enum Step {
         goal: String,
         teko: bool,
     },
-    /// Let the person mark something on screen, then ask about it (Highlight and ask).
-    Highlight,
     /// Make (or reuse) a folder; the file steps after it work inside it.
     Folder {
         place: Place,
@@ -179,8 +206,9 @@ pub fn protected_title(title: &str) -> bool {
     PROTECTED_TITLES.iter().any(|w| t.contains(w))
 }
 
-/// Page or window titles that mean money or credentials are involved: nothing is typed or pressed there.
-const PROTECTED_TITLES: [&str; 14] = [
+/// Page or window titles that mean money or credentials are involved, or a shell where typed
+/// words run as commands: nothing is typed or pressed there.
+const PROTECTED_TITLES: [&str; 22] = [
     "bank",
     "paypal",
     "checkout",
@@ -195,7 +223,48 @@ const PROTECTED_TITLES: [&str; 14] = [
     "sign in",
     "log in",
     "login",
+    "powershell",
+    "command prompt",
+    "cmd.exe",
+    "terminal",
+    "registry editor",
+    "wsl",
+    "bash",
+    "ubuntu",
 ];
+
+/// Shells and system tools, where typed words run as commands. Teko never opens them by name
+/// (voice, Ask): a page or a document could talk the AI into it.
+pub fn is_shell(name: &str) -> bool {
+    let n = name.to_lowercase();
+    let words: Vec<&str> = n
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    const WORDS: [&str; 17] = [
+        "powershell",
+        "pwsh",
+        "cmd",
+        "terminal",
+        "wt",
+        "regedit",
+        "wsl",
+        "bash",
+        "ubuntu",
+        "debian",
+        "wscript",
+        "cscript",
+        "mshta",
+        "python",
+        "pythonw",
+        "node",
+        "conhost",
+    ];
+    words.iter().any(|w| WORDS.contains(w))
+        || n.contains("command prompt")
+        || n.contains("registry editor")
+        || n.contains("windows powershell")
+}
 
 /// Programs where typing is the same as running something: never typed into or pressed.
 const SHELLS: [&str; 11] = [
@@ -342,7 +411,81 @@ impl Step {
                 }
             }
             "lock" => Step::Lock,
-            "highlight" => Step::Highlight,
+            "focus" => match a["action"].as_str() {
+                Some("stop") => Step::Focus(None),
+                Some("start") | None => Step::Focus(Some(
+                    a["minutes"]
+                        .as_u64()
+                        .filter(|m| (1..=240).contains(m))
+                        .unwrap_or(25) as u32,
+                )),
+                _ => return invalid("focus action"),
+            },
+            "routine" => {
+                let action = match a["action"].as_str() {
+                    Some("save") => RoutineAction::Save,
+                    Some("run") => RoutineAction::Run,
+                    Some("delete") => RoutineAction::Delete,
+                    Some("list") => RoutineAction::List,
+                    Some("schedule") => RoutineAction::Schedule,
+                    _ => return invalid("routine action"),
+                };
+                let at = a["at"]
+                    .as_str()
+                    .map(|t| t.trim().to_string())
+                    .filter(|t| !t.is_empty());
+                if action == RoutineAction::Schedule
+                    && !at
+                        .as_deref()
+                        .is_some_and(|t| crate::remind::next_at(0, 0, t).is_some())
+                {
+                    return invalid("routine schedule needs at HH:MM");
+                }
+                Step::Routine {
+                    action,
+                    name: if action == RoutineAction::List {
+                        String::new()
+                    } else {
+                        text_arg(a, "name", 60)?
+                    },
+                    at,
+                    daily: a["daily"].as_bool().unwrap_or(false),
+                }
+            }
+            "meeting" => match a["action"].as_str() {
+                Some("start") => Step::Meeting(true),
+                Some("stop") => Step::Meeting(false),
+                _ => return invalid("meeting action"),
+            },
+            "remind" => {
+                let at = a["at"]
+                    .as_str()
+                    .map(|t| t.trim().to_string())
+                    .filter(|t| !t.is_empty());
+                if at
+                    .as_deref()
+                    .is_some_and(|t| crate::remind::next_at(0, 0, t).is_none())
+                {
+                    return invalid("remind at must be HH:MM");
+                }
+                let minutes = a["in_minutes"]
+                    .as_u64()
+                    .filter(|m| (1..=7 * 24 * 60).contains(m))
+                    .map(|m| m as u32);
+                let app = a["app"]
+                    .as_str()
+                    .map(|t| t.trim().chars().take(60).collect::<String>())
+                    .filter(|t| !t.is_empty());
+                if at.is_none() && minutes.is_none() && app.is_none() {
+                    return invalid("remind needs at, in_minutes or app");
+                }
+                Step::Remind {
+                    text: text_arg(a, "text", 200)?,
+                    at,
+                    minutes,
+                    app,
+                }
+            }
             "guide" => Step::Guide {
                 goal: text_arg(a, "goal", 200)?,
                 teko: a["by"].as_str() == Some("teko"),
@@ -435,6 +578,7 @@ impl Step {
     /// Does this step need the person's OK, and why.
     pub fn risk(&self) -> Risk {
         match self {
+            // The file goes to the Recycle Bin.
             Step::Files {
                 action: FileAction::Recycle,
                 ..
@@ -444,6 +588,8 @@ impl Step {
             // Typed text goes wherever the cursor is, possibly to another person.
             Step::TypeText(t) if t.chars().count() > 200 => Risk::Ask,
             Step::Keys(k) if k.ends_with("enter") || k.contains("delete") => Risk::Ask,
+            // Recording a call, other people included.
+            Step::Meeting(true) => Risk::Ask,
             _ => Risk::Safe,
         }
     }
@@ -452,73 +598,133 @@ impl Step {
     pub fn describe(&self) -> String {
         match self {
             Step::Heard(t) => format!("“{t}”"),
-            Step::VolumeSet(v) => format!("Volume to {v}%"),
-            Step::VolumeChange(d) => format!(
-                "Volume {} {}%",
-                if *d > 0 { "up" } else { "down" },
-                d.unsigned_abs()
+            Step::VolumeSet(v) => crate::i18n::tf("eng.step.volume_to", &[("v", &v.to_string())]),
+            Step::VolumeChange(d) => crate::i18n::tf(
+                if *d > 0 {
+                    "eng.step.volume_up"
+                } else {
+                    "eng.step.volume_down"
+                },
+                &[("v", &d.unsigned_abs().to_string())],
             ),
-            Step::Mute(MuteMode::On) => "Mute".into(),
-            Step::Mute(MuteMode::Off) => "Unmute".into(),
-            Step::Mute(MuteMode::Toggle) => "Mute or unmute".into(),
-            Step::Open(t) => format!("Open {t}"),
+            Step::Mute(MuteMode::On) => crate::i18n::t("eng.step.mute"),
+            Step::Mute(MuteMode::Off) => crate::i18n::t("eng.step.unmute"),
+            Step::Mute(MuteMode::Toggle) => crate::i18n::t("eng.step.mute_toggle"),
+            Step::Open(t) => crate::i18n::tf("eng.step.open", &[("target", t)]),
             Step::Window(a) => match a {
-                WindowAction::Minimize => "Minimise the window",
-                WindowAction::Maximize => "Maximise the window",
-                WindowAction::Restore => "Restore the window",
-                WindowAction::Close => "Close the window",
-                WindowAction::SnapLeft => "Snap the window left",
-                WindowAction::SnapRight => "Snap the window right",
-                WindowAction::ShowDesktop => "Show the desktop",
-            }
-            .into(),
+                WindowAction::Minimize => crate::i18n::t("eng.step.minimize"),
+                WindowAction::Maximize => crate::i18n::t("eng.step.maximize"),
+                WindowAction::Restore => crate::i18n::t("eng.step.restore"),
+                WindowAction::Close => crate::i18n::t("eng.step.close"),
+                WindowAction::SnapLeft => crate::i18n::t("eng.step.snap_left"),
+                WindowAction::SnapRight => crate::i18n::t("eng.step.snap_right"),
+                WindowAction::ShowDesktop => crate::i18n::t("eng.step.desktop"),
+            },
             Step::Media(a) => match a {
-                MediaAction::PlayPause => "Play or pause",
-                MediaAction::Next => "Next track",
-                MediaAction::Previous => "Previous track",
-            }
-            .into(),
-            Step::TypeText(t) => format!("Type “{}”", t.chars().take(40).collect::<String>()),
-            Step::Press(n) => format!("Press “{n}”"),
-            Step::Keys(k) => format!("Press {k}"),
+                MediaAction::PlayPause => crate::i18n::t("eng.step.play_pause"),
+                MediaAction::Next => crate::i18n::t("eng.step.next"),
+                MediaAction::Previous => crate::i18n::t("eng.step.previous"),
+            },
+            Step::TypeText(t) => crate::i18n::tf(
+                "eng.step.type",
+                &[("text", &t.chars().take(40).collect::<String>())],
+            ),
+            Step::Press(n) => crate::i18n::tf("eng.step.press", &[("name", n)]),
+            Step::Keys(k) => crate::i18n::tf("eng.step.keys", &[("keys", k)]),
             Step::Files {
                 query,
                 action,
                 new_name,
             } => match action {
-                FileAction::Open => format!("Open the file “{query}”"),
-                FileAction::Reveal => format!("Show “{query}” in its folder"),
-                FileAction::Rename => {
-                    format!("Rename “{query}” to {}", new_name.as_deref().unwrap_or(""))
+                FileAction::Open => crate::i18n::tf("eng.step.file_open", &[("query", query)]),
+                FileAction::Reveal => crate::i18n::tf("eng.step.file_reveal", &[("query", query)]),
+                FileAction::Rename => crate::i18n::tf(
+                    "eng.step.file_rename",
+                    &[
+                        ("query", query),
+                        ("name", new_name.as_deref().unwrap_or("")),
+                    ],
+                ),
+                FileAction::Recycle => {
+                    crate::i18n::tf("eng.step.file_recycle", &[("query", query)])
                 }
-                FileAction::Recycle => format!("Move “{query}” to the Recycle Bin"),
             },
-            Step::Timer { seconds, label } => format!(
-                "Timer {}{}",
-                human_duration(*seconds),
-                if label.is_empty() {
-                    String::new()
-                } else {
-                    format!(" for {label}")
-                }
+            Step::Timer { seconds, label } if label.is_empty() => {
+                crate::i18n::tf("eng.step.timer", &[("time", &human_duration(*seconds))])
+            }
+            Step::Timer { seconds, label } => crate::i18n::tf(
+                "eng.step.timer_for",
+                &[("time", &human_duration(*seconds)), ("label", label)],
             ),
-            Step::Lock => "Lock the PC".into(),
-            Step::Highlight => "Mark something on screen".into(),
-            Step::Guide { goal, teko: false } => format!("Show you how: {goal}"),
-            Step::Guide { goal, teko: true } => format!("Do it for you: {goal}"),
-            Step::Folder { place, name } => format!(
-                "Make the folder “{name}” in {}",
-                match place {
-                    Place::Desktop => "Desktop",
-                    Place::Documents => "Documents",
-                    Place::Downloads => "Downloads",
+            Step::Lock => crate::i18n::t("eng.step.lock"),
+            Step::Focus(Some(m)) => crate::i18n::tf("eng.step.focus", &[("m", &m.to_string())]),
+            Step::Focus(None) => crate::i18n::t("eng.step.focus_end"),
+            Step::Routine {
+                action,
+                name,
+                at,
+                daily,
+            } => match action {
+                RoutineAction::Save => crate::i18n::tf("eng.step.routine_save", &[("name", name)]),
+                RoutineAction::Run => crate::i18n::tf("eng.step.routine_run", &[("name", name)]),
+                RoutineAction::Delete => {
+                    crate::i18n::tf("eng.step.routine_delete", &[("name", name)])
                 }
+                RoutineAction::List => crate::i18n::t("eng.step.routine_list"),
+                RoutineAction::Schedule => crate::i18n::tf(
+                    if *daily {
+                        "eng.step.routine_daily"
+                    } else {
+                        "eng.step.routine_at"
+                    },
+                    &[("name", name), ("time", at.as_deref().unwrap_or(""))],
+                ),
+            },
+            Step::Meeting(true) => crate::i18n::t("eng.step.meeting_on"),
+            Step::Meeting(false) => crate::i18n::t("eng.step.meeting_off"),
+            Step::Remind {
+                text,
+                at,
+                minutes,
+                app,
+            } => match (app, at, minutes) {
+                (Some(a), _, _) => {
+                    crate::i18n::tf("eng.step.remind_app", &[("app", a), ("text", text)])
+                }
+                (None, Some(t), _) => {
+                    crate::i18n::tf("eng.step.remind_at", &[("time", t), ("text", text)])
+                }
+                (None, None, Some(m)) => crate::i18n::tf(
+                    "eng.step.remind_in",
+                    &[("m", &m.to_string()), ("text", text)],
+                ),
+                _ => crate::i18n::tf("eng.step.remind", &[("text", text)]),
+            },
+            Step::Guide { goal, teko: false } => {
+                crate::i18n::tf("eng.step.show_how", &[("goal", goal)])
+            }
+            Step::Guide { goal, teko: true } => {
+                crate::i18n::tf("eng.step.do_it", &[("goal", goal)])
+            }
+            Step::Folder { place, name } => crate::i18n::tf(
+                "eng.step.folder",
+                &[
+                    ("name", name),
+                    (
+                        "place",
+                        &match place {
+                            Place::Desktop => crate::i18n::t("eng.place.desktop"),
+                            Place::Documents => crate::i18n::t("eng.place.documents"),
+                            Place::Downloads => crate::i18n::t("eng.place.downloads"),
+                        },
+                    ),
+                ],
             ),
-            Step::WriteFile { name, .. } => format!("Write {name}"),
-            Step::OpenFolder(Opener::VsCode) => "Open the folder in VS Code".into(),
-            Step::OpenFolder(Opener::Explorer) => "Open the folder in File Explorer".into(),
-            Step::Serve(page) => format!("Show {page} as a local website"),
-            Step::Refuse(_) => "Can’t do that".into(),
+            Step::WriteFile { name, .. } => crate::i18n::tf("eng.step.write", &[("name", name)]),
+            Step::OpenFolder(Opener::VsCode) => crate::i18n::t("eng.step.open_code"),
+            Step::OpenFolder(Opener::Explorer) => crate::i18n::t("eng.step.open_explorer"),
+            Step::Serve(page) => crate::i18n::tf("eng.step.serve", &[("page", page)]),
+            Step::Refuse(_) => crate::i18n::t("eng.step.refuse"),
         }
     }
 }
@@ -719,22 +925,17 @@ pub fn context_note(ctx: &Context, lang: &str, apps: &[String]) -> String {
 pub fn refusal_for(step: &Step, ctx: &Context) -> Option<String> {
     if step.touches_screen() {
         if ctx.focused_is_password {
-            return Some("I don't type into or press things on password fields.".into());
+            return Some(crate::i18n::t("eng.refuse.password"));
         }
         if ctx.elevated {
-            return Some(
-                "That window runs as administrator, and Windows doesn't let me act in it.".into(),
-            );
+            return Some(crate::i18n::t("eng.refuse.admin"));
         }
         let program = ctx.program.to_lowercase();
         if SHELLS.contains(&program.as_str()) {
-            return Some("That is a command line or system tool. Typing there is the same as running programs, so I don't.".into());
+            return Some(crate::i18n::t("eng.refuse.shell"));
         }
         if protected_title(&ctx.window_title) {
-            return Some(
-                "That looks like a payment, bank or sign-in page. I don't touch those; you do."
-                    .into(),
-            );
+            return Some(crate::i18n::t("eng.refuse.protected"));
         }
     }
     None
@@ -801,9 +1002,7 @@ pub fn prepare(
         };
         let hits = find(query);
         if hits.is_empty() {
-            return Err(format!(
-                "I couldn't find a file called \u{201c}{query}\u{201d}."
-            ));
+            return Err(crate::i18n::tf("eng.files.none", &[("query", query)]));
         }
         let chosen: Vec<String> = match action {
             FileAction::Open | FileAction::Reveal => vec![hits[0].clone()],
@@ -817,18 +1016,18 @@ pub fn prepare(
                     (_, 1) => vec![exact[0].clone()],
                     _ => {
                         let names: Vec<&str> = hits.iter().take(4).map(|h| file_name(h)).collect();
-                        return Err(format!(
-                            "Several files match \u{201c}{query}\u{201d}: {}. Tell me which one.",
-                            names.join(", ")
+                        return Err(crate::i18n::tf(
+                            "eng.files.several",
+                            &[("query", query), ("names", &names.join(", "))],
                         ));
                     }
                 }
             }
             FileAction::Recycle => {
                 if hits.len() > MAX_FILES {
-                    return Err(format!(
-                        "{} files match \u{201c}{query}\u{201d}. Be more specific and I'll do it.",
-                        hits.len()
+                    return Err(crate::i18n::tf(
+                        "eng.files.too_many",
+                        &[("count", &hits.len().to_string()), ("query", query)],
                     ));
                 }
                 hits
@@ -836,17 +1035,19 @@ pub fn prepare(
         };
         if step.risk() == Risk::Ask {
             let names: Vec<&str> = chosen.iter().map(|p| file_name(p)).collect();
-            let how_many = if names.len() == 1 {
-                "1 file".to_string()
-            } else {
-                format!("{} files", names.len())
-            };
             ask.push(Ask {
                 step: i,
-                title: format!("Move {how_many} to the Recycle Bin?"),
-                detail: format!(
-                    "{}. They go to the Recycle Bin; you can bring them back from there.",
-                    names.join(", ")
+                title: if names.len() == 1 {
+                    crate::i18n::t("eng.files.recycle_one")
+                } else {
+                    crate::i18n::tf(
+                        "eng.files.recycle_many",
+                        &[("count", &names.len().to_string())],
+                    )
+                },
+                detail: crate::i18n::tf(
+                    "eng.files.recycle_detail",
+                    &[("names", &names.join(", "))],
                 ),
             });
         }
@@ -857,18 +1058,15 @@ pub fn prepare(
 
 fn risk_detail(step: &Step) -> String {
     match step {
-        Step::Window(WindowAction::Close) => {
-            "Anything not saved in that window may be lost.".into()
-        }
-        Step::Press(n) => format!(
-            "\u{201c}{n}\u{201d} may send, delete or confirm something that can't be taken back."
+        Step::Meeting(true) => crate::i18n::t("eng.risk.meeting"),
+        Step::Window(WindowAction::Close) => crate::i18n::t("eng.risk.close"),
+        Step::Press(n) => crate::i18n::tf("eng.risk.press", &[("name", n)]),
+        Step::TypeText(t) => crate::i18n::tf(
+            "eng.risk.type",
+            &[("count", &t.chars().count().to_string())],
         ),
-        Step::TypeText(t) => format!(
-            "Types {} characters wherever the cursor is.",
-            t.chars().count()
-        ),
-        Step::Keys(k) => format!("Presses {k} in the current window."),
-        _ => "This can't be undone.".into(),
+        Step::Keys(k) => crate::i18n::tf("eng.risk.keys", &[("keys", k)]),
+        _ => crate::i18n::t("eng.risk.final"),
     }
 }
 
@@ -888,7 +1086,10 @@ pub fn declarations() -> Value {
         {"name": "files", "description": "Work with a file found by name on this PC: open it, show it in its folder, rename it, or move it to the Recycle Bin. Never invent paths.", "parameters": {"type": "object", "properties": {"query": s("part of the file name"), "action": {"type": "string", "enum": ["open", "reveal", "rename", "recycle"]}, "new_name": s("only for rename")}, "required": ["query", "action"]}},
         {"name": "timer", "description": "Start a timer.", "parameters": {"type": "object", "properties": {"seconds": {"type": "integer"}, "label": s("what it is for")}, "required": ["seconds"]}},
         {"name": "lock", "description": "Lock the PC.", "parameters": {"type": "object", "properties": {}}},
-        {"name": "highlight", "description": "Let the person mark something on their screen with the pointer and then say or pick what to do with it (\"highlight this\", \"let me show you something\", \"mark this on my screen\").", "parameters": {"type": "object", "properties": {}}},
+        {"name": "focus", "description": "Focus time: a timer in a calm pill that chimes when it ends (\"focus for 45 minutes\", \"start a pomodoro\", \"stop focus\"). 25 minutes unless they say.", "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["start", "stop"]}, "minutes": {"type": "integer"}}}},
+        {"name": "routine", "description": "Saved routines: jobs Ask did once, kept by name. save keeps the last Ask job under a name (\"save that as weekly report\"), run does it again (\"do my weekly report\"), delete, list, or schedule it at a time, every day if they say so (\"run morning every day at 9\").", "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["save", "run", "delete", "list", "schedule"]}, "name": s("the routine's name"), "at": s("local time of day for schedule, 24 h HH:MM"), "daily": {"type": "boolean"}}, "required": ["action"]}},
+        {"name": "meeting", "description": "Take notes of a meeting or call: start records the person's microphone and what the PC plays, stop ends it and writes a summary with action items into Chat (\"take notes of this meeting\", \"record this call and summarize it\", \"stop the notes\").", "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["start", "stop"]}}, "required": ["action"]}},
+        {"name": "remind", "description": "Remind the person of something later: at a time of day, after some minutes, or when a program is opened (\"remind me to call Karim at 6\" is at 18:00 unless they said morning, \"in 20 minutes\", \"when I open VS Code, show my todo\"). For a plain countdown with no message use timer.", "parameters": {"type": "object", "properties": {"text": s("what to remind them of, short, in their words"), "at": s("local time of day, 24 h HH:MM"), "in_minutes": {"type": "integer"}, "app": s("the program, as the person named it")}, "required": ["text"]}},
         {"name": "folder", "description": "Make a new folder (or use the one with that name) on the Desktop, in Documents or in Downloads. Every write_file, open_folder and serve after it works in this folder.", "parameters": {"type": "object", "properties": {"name": s("the folder name"), "place": {"type": "string", "enum": ["desktop", "documents", "downloads"]}}, "required": ["name"]}},
         {"name": "write_file", "description": "Write one new file in the folder: its full, complete, working content (never a placeholder or a summary). One call per file.", "parameters": {"type": "object", "properties": {"name": s("file name, may include a subfolder, e.g. index.html or css/style.css"), "content": s("the whole file")}, "required": ["name", "content"]}},
         {"name": "open_folder", "description": "Open the folder in VS Code (a code editor) or in File Explorer.", "parameters": {"type": "object", "properties": {"app": {"type": "string", "enum": ["vscode", "explorer"]}}, "required": ["app"]}},
@@ -896,140 +1097,6 @@ pub fn declarations() -> Value {
         {"name": "guide", "description": "Use when the person asks HOW to do something, WHERE something is, or asks to be shown, guided or taught a program or setting (\"show me how to\", \"where do I find\", \"teach me\", \"guide me\"). Teko then points at the controls on their screen step by step. Also use it with by=teko when they want something done FOR them in the window in front that takes several clicks or typing and no other function does it (\"export this as a PDF for me\", \"turn on dark mode in this app for me\", \"fill in this form\", \"do the lab 1\", \"answer these questions\"): Teko then moves their pointer, clicks, types and scrolls itself.", "parameters": {"type": "object", "properties": {"goal": s("what they want to learn or get done, in their words"), "by": {"type": "string", "enum": ["show", "teko"], "description": "show: point and let the person click (how, where, show me). teko: Teko clicks it for them (do it for me)."}}, "required": ["goal"]}},
         {"name": "refuse", "description": "Use when the request is unsafe or impossible: payments, banking, passwords, administrator windows, running programs by path.", "parameters": {"type": "object", "properties": {"reason": s("one plain sentence for the person")}, "required": ["reason"]}}
     ]}])
-}
-
-/// Typed in Ask with nothing selected: does it ask Teko to act on the PC ("export this as a PDF
-/// for me", "show me where the wifi settings are", "open Spotify") rather than ask a question
-/// to answer in the bubble? English, French, Spanish, German and Arabic.
-/// shortcut: words, not the AI; a job phrased as a plain question gets an answer instead. Move
-/// to an AI choice if people miss it often.
-pub fn is_job(text: &str) -> bool {
-    const PHRASES: &[&str] = &[
-        "for me",
-        "show me",
-        "where is",
-        "where are",
-        "where do i",
-        "where can i",
-        "how do i",
-        "pour moi",
-        "montre-moi",
-        "montre moi",
-        "où est",
-        "où sont",
-        "où se trouve",
-        "comment je",
-        "por mí",
-        "por mi",
-        "muéstrame",
-        "dónde está",
-        "dónde están",
-        "cómo puedo",
-        "für mich",
-        "zeig mir",
-        "wo ist",
-        "wo sind",
-        "wo finde",
-        "wie kann ich",
-        "نيابة عني",
-        "بدلا عني",
-        "أرني",
-        "ارني",
-        "وريني",
-        "أين",
-        "وين",
-        "كيف أ",
-    ];
-    const VERBS: &[&str] = &[
-        "do",
-        "open",
-        "close",
-        "click",
-        "press",
-        "turn",
-        "switch",
-        "set",
-        "change",
-        "export",
-        "save",
-        "go",
-        "enable",
-        "disable",
-        "mute",
-        "unmute",
-        "start",
-        "launch",
-        "rename",
-        "move",
-        "minimize",
-        "maximize",
-        "lock",
-        "play",
-        "pause",
-        "ouvre",
-        "ferme",
-        "clique",
-        "appuie",
-        "active",
-        "désactive",
-        "exporte",
-        "enregistre",
-        "mets",
-        "lance",
-        "change",
-        "renomme",
-        "abre",
-        "cierra",
-        "pulsa",
-        "activa",
-        "desactiva",
-        "exporta",
-        "guarda",
-        "pon",
-        "cambia",
-        "inicia",
-        "renombra",
-        "öffne",
-        "schließe",
-        "klicke",
-        "klick",
-        "drücke",
-        "aktiviere",
-        "deaktiviere",
-        "exportiere",
-        "speichere",
-        "starte",
-        "ändere",
-        "benenne",
-        "افتح",
-        "أغلق",
-        "اغلق",
-        "اضغط",
-        "شغل",
-        "شغّل",
-        "فعل",
-        "فعّل",
-        "عطل",
-        "احفظ",
-        "صدر",
-        "صدّر",
-        "غير",
-        "غيّر",
-    ];
-    let t = text.trim().to_lowercase();
-    if t.is_empty() || (t.ends_with('?') && !PHRASES.iter().any(|p| t.contains(p))) {
-        return false;
-    }
-    let first = t
-        .trim_start_matches(|c: char| !c.is_alphanumeric())
-        .split(|c: char| c.is_whitespace() || c == ',')
-        .next()
-        .unwrap_or("");
-    // "please open...", "s'il te plaît ouvre..." start one word later.
-    let second = t.split_whitespace().nth(1).unwrap_or("");
-    let polite =
-        matches!(first, "please" | "pls" | "bitte" | "porfavor") && VERBS.contains(&second);
-    PHRASES.iter().any(|p| t.contains(p)) || VERBS.contains(&first) || polite
 }
 
 /// The instruction that goes with the function list.
@@ -1055,14 +1122,162 @@ mod tests {
     }
 
     #[test]
-    fn highlight_this_becomes_one_safe_step() {
-        let p = Plan::from_calls(&[heard(), call("highlight", json!({}))]).unwrap();
+    fn a_reminder_needs_words_and_a_when() {
+        let p = Plan::from_calls(&[
+            heard(),
+            call("remind", json!({"text": "call Karim", "at": "18:00"})),
+            call("remind", json!({"text": "show my todo", "app": "VS Code"})),
+            call("remind", json!({"text": "tea", "in_minutes": 5})),
+        ])
+        .unwrap();
+        assert!(p.steps.iter().all(|s| s.risk() == Risk::Safe));
+        assert_eq!(p.steps[1].describe(), "Remind you at 18:00: call Karim");
         assert_eq!(
-            p.actions().cloned().collect::<Vec<_>>(),
-            vec![Step::Highlight]
+            p.steps[2].describe(),
+            "Remind you when VS Code is open: show my todo"
         );
-        assert!(p.needs_ok().is_empty());
-        assert_eq!(Step::Highlight.describe(), "Mark something on screen");
+        assert_eq!(p.steps[3].describe(), "Remind you in 5 min: tea");
+        for bad in [
+            json!({"text": "x"}),
+            json!({"text": "", "at": "18:00"}),
+            json!({"text": "x", "at": "6pm"}),
+            json!({"text": "x", "in_minutes": 0}),
+        ] {
+            assert!(
+                Plan::from_calls(&[heard(), call("remind", bad.clone())]).is_err(),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn meeting_notes_start_only_after_a_yes() {
+        let p = Plan::from_calls(&[
+            heard(),
+            call("meeting", json!({"action": "start"})),
+            call("meeting", json!({"action": "stop"})),
+        ])
+        .unwrap();
+        assert_eq!(p.steps[1], Step::Meeting(true));
+        assert_eq!(p.steps[1].risk(), Risk::Ask);
+        assert_eq!(p.steps[2].risk(), Risk::Safe);
+        assert!(Plan::from_calls(&[heard(), call("meeting", json!({"action": "pause"}))]).is_err());
+    }
+
+    #[test]
+    fn shells_are_never_opened_and_their_windows_stay_the_persons() {
+        for n in [
+            "PowerShell",
+            "Windows PowerShell ISE",
+            "pwsh",
+            "cmd",
+            "Command Prompt",
+            "Terminal",
+            "wt.exe",
+            "Registry Editor",
+            "regedit",
+            "Ubuntu",
+            "Git Bash",
+            "Python 3.12",
+        ] {
+            assert!(is_shell(n), "{n}");
+        }
+        for n in [
+            "Word",
+            "Spotify",
+            "Calculator",
+            "Notepad",
+            "WhatsApp",
+            "Visual Studio Code",
+        ] {
+            assert!(!is_shell(n), "{n}");
+        }
+        for t in [
+            "Windows PowerShell",
+            "Administrator: Command Prompt",
+            r"C:\WINDOWS\system32\cmd.exe",
+            "Terminal",
+        ] {
+            assert!(protected_title(t), "{t}");
+        }
+    }
+
+    #[test]
+    fn files_can_no_longer_be_sent_to_a_phone() {
+        assert!(Plan::from_calls(&[
+            heard(),
+            call("files", json!({"query": "cv", "action": "send"}))
+        ])
+        .is_err());
+    }
+
+    #[test]
+    fn routines_are_saved_run_and_scheduled_by_name() {
+        let p = Plan::from_calls(&[
+            heard(),
+            call(
+                "routine",
+                json!({"action": "save", "name": "Weekly report"}),
+            ),
+            call("routine", json!({"action": "list"})),
+            call(
+                "routine",
+                json!({"action": "schedule", "name": "Morning", "at": "09:00", "daily": true}),
+            ),
+        ])
+        .unwrap();
+        assert!(p.steps.iter().all(|s| s.risk() == Risk::Safe));
+        assert_eq!(
+            p.steps[1].describe(),
+            "Save what Ask just did as the routine \u{201c}Weekly report\u{201d}"
+        );
+        assert_eq!(
+            p.steps[3].describe(),
+            "Run \u{201c}Morning\u{201d} at 09:00 every day"
+        );
+        for bad in [
+            json!({"action": "run"}),
+            json!({"action": "schedule", "name": "x"}),
+            json!({"action": "schedule", "name": "x", "at": "9am"}),
+            json!({"action": "pause", "name": "x"}),
+        ] {
+            assert!(
+                Plan::from_calls(&[heard(), call("routine", bad.clone())]).is_err(),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn focus_time_takes_minutes_or_twenty_five() {
+        let p = Plan::from_calls(&[
+            heard(),
+            call("focus", json!({"action": "start", "minutes": 45})),
+            call("focus", json!({})),
+            call("focus", json!({"minutes": 999})),
+            call("focus", json!({"action": "stop"})),
+        ])
+        .unwrap();
+        assert_eq!(
+            p.steps[1..],
+            [
+                Step::Focus(Some(45)),
+                Step::Focus(Some(25)),
+                Step::Focus(Some(25)),
+                Step::Focus(None)
+            ]
+        );
+        assert_eq!(p.steps[1].describe(), "Focus for 45 min");
+        assert!(p.steps.iter().all(|s| s.risk() == Risk::Safe));
+        assert!(Plan::from_calls(&[heard(), call("focus", json!({"action": "pause"}))]).is_err());
+    }
+
+    #[test]
+    fn highlight_is_no_longer_a_voice_step() {
+        assert!(matches!(
+            Plan::from_calls(&[heard(), call("highlight", json!({}))]),
+            Err(PlanError::Invalid(m)) if m.starts_with("unknown function")
+        ));
     }
 
     #[test]
@@ -1086,37 +1301,6 @@ mod tests {
         assert_eq!(steps[0].describe(), "Do it for you: export this as a PDF");
         assert!(p.needs_ok().is_empty(), "Guide only presses safe controls");
         assert!(SYSTEM.contains("by=teko"));
-    }
-
-    #[test]
-    fn typed_jobs_are_told_from_questions() {
-        for job in [
-            "export this as a PDF for me",
-            "show me where the wifi settings are",
-            "Where is the dark mode switch?",
-            "open spotify",
-            "please turn on dark mode",
-            "Do it",
-            "ouvre les paramètres",
-            "montre-moi où est l'export",
-            "abre la calculadora",
-            "zeig mir wo die Einstellungen sind",
-            "افتح الإعدادات",
-            "how do I change the wallpaper?",
-        ] {
-            assert!(is_job(job), "{job}");
-        }
-        for question in [
-            "what is the capital of Peru?",
-            "explain quantum tunnelling simply",
-            "is open source software safe?",
-            "write a poem about rain",
-            "",
-            "translate good morning to German",
-            "qu'est-ce qu'un trou noir ?",
-        ] {
-            assert!(!is_job(question), "{question}");
-        }
     }
 
     #[test]
@@ -1558,7 +1742,10 @@ mod tests {
                 "files",
                 "timer",
                 "lock",
-                "highlight",
+                "focus",
+                "routine",
+                "meeting",
+                "remind",
                 "folder",
                 "write_file",
                 "open_folder",

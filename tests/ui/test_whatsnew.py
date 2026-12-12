@@ -40,6 +40,16 @@ def test_card_lists_the_changes_with_the_version(browser, base):
     c.page.screenshot(path=str(OUT / "70-whatsnew.png"))
 
 
+def test_every_item_shows_and_none_names_a_removed_feature(browser, base):
+    en = json.loads((pathlib.Path(__file__).parents[2] / "src/ui/i18n/en.json").read_text(encoding="utf-8"))
+    keys = [k for k in en if re.fullmatch(r"whatsnew\.item\d+", k)]
+    items = Card(browser, base).page.locator("#items li").all_inner_texts()
+    assert len(items) == len(keys), (len(items), keys)
+    # Removed in 0.55.0 (#202); the card must not promise them.
+    gone = re.compile(r"conversation|catch-up|calendar|telegram|\bphone\b", re.I)
+    assert not [i for i in items if gone.search(i)], items
+
+
 def test_esc_and_the_button_close_it(browser, base):
     c = Card(browser, base)
     c.page.keyboard.press("Escape")

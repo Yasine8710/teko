@@ -45,8 +45,6 @@ pub fn bytes(s: Sfx) -> &'static [u8] {
         Sfx::Glass => include_bytes!("../assets/sfx/glass.wav"),
         Sfx::Key => include_bytes!("../assets/sfx/key.wav"),
         Sfx::YourTurn => include_bytes!("../assets/sfx/your_turn.wav"),
-        Sfx::Pencil => include_bytes!("../assets/sfx/pencil.wav"),
-        Sfx::Crisp => include_bytes!("../assets/sfx/crisp.wav"),
     }
 }
 

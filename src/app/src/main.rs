@@ -14,15 +14,24 @@ mod crash;
 mod dictate;
 mod drop;
 mod finder;
+mod focus;
 mod guide;
+#[cfg(test)]
+mod i18n_audit;
 mod local_voice;
 mod lock;
 #[cfg(test)]
 mod log_audit;
+#[cfg(test)]
+mod main_thread_audit;
+mod meeting;
 mod memory;
 mod onboarding;
 mod pebble;
 mod read_aloud;
+mod reap;
+mod remind;
+mod routine;
 mod screen_tools;
 mod serve;
 mod settings_win;
@@ -44,10 +53,10 @@ use teko_core::settings::{self, Corner, Settings};
 use teko_pebble::window::on_display_change;
 
 const CORNERS: [(&str, &str, Corner); 4] = [
-    ("dock_tl", "Top left", Corner::TopLeft),
-    ("dock_tr", "Top right", Corner::TopRight),
-    ("dock_bl", "Bottom left", Corner::BottomLeft),
-    ("dock_br", "Bottom right", Corner::BottomRight),
+    ("dock_tl", "eng.tray.top_left", Corner::TopLeft),
+    ("dock_tr", "eng.tray.top_right", Corner::TopRight),
+    ("dock_bl", "eng.tray.bottom_left", Corner::BottomLeft),
+    ("dock_br", "eng.tray.bottom_right", Corner::BottomRight),
 ];
 
 thread_local! {
@@ -73,20 +82,49 @@ pub(crate) fn sync_tray(app: &tauri::AppHandle, s: &Settings) {
     }
 }
 
+/// Conversations, Catch-up, the calendar and the Telegram link were removed in 0.55.0. What they
+/// left behind (signed-in web profiles, the conversation log, the bot token and calendar
+/// address) is deleted, so none of it stays on the PC.
+fn forget_conversations() {
+    let dir = settings::default_path().with_file_name("convo");
+    if dir.exists() {
+        if let Err(e) = std::fs::remove_dir_all(&dir) {
+            log(&format!("old conversations folder not removed: {e}"));
+        }
+    }
+    let _ = std::fs::remove_file(settings::default_path().with_file_name("conversations.json"));
+    for entry in ["telegram", "calendar"] {
+        let _ = teko_win::keys::delete(teko_win::keys::SERVICE, entry);
+    }
+}
+
 /// Release builds have no console: errors go to %APPDATA%\Teko\teko.log.
 pub(crate) fn log(msg: &str) {
+    if cfg!(test) {
+        return; // unit tests must not fill the real log with made-up events
+    }
+    // One writer at a time and one write per line: threads never mix their lines.
+    static LOCK: Mutex<()> = Mutex::new(());
+    let _one = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let path = settings::default_path().with_file_name("teko.log");
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
+    }
+    // Kept small: the newest ~1 MB, the one before it in teko.log.1.
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() > LOG_MAX) {
+        let _ = std::fs::rename(&path, path.with_extension("log.1"));
     }
     if let Ok(mut f) = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(path)
     {
-        let _ = writeln!(f, "{} {msg}", clock_utc());
+        let line = format!("{} {} {msg}\n", teko_core::usage::today_utc(), clock_utc());
+        let _ = f.write_all(line.as_bytes());
     }
 }
+
+const LOG_MAX: u64 = 1024 * 1024;
 
 /// "13:05:09Z": the time of day in UTC, so a freeze in the log can be matched to what was done.
 fn clock_utc() -> String {
@@ -160,7 +198,6 @@ fn main() {
             screen_tools::screen_pick,
             screen_tools::screen_shot,
             screen_tools::region_done,
-            screen_tools::region_mode,
             screen_tools::region_cancel,
             commands::get_autostart,
             commands::set_autostart,
@@ -185,6 +222,7 @@ fn main() {
             agent::agent_start,
             brook::brook_state,
             brook::brook_add,
+            brook::brook_later,
             brook::brook_accept,
             brook::brook_pause,
             brook::brook_resume,
@@ -201,8 +239,6 @@ fn main() {
             guide::guide_stop,
             guide::guide_choice,
             guide::guide_confirm,
-            screen_tools::screen_highlight,
-            screen_tools::highlight_save,
             guide::guide_start,
             agent::agent_place,
             agent::agent_state,
@@ -243,6 +279,12 @@ fn main() {
             memory::memory_update,
             memory::memory_enable,
             memory::memory_delete,
+            meeting::meeting_elapsed,
+            meeting::meeting_stop,
+            focus::focus_elapsed,
+            focus::focus_stop,
+            remind::remind_list,
+            remind::remind_delete,
             memory::memory_wipe,
             chat::chat_close
         ])
@@ -255,6 +297,10 @@ fn main() {
                 ));
             }
             let mut s = settings::load(&settings::default_path());
+            // Messages written in Rust follow the chosen language (#170).
+            teko_core::i18n::set_lang(&s.ui_lang);
+            // A used-up quota says when it comes back in local time (#191).
+            teko_ai::quota::set_local_clock(teko_win::control::local_seconds_of_day);
             let version = env!("CARGO_PKG_VERSION");
             let whats_new = s.whats_new_due(version);
             if s.last_version != version {
@@ -281,7 +327,7 @@ fn main() {
             let show = CheckMenuItem::with_id(
                 app,
                 "show",
-                "Show Kumo",
+                teko_core::i18n::t("eng.tray.show"),
                 true,
                 s.show_pebble,
                 None::<&str>,
@@ -289,22 +335,63 @@ fn main() {
             let corner_items: Vec<CheckMenuItem<_>> = CORNERS
                 .iter()
                 .map(|(id, label, c)| {
-                    CheckMenuItem::with_id(app, *id, *label, true, s.dock == *c, None::<&str>)
+                    CheckMenuItem::with_id(
+                        app,
+                        *id,
+                        teko_core::i18n::t(label),
+                        true,
+                        s.dock == *c,
+                        None::<&str>,
+                    )
                 })
                 .collect::<Result<_, _>>()?;
             let corner_refs: Vec<&dyn tauri::menu::IsMenuItem<_>> = corner_items
                 .iter()
                 .map(|i| i as &dyn tauri::menu::IsMenuItem<_>)
                 .collect();
-            let dock = Submenu::with_items(app, "Kumo position", true, &corner_refs)?;
-            let talk = MenuItem::with_id(app, "chat", "Open chat", true, None::<&str>)?;
-            let prefs = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
-            let tour = MenuItem::with_id(app, "tutorial", "Replay tutorial", true, None::<&str>)?;
-            let feedback =
-                MenuItem::with_id(app, "feedback", "Send feedback…", true, None::<&str>)?;
+            let dock = Submenu::with_items(
+                app,
+                teko_core::i18n::t("eng.tray.position"),
+                true,
+                &corner_refs,
+            )?;
+            let talk = MenuItem::with_id(
+                app,
+                "chat",
+                teko_core::i18n::t("eng.tray.chat"),
+                true,
+                None::<&str>,
+            )?;
+            let prefs = MenuItem::with_id(
+                app,
+                "settings",
+                teko_core::i18n::t("eng.tray.settings"),
+                true,
+                None::<&str>,
+            )?;
+            let tour = MenuItem::with_id(
+                app,
+                "tutorial",
+                teko_core::i18n::t("eng.tray.tutorial"),
+                true,
+                None::<&str>,
+            )?;
+            let feedback = MenuItem::with_id(
+                app,
+                "feedback",
+                teko_core::i18n::t("eng.tray.feedback"),
+                true,
+                None::<&str>,
+            )?;
             let update =
-                MenuItem::with_id(app, "update", updater::CHECK_LABEL, true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Quit Teko", true, None::<&str>)?;
+                MenuItem::with_id(app, "update", updater::check_label(), true, None::<&str>)?;
+            let quit = MenuItem::with_id(
+                app,
+                "quit",
+                teko_core::i18n::t("eng.tray.quit"),
+                true,
+                None::<&str>,
+            )?;
             let sep = PredefinedMenuItem::separator(app)?;
             let menu = Menu::with_items(
                 app,
@@ -386,16 +473,9 @@ fn main() {
                     .unwrap_or_else(|e| e.into_inner())
                     .clone(),
             ); // after the tray: a conflict sets its tooltip
-            let handle = app.handle().clone();
-            match teko_win::mouse::start(move || screen_tools::highlight(&handle)) {
-                Ok(()) => teko_win::mouse::set_button(teko_win::mouse::Button::parse(
-                    &app.state::<State>()
-                        .0
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .highlight_mouse,
-                )),
-                Err(e) => log(&format!("mouse hook failed: {e}")),
+               // Do it for me notices the person's own hand on the mouse through this hook.
+            if let Err(e) = teko_win::mouse::start() {
+                log(&format!("mouse hook failed: {e}"));
             }
             if first_run {
                 onboarding::open(app.handle());
@@ -405,11 +485,24 @@ fn main() {
             crash::offer_if_pending(app.handle());
             usage::init(app.handle());
             cheatsheet::start(app.handle());
+            std::thread::spawn(forget_conversations);
             cliphist::start(app.handle());
+            remind::start(app.handle());
+            reap::start(app.handle());
             brook::watch_clipboard(app.handle());
             pebble::watch(app.handle());
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running Teko");
+        .build(tauri::generate_context!())
+        .expect("error while building Teko")
+        .run(|_, event| {
+            // Teko lives in the tray: closing its last window (Settings, or a hidden one let go
+            // by `reap`) must not quit it. Only Quit, which passes an exit code, ends it.
+            if let tauri::RunEvent::ExitRequested {
+                code: None, api, ..
+            } = event
+            {
+                api.prevent_exit();
+            }
+        });
 }

@@ -267,15 +267,6 @@ pub fn staged(path: &Path, id: u64) -> PathBuf {
     path.with_file_name(format!(".teko-shred-{id}-{name}"))
 }
 
-/// Deletes for good: a file, or a folder with everything in it. No Recycle Bin.
-pub fn delete(path: &Path) -> io::Result<()> {
-    if fs::symlink_metadata(path)?.is_dir() {
-        fs::remove_dir_all(path)
-    } else {
-        fs::remove_file(path)
-    }
-}
-
 /// Moves `from` into `dir` under a free name; a rename, or copy and delete across drives
 /// (files only: a folder across drives is refused rather than half-copied).
 pub fn move_into(from: &Path, dir: &Path) -> io::Result<PathBuf> {
@@ -618,20 +609,10 @@ mod tests {
     }
 
     #[test]
-    fn shred_parks_beside_then_deletes_files_and_folders() {
+    fn shred_parks_beside_under_a_hidden_name() {
         let d = tmp("shred");
         let f = d.join("x.txt");
-        fs::write(&f, "x").unwrap();
-        let s = staged(&f, 7);
-        assert_eq!(s, d.join(".teko-shred-7-x.txt"));
-        fs::rename(&f, &s).unwrap();
-        delete(&s).unwrap();
-        assert!(!s.exists());
-        let sub = d.join("sub");
-        fs::create_dir_all(sub.join("deep")).unwrap();
-        fs::write(sub.join("deep").join("y"), "y").unwrap();
-        delete(&sub).unwrap();
-        assert!(!sub.exists());
+        assert_eq!(staged(&f, 7), d.join(".teko-shred-7-x.txt"));
         fs::remove_dir_all(d).unwrap();
     }
 

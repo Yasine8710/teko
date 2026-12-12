@@ -41,6 +41,10 @@
   .result ins { color: var(--text); text-decoration: none; background: var(--ins); border-radius: 5px; padding: 0 3px; }
   .result del + ins { margin-inline-start: 4px; }
   .example { color: var(--muted); font-size: 12px; margin-top: 8px; }
+
+  .tour-count { color: var(--accent); font-size: 12.5px; font-weight: 700; margin-top: 6px; }
+  .keys { display: inline-flex; gap: 6px; margin-top: 16px; }
+  .keys kbd { font: 600 14px var(--font); padding: 7px 12px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); border-bottom-width: 2px; }
 </style>
 <script type="module" src="lib/theme.js"></script>
 </head>
@@ -108,7 +112,20 @@
     </div>
   </section>
 
-  <section class="step" id="done" data-step="5" hidden>
+  <section class="step" id="tour" data-step="5" hidden>
+    <img class="pebble" id="tour-kumo" src="pebble/happy.svg" alt="">
+    <div class="tour-count" id="tour-count"></div>
+    <h1 id="tour-title"></h1>
+    <p id="tour-body"></p>
+    <div class="keys" id="tour-keys" aria-hidden="true"></div>
+    <div class="actions">
+      <button class="btn" id="tour-try" hidden data-i18n="ob.tour.try"></button>
+      <button class="btn primary" id="tour-next" data-i18n="ob.next"></button>
+      <button class="btn" id="tour-skip" data-i18n="ob.tour.skip"></button>
+    </div>
+  </section>
+
+  <section class="step" id="done" data-step="6" hidden>
     <img class="pebble" src="pebble/happy.svg" alt="">
     <h1 data-i18n="ob.done.title"></h1>
     <p id="done-body"></p>

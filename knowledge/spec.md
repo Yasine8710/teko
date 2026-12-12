@@ -109,7 +109,7 @@ Five tabs: General, AI, Voice, Pebble, Privacy. Every option has one line of hel
 
 - **Crash reports:** opt-in and local. A panic hook writes a minidump to `%APPDATA%\Teko\crashes\`. The next start asks "Send report?" and opens a pre-filled GitHub issue or email. Nothing leaves the PC without a click.
 - **Privacy:** API keys live in Windows Credential Manager. History is local, with a one-click wipe. Screenshots go only to the chosen provider, and only on a user action. No analytics.
-- **Updates:** the Tauri updater with a signed manifest from the public `Yasine8710/teko-releases` (releases only, no source). The source repo `Yasine8710/teko` is private.
+- **Updates:** the Tauri updater with a signed manifest from the releases of `Yasine8710/teko`, which the owner is making public (a separate releases repo was tried in 0.54.0-0.54.1 and deleted).
 
 ## 7. Budgets (measured on the owner's PC)
 

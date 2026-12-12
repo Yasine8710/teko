@@ -247,6 +247,25 @@ def test_a_corner_ring_still_picks_by_direction(browser, base):
     assert selected(b) == [target["label"]]
 
 
+def test_arrows_move_the_way_they_point_when_the_ring_is_a_fan(browser, base):
+    """Owner report 2026-12-12: with Kumo at an edge the ring fans in rows and Right jumped
+    up and back by list order. Each arrow now goes to a choice on that side, or stays."""
+    step = {"ArrowRight": (1, 0), "ArrowLeft": (-1, 0), "ArrowUp": (0, -1), "ArrowDown": (0, 1)}
+    for where in ["bottom-left", "bottom-right"]:
+        b = menu(browser, base, room=CORNERS[where])
+        for k in ["ArrowRight", "ArrowRight", "ArrowUp", "ArrowLeft", "ArrowDown", "ArrowUp", "ArrowUp"]:
+            before = next(i for i in items(b) if i["on"])
+            b.page.keyboard.press(k)
+            after = next(i for i in items(b) if i["on"])
+            dx, dy = step[k]
+            moved = (after["cx"] - before["cx"]) * dx + (after["cy"] - before["cy"]) * dy
+            assert after["label"] == before["label"] or moved > 4, f"{where} {k}: {before['label']} -> {after['label']} went the wrong way"
+            side = (after["cx"] - before["cx"]) * dy - (after["cy"] - before["cy"]) * dx
+            assert abs(side) <= max(abs(moved), 1) * 1.5, f"{where} {k}: {before['label']} -> {after['label']} mostly sideways"
+        b.page.close()
+        OPEN.remove(b)
+
+
 def test_a_pick_hands_the_window_to_the_card(browser, base):
     b = menu(browser, base)
     resizes = len(b.calls("bubble_resize"))

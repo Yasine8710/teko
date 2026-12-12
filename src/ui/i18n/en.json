@@ -1096,5 +1096,6 @@
   "eng.win.no_program_type": "I won't give a file a program's file type.",
   "eng.files.none": "I couldn't find a file called “{query}”.",
   "eng.win.changed_kept": "{name} changed since I wrote it, so I kept it.",
-  "eng.win.opened": "Opened {name}"
+  "eng.win.opened": "Opened {name}",
+  "eng.source": "Source"
 }

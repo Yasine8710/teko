@@ -198,9 +198,10 @@ pub fn windows_block(wins: &[OpenWin]) -> String {
         return String::new();
     }
     let cut = |t: &str, n: usize| t.trim().chars().take(n).collect::<String>();
-    let mut s = String::from("Open windows, front first (switch to one, or to one of its tabs):\n");
+    let mut s = String::from(
+        "Open windows, front first (switch by a window's title, or by a browser tab's title):\n",
+    );
     for w in shown {
-        s.push_str(&format!("- [{}] {}\n", cut(&w.app, 40), cut(&w.title, 80)));
         let tabs: Vec<String> = w
             .tabs
             .iter()
@@ -208,8 +209,16 @@ pub fn windows_block(wins: &[OpenWin]) -> String {
             .take(MAX_TABS)
             .map(|t| cut(t, 60))
             .collect();
-        if !tabs.is_empty() {
-            s.push_str(&format!("    tabs: {}\n", tabs.join(" | ")));
+        // A browser's window title is only its front tab: listing it made the AI switch to the
+        // window (the wrong tab) instead of the tab it wanted (#230 tally, switch 0/3).
+        if tabs.is_empty() {
+            s.push_str(&format!("- [{}] {}\n", cut(&w.app, 40), cut(&w.title, 80)));
+        } else {
+            s.push_str(&format!(
+                "- [{}] browser tabs: {}\n",
+                cut(&w.app, 40),
+                tabs.join(" | ")
+            ));
         }
     }
     s.push('\n');
@@ -277,6 +286,17 @@ pub fn read_block(pages: &[(String, String)]) -> String {
     }
     s.push('\n');
     s
+}
+
+/// Ask (#227): an answer built from read pages always names one. The AI is told to cite, but
+/// sometimes leaves the address out (#230 tally), so Teko adds the last page read.
+pub fn cite(answer: &str, pages: &[(String, String)], label: &str) -> String {
+    match pages.last() {
+        Some((url, _)) if !answer.contains("http") => {
+            format!("{}\n\n{label}: {url}", answer.trim_end())
+        }
+        _ => answer.to_string(),
+    }
 }
 
 /// From this round on, an Ask job counts as hard (#228).
@@ -1276,6 +1296,27 @@ mod tests {
     }
 
     #[test]
+    fn an_answer_from_read_pages_always_names_one() {
+        let pages = vec![
+            (
+                "https://www.bing.com/search?q=lima".to_string(),
+                String::new(),
+            ),
+            (
+                "https://en.wikipedia.org/wiki/Lima".to_string(),
+                String::new(),
+            ),
+        ];
+        assert_eq!(
+            super::cite("About 10 million. ", &pages, "Source"),
+            "About 10 million.\n\nSource: https://en.wikipedia.org/wiki/Lima"
+        );
+        let cited = "About 10 million (https://x.org).";
+        assert_eq!(super::cite(cited, &pages, "Source"), cited);
+        assert_eq!(super::cite("Hi", &[], "Source"), "Hi");
+    }
+
+    #[test]
     fn open_windows_and_their_tabs_are_listed_without_teko_or_bank_windows() {
         let wins = vec![
             win(
@@ -1289,10 +1330,13 @@ mod tests {
         ];
         let b = super::windows_block(&wins);
         assert!(
-            b.contains("[chrome.exe] MrBeast - YouTube - Google Chrome"),
+            b.contains("[chrome.exe] browser tabs: MrBeast - YouTube | Gmail - Inbox"),
             "{b}"
         );
-        assert!(b.contains("Gmail - Inbox"), "{b}");
+        assert!(
+            !b.contains("Google Chrome"),
+            "the window title is only the front tab: {b}"
+        );
         assert!(b.contains("[Spotify.exe] Spotify Premium"), "{b}");
         assert!(!b.contains("teko.exe") && !b.contains("PayPal"), "{b}");
         assert_eq!(super::windows_block(&[]), "");

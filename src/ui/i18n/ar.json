@@ -1096,5 +1096,6 @@
   "eng.win.no_program_type": "لن أعطي ملفًا نوع ملف برنامج.",
   "eng.files.none": "لم أجد ملفًا باسم «{query}».",
   "eng.win.changed_kept": "تغيّر {name} منذ أن كتبته، لذا أبقيته.",
-  "eng.win.opened": "تم فتح {name}"
+  "eng.win.opened": "تم فتح {name}",
+  "eng.source": "المصدر"
 }

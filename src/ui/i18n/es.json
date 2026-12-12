@@ -1096,5 +1096,6 @@
   "eng.win.no_program_type": "No le doy a un archivo el tipo de un programa.",
   "eng.files.none": "No encontré ningún archivo llamado «{query}».",
   "eng.win.changed_kept": "{name} cambió desde que lo escribí, así que lo mantuve.",
-  "eng.win.opened": "{name} abierto"
+  "eng.win.opened": "{name} abierto",
+  "eng.source": "Fuente"
 }

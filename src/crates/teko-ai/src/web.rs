@@ -227,7 +227,11 @@ fn decode(s: &str) -> String {
     while let Some(i) = rest.find('&') {
         out.push_str(&rest[..i]);
         rest = &rest[i..];
-        let Some(semi) = rest[..rest.len().min(12)].find(';') else {
+        // Bytes, not str: "&é…" cut at 12 bytes may split a character (panicked live, #230).
+        let Some(semi) = rest.as_bytes()[..rest.len().min(12)]
+            .iter()
+            .position(|&b| b == b';')
+        else {
             out.push('&');
             rest = &rest[1..];
             continue;
@@ -373,6 +377,16 @@ mod tests {
             }
         });
         addr
+    }
+
+    #[test]
+    fn an_ampersand_before_accented_text_never_splits_a_character() {
+        assert_eq!(
+            decode("Lima & Perú: 10 millones"),
+            "Lima & Perú: 10 millones"
+        );
+        assert_eq!(decode("&éééééé;x"), "&éééééé;x");
+        assert_eq!(decode("a &amp; ñ &#233;"), "a & ñ é");
     }
 
     #[test]

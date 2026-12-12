@@ -1096,5 +1096,6 @@
   "eng.win.no_program_type": "Je ne donne pas à un fichier l'extension d'un programme.",
   "eng.files.none": "Je n'ai trouvé aucun fichier appelé « {query} ».",
   "eng.win.changed_kept": "{name} a changé depuis que je l'ai écrit, je l'ai donc gardé.",
-  "eng.win.opened": "{name} ouvert"
+  "eng.win.opened": "{name} ouvert",
+  "eng.source": "Source"
 }

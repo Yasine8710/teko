@@ -676,7 +676,11 @@ fn drive(
             // A step's own "already done" line, when it has more to say than its words.
             let mut line: Option<String> = None;
             match (&step.act, el.as_ref()) {
-                (Act::Answer(t), _) => return End::Answer(t.clone()),
+                (Act::Answer(t), _) => {
+                    let pages = READ.lock().unwrap_or_else(|e| e.into_inner());
+                    let source = teko_core::i18n::t("eng.source");
+                    return End::Answer(guide::cite(t, &pages, &source));
+                }
                 (Act::Look, _) => look = true,
                 (Act::Command(t), _) => {
                     // Volume, timers, files...: the command system does this part (its card,
@@ -2153,7 +2157,7 @@ mod tests {
                     }
                 }
                 Some(Act::Answer(a)) => {
-                    answer = Some(a.clone());
+                    answer = Some(guide::cite(a, &pages, "Source")); // as the app does
                     break;
                 }
                 other => panic!("read or answer, got {other:?}"),

@@ -20,6 +20,9 @@
   .ring.small { transform: translateY(-6px) scale(0.66); }
   .halo { position: absolute; left: 50%; top: 50%; width: 270px; height: 270px; margin: -135px 0 0 -135px; }
   .arcs { position: absolute; inset: 0; overflow: visible; }
+  /* Right to left: task 1 starts on the right and the halo fills the other way round. */
+  :root[dir="rtl"] { --flip: -1; }
+  :root[dir="rtl"] .arcs { transform: scaleX(-1); }
   .arcs circle { fill: none; stroke-width: 10; stroke-linecap: round; }
   .arcs .track { stroke: var(--line); stroke-dasharray: 160 544; transition: stroke 0.3s; }
   .arcs .track.here { stroke: var(--accent); opacity: 0.5; }
@@ -46,13 +49,13 @@
   .finale #eyes rect { height: 9px; y: 38px; }
 
   .node {
-    position: absolute; left: 50%; top: 50%; transform: translate(calc(-50% + var(--x)), calc(-50% + var(--y)));
+    position: absolute; left: 50%; top: 50%; transform: translate(calc(-50% + var(--x) * var(--flip, 1)), calc(-50% + var(--y)));
     height: 48px; padding: 0 12px 0 8px; display: flex; align-items: center; gap: 9px;
     border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--text);
     font: 700 14px var(--font); cursor: pointer; box-shadow: 0 8px 22px rgba(0, 0, 0, 0.12);
     transition: transform 0.2s var(--spring), background 0.3s, border-color 0.3s;
   }
-  .node:hover { transform: translate(calc(-50% + var(--x)), calc(-50% + var(--y))) scale(1.05); }
+  .node:hover { transform: translate(calc(-50% + var(--x) * var(--flip, 1)), calc(-50% + var(--y))) scale(1.05); }
   .node .dot { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); transition: background 0.3s; }
   .node .dot svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
   .node .txt { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.15; }

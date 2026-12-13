@@ -121,6 +121,21 @@ def test_language_saves_at_once_flips_rtl_and_fills_its_part(browser, base):
     o.shot("31-onboarding-language.png")
 
 
+def test_right_to_left_mirrors_the_halo_so_task_1_starts_on_the_right(browser, base):
+    o = Onboarding(browser, base)
+    center = lambda sel: o.page.evaluate(f"(() => {{ const r = document.querySelector('{sel}').getBoundingClientRect(); return r.left + r.width / 2; }})()")
+    assert center('.node[data-task="lang"]') < 320 < center('.node[data-task="key"]')
+    o.task("lang")
+    o.page.click('[data-lang="ar"]')
+    o.wait_closed()
+    o.page.wait_for_timeout(300)
+    assert center('.node[data-task="lang"]') > 320 > center('.node[data-task="key"]')
+    assert center('.node[data-task="try"]') > 320 > center('.node[data-task="mic"]')
+    o.page.hover('.node[data-task="key"]')
+    assert o.page.evaluate("document.getElementById('eyes').style.transform").startswith("translate(-")
+    o.shot("31-onboarding-rtl.png")
+
+
 def test_key_opens_ai_studio_checks_and_saves(browser, base):
     o = Onboarding(browser, base)
     o.task("key")
@@ -159,6 +174,8 @@ def test_bad_key_stays_open_with_the_reason(browser, base):
     assert o.visible("#sheet") and not o.is_ok("key")
     assert not o.page.is_disabled("#key-check")
     o.shot("32-onboarding-bad-key.png")
+    o.page.type("#key", "x")
+    assert o.page.get_attribute("#key", "class") == ""
 
 
 def test_mic_ok_fail_and_no_mic(browser, base):

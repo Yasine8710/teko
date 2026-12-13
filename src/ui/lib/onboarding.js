@@ -68,7 +68,8 @@ function render() {
   // Kumo looks at the task being pointed at, smiles as the halo fills.
   const at = open || look;
   const a = at ? (ANGLE[at] * Math.PI) / 180 : 0;
-  $("eyes").style.transform = at ? `translate(${Math.round(Math.cos(a) * 4)}px, ${Math.round(Math.sin(a) * 4)}px)` : "";
+  const flip = document.documentElement.dir === "rtl" ? -1 : 1; // the ring is mirrored right to left
+  $("eyes").style.transform = at ? `translate(${Math.round(Math.cos(a) * 4) * flip}px, ${Math.round(Math.sin(a) * 4)}px)` : "";
   $("kumo").classList.toggle("smile", n >= 2);
   $("kumo").classList.toggle("blush", n >= 3);
   document.body.classList.toggle("finale", finale);
@@ -331,7 +332,10 @@ async function main() {
   $("key-check").addEventListener("click", checkKey);
   $("key").addEventListener("keydown", (e) => e.key === "Enter" && checkKey());
   // A pasted key checks itself.
-  $("key").addEventListener("input", (e) => e.inputType === "insertFromPaste" && checkKey());
+  $("key").addEventListener("input", (e) => {
+    if (e.inputType === "insertFromPaste") return checkKey();
+    $("key").className = ""; // editing a refused key clears the red border
+  });
   $("mic-test").addEventListener("click", testMic);
   $("mic-none").addEventListener("click", () => mark("mic", "skip"));
   $("mic-open").addEventListener("click", () => invoke("open_target", { kind: "mic" }));

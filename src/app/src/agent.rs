@@ -252,15 +252,39 @@ pub fn run_and_wait(app: &AppHandle, text: String, target: isize) -> Result<Stri
         return Err(teko_core::i18n::t("eng.do_failed"));
     };
     // The question waits up to 120 s for the person; a step can take a few more.
-    let until = std::time::Instant::now() + Duration::from_secs(180);
+    let start = std::time::Instant::now();
+    let until = start + Duration::from_secs(180);
+    // Why a command part ended: the last event and state, never its words (they hold the order).
+    let ended = |why: &str| {
+        log(&format!(
+            "agent: command part {why} after {} ms",
+            start.elapsed().as_millis()
+        ))
+    };
     while std::time::Instant::now() < until {
         match run().as_ref() {
-            Some(r) if r.id == id && r.phase == Phase::Finished => return outcome(&r.log),
+            Some(r) if r.id == id && r.phase == Phase::Finished => {
+                let last = r.log.iter().rev().find(|(e, _)| e != "agent://partial");
+                ended(&last.map_or("ended with no event".into(), |(e, p)| {
+                    format!(
+                        "ended on {e} {}",
+                        p["state"]
+                            .as_str()
+                            .or(p["ok"].as_bool().map(|b| if b { "ok" } else { "failed" }))
+                            .unwrap_or("")
+                    )
+                }));
+                return outcome(&r.log);
+            }
             Some(r) if r.id == id => {}
-            _ => return Err(teko_core::i18n::t("eng.do_failed")),
+            _ => {
+                ended("replaced by another run");
+                return Err(teko_core::i18n::t("eng.do_failed"));
+            }
         }
         std::thread::sleep(Duration::from_millis(50));
     }
+    ended("timed out");
     cancel(app);
     Err(teko_core::i18n::t("eng.do_failed"))
 }

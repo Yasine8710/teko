@@ -819,6 +819,73 @@ async fn a_busy_model_is_retried_once_on_the_same_model() {
     );
 }
 
+// Gemini sends "high demand" inside a 200 stream, not as a 503 status: it is still busy.
+#[tokio::test]
+async fn a_busy_error_inside_the_stream_is_retried() {
+    let (base, reqs) = mock_seq(vec![
+        ("200 OK", vec!["data: {\"error\":{\"code\":503,\"message\":\"This model is currently experiencing high demand.\",\"status\":\"UNAVAILABLE\"}}\r\n\r\n"]),
+        ("200 OK", vec![OK_STREAM]),
+    ])
+    .await;
+    let (r, _) = resilient(&base, Provider::Gemini, "gemini-flash-lite-latest").await;
+    assert_eq!(r.unwrap().text, "hello");
+    assert_eq!(reqs.await.unwrap().len(), 2);
+}
+
+// A model that goes quiet before any text hands over to the next model once.
+#[tokio::test]
+async fn a_silent_model_hands_over_to_the_next_one() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        let (tx, rx) = oneshot::channel();
+        let mut quiet = read_request(&listener, tx).await;
+        write_response(&mut quiet, "200 OK", vec![]).await;
+        let first = model_of(&rx.await.unwrap());
+        let (tx, rx) = oneshot::channel();
+        let mut sock = read_request(&listener, tx).await;
+        write_response(&mut sock, "200 OK", vec![OK_STREAM]).await;
+        drop(quiet);
+        (first, model_of(&rx.await.unwrap()))
+    });
+    let client = build_client().unwrap();
+    let cfg = ProviderConfig {
+        model: "gemini-flash-lite-latest".into(),
+        ..cfg(Provider::Gemini, &base)
+    };
+    let started = std::time::Instant::now();
+    let r = stream_resilient_with(
+        &client,
+        &cfg,
+        &hello(),
+        &CancellationToken::new(),
+        |_| {},
+        Duration::from_millis(300),
+        FAST,
+    )
+    .await;
+    let a = r.unwrap();
+    assert_eq!(
+        (a.text.as_str(), a.model.as_str()),
+        ("hello", "gemini-flash-latest")
+    );
+    assert!(started.elapsed() < Duration::from_secs(3));
+    assert_eq!(
+        server.await.unwrap(),
+        (
+            "gemini-flash-lite-latest".into(),
+            "gemini-flash-latest".into()
+        )
+    );
+}
+
+#[test]
+fn ask_waits_less_for_cloud_models_than_for_local_ones() {
+    assert_eq!(ask_idle(Provider::Gemini), ASK_IDLE_TIMEOUT);
+    assert_eq!(ask_idle(Provider::Ollama), IDLE_TIMEOUT);
+    assert!(ASK_IDLE_TIMEOUT < IDLE_TIMEOUT);
+}
+
 #[tokio::test]
 async fn a_model_that_stays_busy_hands_over_to_a_lighter_one() {
     let (base, reqs) = mock_seq(vec![

@@ -356,7 +356,11 @@ pub(crate) fn handle_line(
         return Ok(false);
     };
     if !v["error"].is_null() {
-        return Err(classify(None, payload));
+        // Gemini's in-stream errors carry the HTTP code (503 "high demand") in the body.
+        let code = v["error"]["code"]
+            .as_u64()
+            .and_then(|c| u16::try_from(c).ok());
+        return Err(classify(code, payload));
     }
     let (text, done) = parse_event(provider, &v);
     if !text.is_empty() {

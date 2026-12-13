@@ -10,7 +10,7 @@ Run your PC by voice, download faster, find any file and fix your writing in any
 [Website](https://teko-site-theta.vercel.app) · [Download](https://github.com/Yasine8710/teko/releases/latest) · [Features](#features) · [Install](#installation) · [Shortcuts](#keyboard-shortcuts) · [Privacy](#privacy-and-security)
 
 ![Windows 11](https://img.shields.io/badge/Windows-11-0078D4?logo=windows11&logoColor=white)
-![Version](https://img.shields.io/badge/version-0.26.0-4f6ef7)
+![Version](https://img.shields.io/badge/version-0.59.3-4f6ef7)
 ![Tauri 2 and Rust](https://img.shields.io/badge/built%20with-Tauri%202%20%2B%20Rust-24c8db?logo=tauri&logoColor=white)
 ![Languages](https://img.shields.io/badge/UI-EN%20%C2%B7%20FR%20%C2%B7%20AR%20%C2%B7%20ES%20%C2%B7%20DE-8a63d2)
 ![Status](https://img.shields.io/badge/status-early%20access-f59e0b)

@@ -556,3 +556,10 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Run `llama-server -m <model>.gguf --jinja` (port 8080). Settings > AI > OpenAI-compatible, leave the address empty: the key line says no key is needed, the model list shows the server's model, Test key says it works.
 - [ ] Ask a question with Ctrl+Alt+Space and in chat: the answer streams. Type an order in Ask ("set the volume to 20"): the step runs. Stop the server: the bubble shows an error, not a hang.
 - [ ] Type `http://localhost:8080/v1` as the address: it still works. Type `localhost:8080`: Settings refuses it and keeps the old address.
+
+## Kumo's halo first run (2026-12-13)
+- [ ] Settings > About > Tutorial: the window shows Kumo in a ring with Language, AI key, Microphone, First try; AI key pulses first; Kumo's eyes follow the bubble under the mouse.
+- [ ] AI key: Get a free key opens AI Studio; pasting the key checks it at once (no button press); a wrong key says why and stays open; a good key fills that part of the halo and the bottom button turns blue ("Start using Teko").
+- [ ] Microphone: Test microphone, Kumo's mouth moves while Teko listens, then "Your microphone works." With the mic blocked: the reason plus Open Windows settings.
+- [ ] Language: pick Français, then العربية: the whole window switches at once, Arabic right to left. Switch back.
+- [ ] First try with a key: Fix streams and shows the changes; Translate goes to French when the UI is English. All four done: the halo glows and turns, Kumo jumps, Start using Teko closes the window for good.

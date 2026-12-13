@@ -20,6 +20,17 @@ pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 pub const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 /// Spec section 6: one automatic retry after 5 s on quota.
 pub const QUOTA_RETRY_DELAY: Duration = Duration::from_secs(5);
+/// Ask's wait between bytes on a cloud model: a quiet Gemini once froze a run for the full 30 s.
+pub const ASK_IDLE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// How long Ask waits between bytes: short on cloud models (first token in 1-2 s), the usual 30 s
+/// on local ones, which may still be loading the model.
+pub fn ask_idle(provider: Provider) -> Duration {
+    match provider {
+        Provider::Ollama | Provider::Compatible => IDLE_TIMEOUT,
+        _ => ASK_IDLE_TIMEOUT,
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Provider {
@@ -433,11 +444,22 @@ pub async fn stream_resilient(
     cancel: &CancellationToken,
     on_delta: impl FnMut(&str),
 ) -> Result<Answer, AiError> {
+    stream_resilient_within(cfg, req, cancel, IDLE_TIMEOUT, on_delta).await
+}
+
+/// `stream_resilient` with its own wait between bytes (Ask: `ask_idle`).
+pub async fn stream_resilient_within(
+    cfg: &ProviderConfig,
+    req: &ChatRequest,
+    cancel: &CancellationToken,
+    idle: Duration,
+    on_delta: impl FnMut(&str),
+) -> Result<Answer, AiError> {
     let delays = Delays {
         busy: BUSY_RETRY_DELAY,
         quota: QUOTA_RETRY_DELAY,
     };
-    stream_resilient_with(client()?, cfg, req, cancel, on_delta, IDLE_TIMEOUT, delays).await
+    stream_resilient_with(client()?, cfg, req, cancel, on_delta, idle, delays).await
 }
 
 /// The chosen provider with its lighter models, then each fallback provider the same way, while
@@ -500,6 +522,7 @@ async fn one_provider(
     let last = models.len() - 1;
     let mut started = false;
     let mut failure = AiError::Offline;
+    let mut quiet = false;
     for (i, model) in models.iter().enumerate() {
         let with_model = ProviderConfig {
             model: model.clone(),
@@ -530,6 +553,12 @@ async fn one_provider(
                     });
                 }
                 Err(e @ (AiError::Busy | AiError::Quota)) if !started => e,
+                // Quiet before any text (idle timeout): the next model at once, no retry here.
+                // Once per request: a real outage should not wait out every model.
+                Err(AiError::Offline) if !started && i < last && !quiet => {
+                    (quiet, failure) = (true, AiError::Offline);
+                    break;
+                }
                 Err(e) => return Err(e),
             };
             failure = e.clone();

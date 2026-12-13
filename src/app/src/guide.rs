@@ -19,7 +19,7 @@ use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder,
 };
-use teko_ai::{stream_resilient, CancellationToken, Part};
+use teko_ai::{ask_idle, stream_resilient_within, CancellationToken, Part};
 use teko_core::glide;
 use teko_core::guide::{self, Act, Allowed, Element, Mode, ParseError, Raw, Reply, Step};
 use teko_core::settings::{self as settings_file, Settings};
@@ -1558,9 +1558,15 @@ fn check_done(
         });
     }
     let token = CancellationToken::new();
-    let text = tauri::async_runtime::block_on(stream_resilient(cfg, &req, &token, |_| {}))
-        .map(|a| a.text)
-        .map_err(|e| log(&format!("guide: done check failed: {e:?}")));
+    let text = tauri::async_runtime::block_on(stream_resilient_within(
+        cfg,
+        &req,
+        &token,
+        ask_idle(cfg.provider),
+        |_| {},
+    ))
+    .map(|a| a.text)
+    .map_err(|e| log(&format!("guide: done check failed: {e:?}")));
     match text.ok().as_deref().and_then(guide::parse_check) {
         Some(Err(missing)) => Err(missing),
         _ => Ok(()),
@@ -1596,21 +1602,27 @@ fn ask(
         let (mut so_far, mut stream, mut first) =
             (String::new(), guide::StepStream::new(free), None);
         let mut planned = false;
-        let text = tauri::async_runtime::block_on(stream_resilient(cfg, &req, &token, |delta| {
-            if !doing {
-                return;
-            }
-            so_far.push_str(delta);
-            // The plan comes before the steps: the first step's label already shows it (#230).
-            if free && !planned && so_far.contains("\"steps\"") {
-                planned = true;
-                note_plan(&so_far);
-            }
-            for st in stream.feed(&so_far, els) {
-                first.get_or_insert_with(|| started.elapsed().as_millis());
-                on_step(st);
-            }
-        }))
+        let text = tauri::async_runtime::block_on(stream_resilient_within(
+            cfg,
+            &req,
+            &token,
+            ask_idle(cfg.provider),
+            |delta| {
+                if !doing {
+                    return;
+                }
+                so_far.push_str(delta);
+                // The plan comes before the steps: the first step's label already shows it (#230).
+                if free && !planned && so_far.contains("\"steps\"") {
+                    planned = true;
+                    note_plan(&so_far);
+                }
+                for st in stream.feed(&so_far, els) {
+                    first.get_or_insert_with(|| started.elapsed().as_millis());
+                    on_step(st);
+                }
+            },
+        ))
         .map(|a| a.text)
         .map_err(|e| {
             log(&format!("guide: AI failed: {e:?}"));

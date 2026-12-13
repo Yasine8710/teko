@@ -1,78 +1,164 @@
-// First run: hello, language, AI key, microphone, a 3-task practice on sample text, a short tour
-// of the main shortcuts (#130), done.
-// The practice talks to the AI directly. It never reads or pastes into another app.
+// First run: Kumo's halo. Four tasks around Kumo in any order (language, AI key, microphone, a
+// first try on sample text); each one done fills a quarter of the halo. Only the key really matters.
+// The first try talks to the AI directly. It never reads or pastes into another app.
 import { init, t, apply } from "../i18n.js";
 
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 const $ = (id) => document.getElementById(id);
 
-const STEPS = ["hello", "lang", "key", "mic", "practice", "tour", "done"];
-// The tour: each main feature with the person's own shortcut; Try opens the safe ones.
-const TOUR = [
-  { id: "voice", key: "command_shortcut", kumo: "thinking" },
-  { id: "menu", key: "shortcut", kumo: "idle" },
-  { id: "find", key: "find_shortcut", kumo: "happy", open: "finder_open" },
-  { id: "chat", key: "chat_shortcut", kumo: "happy" },
-];
-let stop = 0;
+const TASKS = ["lang", "key", "mic", "try"];
+const ANGLE = { lang: -135, key: -45, mic: 45, try: 135 };
+const LANG_NAMES = { en: "English", fr: "Français", ar: "العربية", es: "Español", de: "Deutsch" };
 const SAMPLE = "Our meeting is moved to thursday becuase the client cant come on monday.";
-// Shown, marked as an example, when there is no key yet.
+// Shown, marked as an example, when there is no key yet. Translate's example is in i18n.
 const EXAMPLES = {
   fix: "Our meeting is moved to Thursday because the client can't come on Monday.",
-  rewrite: "The client can't make it on Monday, so we've moved our meeting to Thursday.",
-  ask: "“Moved” means the meeting was changed to a different day. Here it is now on Thursday.",
+  rewrite: "The client can't make Monday, so we've moved our meeting to Thursday.",
 };
-const TASKS = [
-  { id: "fix", action: () => ({ kind: "run", id: "fix" }), button: "action.fix" },
-  { id: "rewrite", action: () => ({ kind: "run", id: "rewrite" }), button: "action.rewrite" },
-  { id: "ask", action: (q) => ({ kind: "ask", question: q }), button: "ask.send" },
-];
+const MIC_MIN_MS = 1200; // the check takes ~0.3 s; Kumo listens long enough to be seen
 
 let cur = null; // settings in force
-let step = 0;
-let task = 0;
+const done = { lang: "", key: "", mic: "", try: "" }; // "" | "ok" | "skip"
+let open = null;
+let look = null;
+let said = null; // "nice" | "all" | null
+let act = null;
 let runId = 0;
+let finale = false;
 
-function show(n) {
-  step = n;
-  for (const s of document.querySelectorAll(".step")) s.hidden = Number(s.dataset.step) !== n;
-  [...$("dots").children].forEach((d, i) => d.classList.toggle("on", i === n));
-  if (STEPS[n] === "practice") startPractice();
-  if (STEPS[n] === "tour") {
-    stop = 0;
-    setStop();
+const nodes = () => [...document.querySelectorAll(".node")];
+const node = (id) => document.querySelector(`.node[data-task="${id}"]`);
+const filled = () => TASKS.filter((x) => done[x] === "ok").length;
+const allDone = () => TASKS.every((x) => done[x]);
+
+function msg(id, text, kind = "") {
+  $(id).textContent = text;
+  $(id).className = `msg ${kind}`;
+}
+
+function sub(id) {
+  if (done[id] === "ok") return id === "lang" ? LANG_NAMES[cur.ui_lang] ?? "" : t("ob.state.done");
+  if (done[id] === "skip") return t("ob.state.skipped");
+  return t(id === "key" ? "ob.state.needed" : "ob.state.optional");
+}
+
+function render() {
+  const n = filled();
+  const all = allDone();
+  $("count").textContent = all ? t("ob.all_set") : t("ob.count", { n });
+  $("count").classList.toggle("all", all);
+  // Kumo asks for the key first; then the rest in order.
+  const next = open || all ? null : !done.key ? "key" : TASKS.find((x) => !done[x]);
+  for (const b of nodes()) {
+    const id = b.dataset.task;
+    b.querySelector(".sub").textContent = sub(id);
+    b.classList.toggle("ok", done[id] === "ok");
+    b.classList.toggle("here", open === id && done[id] !== "ok");
+    b.classList.toggle("pulse", next === id);
+    b.setAttribute("aria-label", `${b.querySelector("[data-i18n]").textContent}, ${sub(id)}`);
   }
-  if (STEPS[n] === "done") $("done-body").textContent = t("ob.done.body", { shortcut: cur.shortcut });
-  document.querySelector(`[data-step="${n}"] .btn.primary`)?.focus();
+  const tracks = document.querySelectorAll(".arcs .track");
+  const fills = document.querySelectorAll(".arcs .fill");
+  TASKS.forEach((id, i) => {
+    tracks[i].classList.toggle("here", open === id && !done[id]);
+    tracks[i].classList.toggle("skip", done[id] === "skip");
+    fills[i].classList.toggle("on", done[id] === "ok");
+  });
+  // Kumo looks at the task being pointed at, smiles as the halo fills.
+  const at = open || look;
+  const a = at ? (ANGLE[at] * Math.PI) / 180 : 0;
+  $("eyes").style.transform = at ? `translate(${Math.round(Math.cos(a) * 4)}px, ${Math.round(Math.sin(a) * 4)}px)` : "";
+  $("kumo").classList.toggle("smile", n >= 2);
+  $("kumo").classList.toggle("blush", n >= 3);
+  document.body.classList.toggle("finale", finale);
+  $("say").textContent =
+    said === "all" || finale ? t("ob.kumo.all", { shortcut: cur.shortcut })
+    : said === "nice" ? t("ob.kumo.nice", { n })
+    : look ? t(`ob.kumo.why.${look}`)
+    : t("ob.kumo.hi");
+  const real = done.key === "ok";
+  $("finish").textContent = t(real ? "ob.go.real" : "ob.go.sample");
+  $("finish").classList.toggle("primary", real);
+  $("finish").classList.toggle("pulse", finale);
 }
 
-function setStop() {
-  const s = TOUR[stop];
-  $("tour-count").textContent = t("ob.practice.count", { n: stop + 1, total: TOUR.length });
-  $("tour-kumo").src = `pebble/${s.kumo}.svg`;
-  $("tour-title").textContent = t(`ob.tour.${s.id}`);
-  $("tour-body").textContent = t(`ob.tour.${s.id}.body`, { keys: cur[s.key] ?? "" });
-  $("tour-keys").replaceChildren(...String(cur[s.key] ?? "").split("+").filter(Boolean).map((k) => {
-    const kbd = document.createElement("kbd");
-    kbd.textContent = k;
-    return kbd;
-  }));
-  $("tour-try").hidden = !s.open;
-  $("tour-next").focus();
+function openTask(id) {
+  open = id;
+  look = id;
+  said = null;
+  $("ring").classList.add("small");
+  $("ring").inert = true;
+  $("foot").inert = true;
+  $("say-wrap").hidden = true;
+  $("sheet").hidden = false;
+  $("sheet-title").textContent = t(`ob.${id}.title`);
+  $("sheet-body").textContent = t(`ob.${id}.body`, { shortcut: cur.shortcut });
+  for (const p of document.querySelectorAll("[data-panel]")) p.hidden = p.dataset.panel !== id;
+  if (id === "lang") markLang();
+  if (id === "try") showSample();
+  render();
+  const first = { lang: `[data-lang="${cur.ui_lang}"]`, key: "#key", mic: "#mic-test", try: '[data-act="fix"]' }[id];
+  document.querySelector(`[data-panel="${id}"] ${first}`)?.focus();
 }
 
-function say(id, text, kind = "") {
-  const m = $(id);
-  m.textContent = text;
-  m.className = `msg ${kind}`;
+function closeTask() {
+  if (!open) return;
+  const was = open;
+  open = null;
+  $("sheet").hidden = true;
+  $("ring").classList.remove("small");
+  $("ring").inert = false;
+  $("foot").inert = false;
+  $("say-wrap").hidden = false;
+  render();
+  node(was).focus();
+}
+
+function burst(ids) {
+  const groups = document.querySelectorAll(".arcs .sp");
+  for (const id of ids) {
+    const g = groups[TASKS.indexOf(id)];
+    g.classList.remove("burst");
+    void g.getBoundingClientRect(); // restart the animation
+    g.classList.add("burst");
+  }
+}
+
+function mark(id, state = "ok") {
+  done[id] = state;
+  if (state === "ok") burst([id]);
+  said = allDone() ? "all" : state === "ok" ? "nice" : null;
+  look = null;
+  render();
+  setTimeout(() => {
+    if (open === id) closeTask();
+    if (allDone() && !finale) {
+      finale = true;
+      burst(TASKS);
+      $("kumo").classList.add("jump");
+      setTimeout(() => $("kumo").classList.remove("jump"), 1700);
+      render();
+    }
+  }, 700);
+}
+
+// Language
+function markLang() {
+  for (const b of $("langs").children) b.setAttribute("aria-pressed", String(b.dataset.lang === cur.ui_lang));
 }
 
 async function relabel() {
   await init(cur.ui_lang);
   apply();
-  // The practice button's label depends on the task.
-  if (STEPS[step] === "practice") $("task-run").textContent = t(TASKS[task].button);
+  $("get-key").textContent = `${t("ob.key.get")} ↗`;
+  $("close").setAttribute("aria-label", t("chat.close"));
+  if (open) {
+    $("sheet-title").textContent = t(`ob.${open}.title`);
+    $("sheet-body").textContent = t(`ob.${open}.body`, { shortcut: cur.shortcut });
+  }
+  if (!$("key-msg").textContent || $("key-msg").dataset.note) noteKey();
+  render();
 }
 
 async function pickLanguage(code) {
@@ -80,131 +166,140 @@ async function pickLanguage(code) {
     const base = await invoke("get_settings");
     cur = await invoke("save_settings", { new: { ...base, ui_lang: code } });
   } catch (e) {
-    return say("lang-msg", String(e), "oops");
+    return msg("lang-msg", String(e), "oops");
   }
   markLang();
   await relabel();
+  mark("lang");
 }
 
-function markLang() {
-  for (const b of $("langs").children) b.setAttribute("aria-pressed", String(b.dataset.lang === cur.ui_lang));
+// AI key
+function noteKey() {
+  msg("key-msg", t("ob.key.note"));
+  $("key-msg").dataset.note = "1";
 }
 
-async function saveKey() {
+async function checkKey() {
   const key = $("key").value.trim();
-  if (!key) return;
-  $("key-save").disabled = true;
-  say("key-msg", t("msg.checking"));
+  if (!key || $("key-check").disabled) return;
+  $("key-check").disabled = true;
+  delete $("key-msg").dataset.note;
+  $("key").className = "";
+  msg("key-msg", t("msg.checking"));
   try {
     await invoke("validate_key", { provider: "gemini", key });
-    // The wizard sets up the free Gemini key; a different provider is chosen in Settings.
+    // The first run sets up the free Gemini key; a different provider is chosen in Settings.
     if (cur.provider !== "gemini") {
       const base = await invoke("get_settings");
       cur = await invoke("save_settings", { new: { ...base, provider: "gemini", model: "" } });
     }
     $("key").value = "";
-    say("key-msg", t("msg.key_saved"), "ok");
-    setTimeout(() => step === 2 && show(3), 700);
+    $("key").className = "good";
+    msg("key-msg", t("ob.key.ok"), "ok");
+    mark("key");
   } catch (e) {
-    say("key-msg", String(e), "oops");
+    $("key").className = "bad";
+    msg("key-msg", String(e), "oops");
   } finally {
-    $("key-save").disabled = false;
+    $("key-check").disabled = false;
   }
 }
 
+// Microphone
 async function testMic() {
-  say("mic-msg", t("msg.checking"));
+  $("mic-test").disabled = true;
   $("mic-open").hidden = true;
+  $("meter").className = "meter on";
+  $("kumo").classList.add("talk");
+  msg("mic-msg", t("ob.mic.listening"));
+  const started = Date.now();
   let r;
   try {
     r = await invoke("check_pc", { name: "mic" });
   } catch (e) {
     r = { ok: false, detail: String(e) };
   }
+  await new Promise((res) => setTimeout(res, Math.max(0, MIC_MIN_MS - (Date.now() - started))));
+  $("kumo").classList.remove("talk");
+  $("mic-test").disabled = false;
   if (r.ok) {
-    say("mic-msg", t("ob.mic.ok"), "ok");
-    $("mic-skip").textContent = t("ob.next");
+    $("meter").className = "meter ok";
+    msg("mic-msg", t("ob.mic.ok"), "ok");
+    mark("mic");
   } else {
-    say("mic-msg", t("ob.mic.fail"), "oops");
+    $("meter").className = "meter";
+    msg("mic-msg", t("ob.mic.fail"), "oops");
     $("mic-open").hidden = false;
   }
 }
 
-function render(el, text, diff) {
+// First try
+function showSample() {
+  if (act) return;
+  $("result").textContent = SAMPLE;
+  $("try-keys").replaceChildren(...String(cur.shortcut ?? "").split("+").filter(Boolean).map((k) => {
+    const kbd = document.createElement("kbd");
+    kbd.textContent = k;
+    return kbd;
+  }));
+}
+
+function renderResult(text, diff) {
+  const el = $("result");
   el.replaceChildren();
   if (!diff) return void (el.textContent = text);
   for (const seg of diff) {
-    const node = seg.kind === "same" ? document.createTextNode(seg.text) : document.createElement(seg.kind);
-    if (seg.kind !== "same") node.textContent = seg.text;
-    el.append(node);
+    const n = seg.kind === "same" ? document.createTextNode(seg.text) : document.createElement(seg.kind);
+    if (seg.kind !== "same") n.textContent = seg.text;
+    el.append(n);
   }
 }
 
-function startPractice() {
-  task = 0;
-  setTask();
+function pressAct(id) {
+  for (const b of $("acts").children) b.setAttribute("aria-pressed", String(b.dataset.act === id));
 }
 
-function setTask() {
-  const tk = TASKS[task];
-  $("task-count").textContent = t("ob.practice.count", { n: task + 1, total: TASKS.length });
-  $("sample").textContent = SAMPLE;
-  $("question").hidden = tk.id !== "ask";
-  $("question").value = "";
-  $("result").replaceChildren();
-  $("example").hidden = true;
-  $("task-run").textContent = t(tk.button);
-  $("task-run").disabled = false;
-  $("task-next").hidden = true;
-  say("practice-msg", t(`ob.task.${tk.id}`));
-  if (tk.id === "ask") $("question").focus();
-}
-
-function taskDone() {
-  $("task-run").disabled = false;
-  $("task-next").hidden = false;
-  $("task-next").focus();
-}
-
-async function runTask() {
-  const tk = TASKS[task];
-  const question = $("question").value.trim();
-  if (tk.id === "ask" && !question) return say("practice-msg", t("err.empty"), "oops");
-  const id = ++runId;
-  $("task-run").disabled = true;
-  $("result").replaceChildren();
-  $("example").hidden = true;
-  say("practice-msg", t("status.thinking"));
+async function runAct(id) {
+  act = id;
+  pressAct(id);
+  const rid = ++runId;
+  for (const b of $("acts").children) b.disabled = true;
+  $("result").textContent = "";
+  msg("try-msg", t("status.thinking"));
+  // English speakers see Translate go into French; everyone else gets their own language.
+  const action = { kind: "run", id, ...(id === "translate" && cur.ui_lang === "en" ? { target_lang: "French" } : {}) };
   try {
-    await invoke("practice_run", { id, action: tk.action(question), text: tk.id === "ask" ? EXAMPLES.fix : SAMPLE });
+    await invoke("practice_run", { id: rid, action, text: SAMPLE });
   } catch (code) {
+    for (const b of $("acts").children) b.disabled = false;
     if (code === "no_key") {
-      // No key yet: show what Teko would do, marked as an example, so the practice still teaches.
-      render($("result"), EXAMPLES[tk.id], null);
-      $("example").hidden = false;
-      say("practice-msg", "");
-      return taskDone();
+      // No key yet: show what Teko would do, marked as an example, so the try still teaches.
+      renderResult(id === "translate" ? t("ob.try.translated") : EXAMPLES[id], null);
+      msg("try-msg", t("ob.practice.example"));
+      if (!done.try) mark("try");
+      return;
     }
-    $("task-run").disabled = false;
-    say("practice-msg", t(code === "empty" ? "err.empty" : "err.generic"), "oops");
+    $("result").textContent = SAMPLE;
+    msg("try-msg", t(code === "empty" ? "err.empty" : "err.generic"), "oops");
   }
 }
 
 function onResult() {
+  const mine = (p) => p.id === runId;
   listen("practice://delta", ({ payload }) => {
-    if (payload.id !== runId) return;
-    $("result").textContent += payload.text;
+    if (mine(payload)) $("result").textContent += payload.text;
   });
   listen("practice://done", ({ payload }) => {
-    if (payload.id !== runId) return;
-    render($("result"), payload.text, payload.diff);
-    say("practice-msg", "");
-    taskDone();
+    if (!mine(payload)) return;
+    renderResult(payload.text, payload.diff);
+    for (const b of $("acts").children) b.disabled = false;
+    msg("try-msg", "");
+    if (!done.try) mark("try");
   });
   listen("practice://error", ({ payload }) => {
-    if (payload.id !== runId) return;
-    $("task-run").disabled = false;
-    say("practice-msg", payload.message, "oops");
+    if (!mine(payload)) return;
+    for (const b of $("acts").children) b.disabled = false;
+    msg("try-msg", payload.message, "oops");
   });
 }
 
@@ -214,46 +309,43 @@ async function finish() {
     await invoke("finish_onboarding");
   } catch (e) {
     $("finish").disabled = false;
-    say("practice-msg", String(e), "oops");
+    said = null;
+    $("say").textContent = String(e);
   }
 }
 
 async function main() {
   cur = await invoke("get_settings");
-  $("dots").replaceChildren(...STEPS.map(() => document.createElement("i")));
+  // Opened again from Settings > About > Tutorial: a saved key already counts.
+  if (await invoke("has_key", { provider: cur.provider }).catch(() => false)) done.key = "ok";
   await relabel();
-  markLang();
-  for (const b of document.querySelectorAll("[data-next]")) b.addEventListener("click", () => show(step + 1));
+  for (const b of nodes()) {
+    b.addEventListener("click", () => openTask(b.dataset.task));
+    b.addEventListener("mouseenter", () => { look = b.dataset.task; said = null; render(); });
+    b.addEventListener("focus", () => { look = b.dataset.task; said = null; render(); });
+    b.addEventListener("mouseleave", () => { look = null; render(); });
+  }
+  $("close").addEventListener("click", closeTask);
   for (const b of $("langs").children) b.addEventListener("click", () => pickLanguage(b.dataset.lang));
   $("get-key").addEventListener("click", () => invoke("open_target", { kind: "aistudio" }));
-  $("key-save").addEventListener("click", saveKey);
-  $("key").addEventListener("keydown", (e) => e.key === "Enter" && saveKey());
+  $("key-check").addEventListener("click", checkKey);
+  $("key").addEventListener("keydown", (e) => e.key === "Enter" && checkKey());
+  // A pasted key checks itself.
+  $("key").addEventListener("input", (e) => e.inputType === "insertFromPaste" && checkKey());
   $("mic-test").addEventListener("click", testMic);
+  $("mic-none").addEventListener("click", () => mark("mic", "skip"));
   $("mic-open").addEventListener("click", () => invoke("open_target", { kind: "mic" }));
-  $("task-run").addEventListener("click", runTask);
-  $("question").addEventListener("keydown", (e) => e.key === "Enter" && runTask());
-  $("task-next").addEventListener("click", () => {
-    if (task + 1 < TASKS.length) {
-      task += 1;
-      setTask();
-    } else {
-      show(STEPS.indexOf("tour"));
-    }
-  });
-  $("tour-next").addEventListener("click", () => {
-    if (stop + 1 < TOUR.length) {
-      stop += 1;
-      setStop();
-    } else {
-      show(STEPS.indexOf("done"));
-    }
-  });
-  $("tour-skip").addEventListener("click", () => show(STEPS.indexOf("done")));
-  $("tour-try").addEventListener("click", () => TOUR[stop].open && invoke(TOUR[stop].open).catch(() => {}));
+  for (const b of $("acts").children) b.addEventListener("click", () => runAct(b.dataset.act));
   $("finish").addEventListener("click", finish);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") return closeTask();
+    if (e.target.tagName === "INPUT" || e.ctrlKey || e.altKey || e.metaKey) return;
+    const i = "1234".indexOf(e.key);
+    if (i >= 0 && e.key.length === 1) openTask(TASKS[i]);
+  });
   onResult();
-  show(0);
+  render();
   document.body.dataset.ready = "1";
 }
 
-main().catch((e) => say("key-msg", String(e), "oops"));
+main().catch((e) => { $("say").textContent = String(e); });

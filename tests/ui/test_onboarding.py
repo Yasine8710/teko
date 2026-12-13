@@ -47,14 +47,8 @@ class Onboarding:
     def emit(self, name, payload):
         self.page.evaluate("([n, p]) => __emit(n, p)", [name, payload])
 
-    def shown(self):
-        return self.page.evaluate("[...document.querySelectorAll('.step')].filter(s => !s.hidden).map(s => s.id)")
-
-    def next(self):
-        self.page.click(".step:not([hidden]) [data-next]")
-
     def shot(self, name):
-        self.page.wait_for_timeout(150)
+        self.page.wait_for_timeout(500)
         self.page.screenshot(path=str(OUT / name))
 
     def text(self, sel):
@@ -63,11 +57,18 @@ class Onboarding:
     def visible(self, sel):
         return self.page.is_visible(sel)
 
-    def goto_step(self, name):
-        """Walks the real buttons up to `name`."""
-        order = ["hello", "lang", "key", "mic", "practice"]
-        for _ in range(order.index(name)):
-            self.next()
+    def task(self, name):
+        self.page.click(f'.node[data-task="{name}"]')
+        self.page.wait_for_selector(f'[data-panel="{name}"]:not([hidden])')
+
+    def sub(self, name):
+        return self.text(f'.node[data-task="{name}"] .sub')
+
+    def wait_closed(self):
+        self.page.wait_for_selector("#sheet", state="hidden")
+
+    def is_ok(self, name):
+        return self.page.evaluate(f"document.querySelector('.node[data-task=\"{name}\"]').classList.contains('ok')")
 
 
 def no_raw_keys(o):
@@ -75,80 +76,121 @@ def no_raw_keys(o):
     assert not raw, f"untranslated keys: {raw}"
 
 
-def test_flow_order_and_dots(browser, base):
+def test_the_halo_opens_with_four_tasks_and_kumo_asks_for_the_key_first(browser, base):
     o = Onboarding(browser, base)
-    assert o.shown() == ["hello"]
-    assert o.page.locator("#dots i").count() == 7
+    assert o.page.locator(".node").count() == 4
+    assert o.text("#count") == "0 of 4"
+    assert "Start with the AI key" in o.text("#say")
+    assert o.sub("key") == "Needed" and o.sub("mic") == "Optional"
+    assert "pulse" in o.page.get_attribute('.node[data-task="key"]', "class")
+    assert o.text("#finish") == "Start with sample answers"
+    assert not o.visible("#sheet")
     no_raw_keys(o)
-    o.shot("30-onboarding-hello.png")
-    o.next()
-    assert o.shown() == ["lang"]
-    o.next()
-    assert o.shown() == ["key-step"]
-    o.page.click("#key-skip")
-    assert o.shown() == ["mic"]
-    o.page.click("#mic-skip")
-    assert o.shown() == ["practice"]
+    o.shot("30-onboarding-halo.png")
+    o.page.hover('.node[data-task="mic"]')
+    assert o.text("#say") == "Hold the shortcut and just talk to me."
 
 
-def test_language_saves_at_once_and_flips_rtl(browser, base):
+def test_number_keys_open_a_task_and_escape_closes_it(browser, base):
     o = Onboarding(browser, base)
-    o.next()
+    o.page.keyboard.press("2")
+    o.page.wait_for_selector('[data-panel="key"]:not([hidden])')
+    assert o.text("#sheet-title") == "Connect your AI"
+    assert o.page.evaluate("document.activeElement.id") == "key"
+    assert o.page.evaluate("document.getElementById('ring').inert")
+    o.page.keyboard.press("Escape")
+    o.wait_closed()
+    assert o.page.evaluate("document.activeElement.dataset.task") == "key"
+    o.page.keyboard.press("4")
+    assert o.visible('[data-panel="try"]')
+    o.page.click("#close")
+    o.wait_closed()
+
+
+def test_language_saves_at_once_flips_rtl_and_fills_its_part(browser, base):
+    o = Onboarding(browser, base)
+    o.task("lang")
     o.page.click('[data-lang="ar"]')
     wait_for(o.page, "document.documentElement.dir === 'rtl'")
     assert o.calls("save_settings")[-1]["new"]["ui_lang"] == "ar"
     assert o.page.get_attribute('[data-lang="ar"]', "aria-pressed") == "true"
+    o.wait_closed()
+    assert o.is_ok("lang") and o.sub("lang") == "العربية"
+    assert o.text("#count") == "1 من 4"
+    no_raw_keys(o)
     o.shot("31-onboarding-language.png")
 
 
-def test_key_step_opens_ai_studio_and_validates_before_moving_on(browser, base):
+def test_key_opens_ai_studio_checks_and_saves(browser, base):
     o = Onboarding(browser, base)
-    o.goto_step("key")
+    o.task("key")
     o.page.click("#get-key")
     assert o.calls("open_target")[-1] == {"kind": "aistudio"}
     o.page.fill("#key", " AIza-live ")
-    o.page.click("#key-save")
-    wait_for(o.page, "document.getElementById('mic').hidden === false")
+    o.page.click("#key-check")
+    o.page.wait_for_selector("#key-msg.ok")
     assert o.calls("validate_key")[-1] == {"provider": "gemini", "key": "AIza-live"}
     assert o.page.input_value("#key") == ""
+    o.wait_closed()
+    assert o.is_ok("key")
+    assert o.text("#finish") == "Start using Teko" and "primary" in o.page.get_attribute("#finish", "class")
 
 
-def test_bad_key_stays_on_the_step_with_the_reason(browser, base):
+def test_a_pasted_key_checks_itself(browser, base):
+    o = Onboarding(browser, base)
+    o.task("key")
+    o.page.evaluate("""() => {
+      const k = document.getElementById('key');
+      k.value = 'AIza-pasted';
+      k.dispatchEvent(new InputEvent('input', { inputType: 'insertFromPaste', bubbles: true }));
+    }""")
+    o.page.wait_for_selector("#key-msg.ok")
+    assert o.calls("validate_key")[-1]["key"] == "AIza-pasted"
+
+
+def test_bad_key_stays_open_with_the_reason(browser, base):
     o = Onboarding(browser, base, validate_key={"reject": "Your AI key isn't working."})
-    o.goto_step("key")
+    o.task("key")
     o.page.fill("#key", "typo")
-    o.page.click("#key-save")
+    o.page.press("#key", "Enter")
     o.page.wait_for_selector("#key-msg.oops")
     assert o.text("#key-msg") == "Your AI key isn't working."
-    assert o.shown() == ["key-step"]
-    assert not o.page.is_disabled("#key-save")
+    assert o.page.get_attribute("#key", "class") == "bad"
+    assert o.visible("#sheet") and not o.is_ok("key")
+    assert not o.page.is_disabled("#key-check")
     o.shot("32-onboarding-bad-key.png")
 
 
-def test_mic_ok_and_failure(browser, base):
+def test_mic_ok_fail_and_no_mic(browser, base):
     ok = Onboarding(browser, base, check_pc={"ok": True, "detail": "x"})
-    ok.goto_step("mic")
+    ok.task("mic")
     ok.page.click("#mic-test")
+    assert "talk" in ok.page.get_attribute("#kumo", "class")
     ok.page.wait_for_selector("#mic-msg.ok")
     assert ok.calls("check_pc")[-1] == {"name": "mic"}
     assert not ok.visible("#mic-open")
+    ok.wait_closed()
+    assert ok.is_ok("mic")
 
     bad = Onboarding(browser, base, check_pc={"ok": False, "detail": "no mic"})
-    bad.goto_step("mic")
+    bad.task("mic")
     bad.page.click("#mic-test")
     bad.page.wait_for_selector("#mic-msg.oops")
-    assert bad.visible("#mic-open")
+    assert bad.visible("#mic-open") and not bad.is_ok("mic")
     bad.page.click("#mic-open")
     assert bad.calls("open_target")[-1] == {"kind": "mic"}
     bad.shot("33-onboarding-mic-fail.png")
+    bad.page.click("#mic-none")
+    bad.wait_closed()
+    assert bad.sub("mic") == "Skipped" and not bad.is_ok("mic")
 
 
-def test_practice_three_tasks_stream_diff_and_never_touch_other_apps(browser, base):
+def test_first_try_streams_a_diff_and_never_touches_other_apps(browser, base):
     o = Onboarding(browser, base)
-    o.goto_step("practice")
-    assert o.text("#task-count") == "Try 1 of 3"
-    assert SELECTION in o.text("#sample")
-    o.page.click("#task-run")
+    o.task("try")
+    assert SELECTION in o.text("#result")
+    assert o.page.locator("#try-keys kbd").all_inner_texts() == ["Ctrl", "Alt", "Space"]
+    o.page.click('[data-act="fix"]')
     run = o.calls("practice_run")[-1]
     assert run["action"] == {"kind": "run", "id": "fix"} and run["text"] == SELECTION
     o.emit("practice://delta", {"id": run["id"], "text": "Our meeting is moved "})
@@ -157,99 +199,62 @@ def test_practice_three_tasks_stream_diff_and_never_touch_other_apps(browser, ba
     assert "stale" not in o.text("#result")
     o.emit("practice://done", {"id": run["id"], "text": FIXED, "diff": diff_segs(SELECTION, FIXED)})
     assert o.page.locator("#result ins").all_inner_texts() == ["Thursday", "because", "can't", "Monday."]
-    assert o.visible("#task-next")
-    o.shot("34-onboarding-practice.png")
-
-    o.page.click("#task-next")
-    assert o.text("#task-count") == "Try 2 of 3"
-    o.page.click("#task-run")
-    run = o.calls("practice_run")[-1]
-    assert run["action"] == {"kind": "run", "id": "rewrite"}
-    o.emit("practice://done", {"id": run["id"], "text": "Rewritten.", "diff": diff_segs(SELECTION, FIXED)})
-    o.page.click("#task-next")
-
-    assert o.text("#task-count") == "Try 3 of 3" and o.visible("#question")
-    o.page.click("#task-run")
-    assert len(o.calls("practice_run")) == 2, "Ask with no question sends nothing"
-    o.page.fill("#question", "what does moved mean?")
-    o.page.press("#question", "Enter")
-    run = o.calls("practice_run")[-1]
-    assert run["action"] == {"kind": "ask", "question": "what does moved mean?"}
-    o.emit("practice://done", {"id": run["id"], "text": "It means rescheduled.", "diff": None})
-    o.page.click("#task-next")
-    assert o.shown() == ["tour"]
-    # The practice only ever uses these commands: nothing that captures, pastes or sends keys.
+    o.shot("34-onboarding-try.png")
+    o.wait_closed()
+    assert o.is_ok("try")
+    o.task("try")
+    o.page.click('[data-act="translate"]')
+    assert o.calls("practice_run")[-1]["action"] == {"kind": "run", "id": "translate", "target_lang": "French"}
     used = {c for c, _ in o.page.evaluate("__calls")}
-    assert used <= {"get_settings", "save_settings", "practice_run"}, used
+    assert used <= {"get_settings", "has_key", "save_settings", "practice_run"}, used
 
 
-def test_practice_without_key_shows_marked_examples(browser, base):
+def test_first_try_without_key_shows_marked_examples(browser, base):
     o = Onboarding(browser, base, practice_run={"reject": "no_key"})
-    o.goto_step("practice")
-    o.page.click("#task-run")
-    o.page.wait_for_selector("#example:not([hidden])")
-    assert o.text("#result") == "Our meeting is moved to Thursday because the client can't come on Monday."
-    assert "Example only" in o.text("#example")
-    assert o.visible("#task-next")
+    o.task("try")
+    o.page.click('[data-act="rewrite"]')
+    o.page.wait_for_selector("#try-msg:has-text('Example only')")
+    assert o.text("#result") == "The client can't make Monday, so we've moved our meeting to Thursday."
+    o.page.click('[data-act="translate"]')
+    assert o.text("#result").startswith("Notre réunion")
     o.shot("35-onboarding-example.png")
 
 
 def test_ai_error_is_shown_and_can_retry(browser, base):
     o = Onboarding(browser, base)
-    o.goto_step("practice")
-    o.page.click("#task-run")
+    o.task("try")
+    o.page.click('[data-act="fix"]')
     rid = o.calls("practice_run")[-1]["id"]
     o.emit("practice://error", {"id": rid, "message": "Can't reach the AI. Check your internet connection."})
-    assert o.text("#practice-msg") == "Can't reach the AI. Check your internet connection."
-    assert not o.page.is_disabled("#task-run") and not o.visible("#task-next")
+    assert o.text("#try-msg") == "Can't reach the AI. Check your internet connection."
+    assert not o.page.is_disabled('[data-act="fix"]') and not o.is_ok("try")
 
 
-def test_finish_calls_the_command_with_the_shortcut_shown(browser, base):
-    o = Onboarding(browser, base)
-    o.goto_step("practice")
-    for _ in range(3):
-        o.page.click("#task-run")
-        if o.visible("#question") and not o.page.input_value("#question"):
-            o.page.fill("#question", "q")
-            o.page.click("#task-run")
-        rid = o.calls("practice_run")[-1]["id"]
-        o.emit("practice://done", {"id": rid, "text": "ok", "diff": None})
-        o.page.click("#task-next")
-    assert o.shown() == ["tour"]
-    o.page.click("#tour-skip")
-    assert "Ctrl+Alt+Space" in o.text("#done-body")
+def test_a_saved_key_counts_when_replayed_from_settings(browser, base):
+    o = Onboarding(browser, base, has_key=True)
+    assert o.is_ok("key") and o.text("#count") == "1 of 4"
+    assert o.calls("has_key")[-1] == {"provider": "gemini"}
+    assert o.text("#finish") == "Start using Teko"
+
+
+def test_a_full_halo_celebrates_and_finish_calls_the_command(browser, base):
+    o = Onboarding(browser, base, has_key=True, check_pc={"ok": True, "detail": "x"}, practice_run={"reject": "no_key"})
+    o.task("lang")
+    o.page.click('[data-lang="en"]')
+    o.wait_closed()
+    o.task("mic")
+    o.page.click("#mic-test")
+    o.wait_closed()
+    o.task("try")
+    o.page.click('[data-act="fix"]')
+    o.wait_closed()
+    wait_for(o.page, "document.body.classList.contains('finale')")
+    assert o.text("#count") == "All set"
+    assert "Ctrl+Alt+Space" in o.text("#say")
     no_raw_keys(o)
     o.shot("36-onboarding-done.png")
     o.page.click("#finish")
     assert len(o.calls("finish_onboarding")) == 1
-
-
-def test_the_tour_shows_each_shortcut_and_tries_finder(browser, base):
-    o = Onboarding(browser, base, practice_run={"reject": "no_key"})
-    o.goto_step("practice")
-    for _ in range(3):
-        if o.visible("#question"):
-            o.page.fill("#question", "q")
-        o.page.click("#task-run")
-        o.page.click("#task-next")
-    assert o.shown() == ["tour"]
-    titles, keys = [], []
-    for i in range(4):
-        titles.append(o.text("#tour-title"))
-        keys.append(o.page.locator("#tour-keys kbd").all_inner_texts())
-        if i == 2:
-            assert o.visible("#tour-try")
-            o.page.click("#tour-try")
-            assert len(o.calls("finder_open")) == 1
-        else:
-            assert not o.visible("#tour-try")
-        no_raw_keys(o)
-        if i == 0:
-            o.shot("37-onboarding-tour.png")
-        o.page.click("#tour-next")
-    assert titles == ["Say what you want done", "Fix or ask about any text", "Find any file by describing it", "Chat from anywhere"]
-    assert keys[1] == ["Ctrl", "Alt", "Space"] and keys[3] == ["Alt", "Q"]
-    assert o.shown() == ["done"]
 
 
 def main():

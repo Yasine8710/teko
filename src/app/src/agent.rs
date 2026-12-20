@@ -1154,6 +1154,10 @@ fn run_step(
             crate::guide::begin(app, target, goal.clone(), mode);
             Ok(teko_core::i18n::t("eng.showing_how"))
         }
+        Step::Question(q) => {
+            crate::guide::begin_free(app, target, q.clone(), 0);
+            Ok(String::new())
+        }
         Step::Heard(_) | Step::Refuse(_) => Ok(String::new()),
     }
 }

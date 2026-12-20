@@ -606,6 +606,17 @@ pub(crate) fn ai_config(s: &teko_core::settings::Settings) -> Result<ProviderCon
 /// hidden card as if it had streamed, and a follow-up can go on from it; anything else closes it.
 pub fn agent_end(app: &AppHandle, reply: u64, answer: Option<(String, String)>) {
     if reply == 0 {
+        // No card waits for it (a voice question, a routine): the answer opens in the chat (#252).
+        if let Some(exchange) = answer {
+            let s = settings(app);
+            if let Ok(id) = app
+                .state::<crate::chat::ChatState>()
+                .create_thread_with(&s, &[exchange])
+            {
+                let app = app.clone();
+                crate::lock::off_callback(move || crate::chat::open_thread(&app, id));
+            }
+        }
         return;
     }
     {

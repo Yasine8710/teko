@@ -26,7 +26,7 @@ Teko lives in your system tray and appears only when you call it. Kumo, a small 
 | | |
 |---|---|
 | **Works everywhere** | Email, browsers, Word, Slack, VS Code or any other app. No switching windows, no copy and paste. |
-| **Your AI, your key** | Google Gemini (free plan), Anthropic, OpenAI, or a local model with Ollama. No Teko account, no Teko servers. |
+| **Your AI, your key** | Google Gemini (free plan), Anthropic, OpenAI, or a local model with Ollama (voice: see [AI providers](#ai-providers)). No Teko account, no Teko servers. |
 | **Safe by design** | Risky actions wait for your OK, most commands can be undone, and your history stays on your PC. |
 | **Light** | A native Rust app that stays still when idle. |
 
@@ -113,7 +113,7 @@ Teko lives in your system tray and appears only when you call it. Kumo, a small 
 
 ## Installation
 
-**Requirements:** Windows 11 and an AI key (the setup guide gets you a free Gemini key) or a local Ollama model.
+**Requirements:** Windows 11 and an AI key (the setup guide gets you a free Gemini key) or a local Ollama model. Dictation needs Gemini; voice commands need Gemini or the free voice engine on your PC (Settings > Voice).
 
 1. Download the installer from the [latest release](https://github.com/Yasine8710/teko/releases/latest) and run it. No admin rights needed.
 2. Follow the first-run guide: choose your language and connect your AI in about a minute.
@@ -123,10 +123,10 @@ Teko lives in your system tray and appears only when you call it. Kumo, a small 
 
 | Provider | Notes |
 |---|---|
-| Google Gemini | Default. Has a free plan; the setup guide walks you through getting a key. Needed for voice command and dictation. |
+| Google Gemini | Default. Has a free plan; the setup guide walks you through getting a key. Needed for dictation, and for voice commands unless the free voice engine on your PC is on (Settings > Voice). |
 | Anthropic (Claude) | Your own API key. |
 | OpenAI | Your own API key. |
-| Ollama | Local models on your PC. |
+| Ollama | Local models on your PC. Voice commands need the free voice engine (Settings > Voice); no dictation. |
 
 ## Keyboard shortcuts
 

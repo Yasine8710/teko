@@ -194,6 +194,8 @@ fn main() {
             commands::delete_key,
             commands::validate_key,
             commands::provider_models,
+            commands::ollama_pull,
+            commands::ollama_pull_cancel,
             commands::get_settings,
             screen_tools::screen_pick,
             screen_tools::screen_shot,
@@ -498,11 +500,17 @@ fn main() {
         .run(|_, event| {
             // Teko lives in the tray: closing its last window (Settings, or a hidden one let go
             // by `reap`) must not quit it. Only Quit, which passes an exit code, ends it.
-            if let tauri::RunEvent::ExitRequested {
-                code: None, api, ..
-            } = event
-            {
-                api.prevent_exit();
+            match event {
+                tauri::RunEvent::ExitRequested {
+                    code: None, api, ..
+                } => api.prevent_exit(),
+                // Free the RAM/VRAM of the Ollama models Teko loaded, and stop the server Teko
+                // started (#261, #262). Capped so Quit never hangs.
+                tauri::RunEvent::Exit => tauri::async_runtime::block_on(async {
+                    let quit = teko_ai::ollama::on_quit();
+                    let _ = tokio::time::timeout(std::time::Duration::from_secs(3), quit).await;
+                }),
+                _ => {}
             }
         });
 }

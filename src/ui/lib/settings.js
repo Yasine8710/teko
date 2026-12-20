@@ -530,6 +530,36 @@ async function loadModels() {
   for (const id of ids) opts.push([id, id]);
   sel.replaceChildren(...opts.map(([v, label]) => new Option(label, v)));
   sel.value = cur.model;
+  // #263: an Ollama model that is not pulled yet gets a Download button.
+  const want = cur.model || info.default;
+  const missing = wanted === "ollama" && info.error === null && !!want && !ollamaHas(info.models, want);
+  if (!pulling) $("model-pull").hidden = !missing;
+  if (missing && !pulling) $("model-help").textContent = t("set.model.missing", { model: want });
+}
+
+/** `llama3.2` matches `llama3.2:latest` in Ollama's list (as `teko_ai::ollama::has_model`). */
+function ollamaHas(list, model) {
+  const m = model.trim();
+  return list.includes(m) || (!m.includes(":") && list.includes(`${m}:latest`));
+}
+
+let pulling = false;
+async function pullModel() {
+  const model = cur.model || $("model-text").placeholder;
+  pulling = true;
+  $("model-pull").hidden = true;
+  $("model-pull-cancel").hidden = false;
+  $("model-help").textContent = t("set.model.pulling", { model, pct: 0 });
+  try {
+    await invoke("ollama_pull", { model });
+    say(t("set.model.pulled", { model }), "ok");
+  } catch (e) {
+    say(String(e), "oops");
+  } finally {
+    pulling = false;
+    $("model-pull-cancel").hidden = true;
+    loadModels();
+  }
 }
 
 async function deleteKey() {
@@ -1420,6 +1450,11 @@ async function main() {
       say(String(e), "oops");
     }
     showLocalVoice();
+  });
+  $("model-pull").addEventListener("click", pullModel);
+  $("model-pull-cancel").addEventListener("click", () => invoke("ollama_pull_cancel"));
+  window.__TAURI__.event.listen("ollama://pull", ({ payload }) => {
+    if (pulling) $("model-help").textContent = t("set.model.pulling", { model: cur.model || $("model-text").placeholder, pct: payload });
   });
   window.__TAURI__.event.listen("voice://local_progress", ({ payload }) => {
     if (localVoice.installing) showLocalVoice(Math.round((100 * payload.done) / Math.max(1, payload.total)));

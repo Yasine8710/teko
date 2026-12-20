@@ -363,6 +363,42 @@ pub async fn provider_models(
     })
 }
 
+/// The Ollama download that is running, so Cancel can stop it (#263).
+static PULL: std::sync::Mutex<Option<teko_ai::CancellationToken>> = std::sync::Mutex::new(None);
+
+/// Downloads `model` into Ollama, sending `ollama://pull` with the percent as it goes.
+#[tauri::command]
+pub async fn ollama_pull(
+    app: AppHandle,
+    state: tauri::State<'_, State>,
+    model: String,
+) -> Result<(), String> {
+    let model = model.trim().to_string();
+    if model.is_empty() || model.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err("not a model name".into());
+    }
+    let lang = lang(&state);
+    let cfg = crate::bubble::config_for(teko_ai::Provider::Ollama, None, &settings_of(&state));
+    let cancel = teko_ai::CancellationToken::new();
+    if let Ok(mut p) = PULL.lock() {
+        if let Some(old) = p.replace(cancel.clone()) {
+            old.cancel();
+        }
+    }
+    let r = teko_ai::ollama::pull(&cfg, &model, &cancel, |pct| {
+        let _ = app.emit("ollama://pull", pct);
+    })
+    .await;
+    r.map_err(|e| e.user_message(&lang))
+}
+
+#[tauri::command]
+pub fn ollama_pull_cancel() {
+    if let Some(c) = PULL.lock().ok().and_then(|mut p| p.take()) {
+        c.cancel();
+    }
+}
+
 fn provider_check(s: &Settings) -> (bool, String) {
     let provider = s.provider.as_str();
     let Some(p) = crate::bubble::provider(provider) else {

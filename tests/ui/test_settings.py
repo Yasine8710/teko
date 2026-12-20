@@ -585,6 +585,28 @@ def test_ollama_needs_no_key(browser, base):
     assert not s.visible("#key-row"), "Ollama needs no key"
 
 
+def test_missing_ollama_model_can_be_downloaded(browser, base):
+    """#263: a model Ollama has not pulled gets a Download button; llama3.2 matches llama3.2:latest."""
+    pulled = {"default": "llama3.2", "models": ["llama3.2:latest"], "error": None}
+    s = Settings(browser, base, settings={"provider": "ollama"}, provider_models=pulled)
+    s.tab("ai")
+    s.page.wait_for_function("document.querySelectorAll('#model option').length === 2")
+    assert not s.visible("#model-pull"), "the default model is already pulled"
+    missing = {"default": "llama3.2", "models": [], "error": None}
+    s = Settings(browser, base, settings={"provider": "ollama", "model": "qwen3:8b"}, provider_models=missing, ollama_pull=None)
+    s.tab("ai")
+    s.page.wait_for_selector("#model-pull", state="visible")
+    assert s.text("#model-help") == "qwen3:8b is not on this PC yet. Download it to use it."
+    s.page.click("#model-pull")
+    s.page.wait_for_function("__calls.some(c => c[0] === 'ollama_pull')")
+    assert s.calls("ollama_pull")[-1] == {"model": "qwen3:8b"}
+    s.page.wait_for_selector("#model-pull-cancel", state="hidden")
+    gemini = Settings(browser, base)
+    gemini.tab("ai")
+    assert not gemini.visible("#model-pull"), "only Ollama downloads models"
+    assert not s.errors and not gemini.errors
+
+
 def test_compatible_server_takes_an_address_and_an_optional_key(browser, base):
     """#240: llama-server / LM Studio through the OpenAI-style API."""
     models = {"default": "", "models": ["qwen3-8b"], "error": None}

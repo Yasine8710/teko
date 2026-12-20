@@ -314,11 +314,27 @@ impl Settings {
 
 /// `%APPDATA%\Teko\settings.json`. Without APPDATA (a broken autostart environment):
 /// `%LOCALAPPDATA%`, then `%USERPROFILE%\AppData\Roaming`, then the temp dir. Never the CWD,
-/// which is System32 under autostart.
+/// which is System32 under autostart. A portable copy keeps it in `data\` beside teko.exe.
 pub fn default_path() -> PathBuf {
-    base_dir(|k| std::env::var_os(k))
-        .join("Teko")
+    portable_dir()
+        .unwrap_or_else(|| base_dir(|k| std::env::var_os(k)).join("Teko"))
         .join("settings.json")
+}
+
+/// The file beside teko.exe that marks the portable zip (#267).
+pub const PORTABLE_MARKER: &str = "portable.txt";
+
+/// The portable copy's data folder (`data\` beside teko.exe), or None for an installed Teko.
+pub fn portable_dir() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    portable_in(exe.parent()?)
+}
+
+fn portable_in(exe_dir: &Path) -> Option<PathBuf> {
+    exe_dir
+        .join(PORTABLE_MARKER)
+        .is_file()
+        .then(|| exe_dir.join("data"))
 }
 
 fn base_dir(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> PathBuf {
@@ -474,6 +490,17 @@ mod tests {
         };
         let saved = serde_json::to_string(&s).unwrap();
         assert_eq!(serde_json::from_str::<Settings>(&saved).unwrap(), s);
+    }
+
+    #[test]
+    fn a_marker_beside_the_exe_makes_the_copy_portable() {
+        let dir = std::env::temp_dir().join(format!("teko-portable-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(portable_in(&dir), None, "an installed Teko has no marker");
+        std::fs::write(dir.join(PORTABLE_MARKER), "x").unwrap();
+        assert_eq!(portable_in(&dir), Some(dir.join("data")));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(portable_dir(), None, "the test binary is not portable");
     }
 
     #[test]

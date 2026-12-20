@@ -120,6 +120,8 @@ Teko lives in your system tray and appears only when you call it. Kumo, a small 
 2. Follow the first-run guide: choose your language and connect your AI in about a minute.
 3. Select text anywhere and press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Space</kbd>.
 
+**No installer?** From the next release on, take `Teko-Portable-<version>.zip` from the same page, unzip it anywhere (a USB stick works) and run `teko.exe`. Settings, chats and memory stay in the `data` folder beside it.
+
 ### AI providers
 
 | Provider | Notes |

@@ -80,7 +80,22 @@ async fn check(app: &AppHandle, asked: bool) {
     }
 }
 
+/// The portable zip of `version` on the release page (asset made by scripts/portable_zip.py).
+pub fn portable_url(version: &str) -> String {
+    format!("https://github.com/Yasine8710/teko/releases/download/v{version}/Teko-Portable-{version}.zip")
+}
+
 async fn install(app: &AppHandle, u: Update) {
+    // A portable copy is not installed: the installer would put a second Teko in Program Files.
+    // It downloads the new zip instead; the person unzips it over this folder.
+    if teko_core::settings::portable_dir().is_some() {
+        if let Err(e) = teko_win::control::open_web(&portable_url(&u.version)) {
+            log(&format!("portable update link failed: {e}"));
+            notify(app, &teko_core::i18n::t("eng.update.failed"));
+        }
+        *FOUND.lock().unwrap_or_else(|e| e.into_inner()) = Some(u);
+        return;
+    }
     set_item(app, "Updating Teko…", false);
     // On Windows the installer closes Teko itself; restart covers the other case.
     match u.download_and_install(|_, _| {}, || {}).await {
@@ -107,4 +122,15 @@ fn set_item(app: &AppHandle, label: &str, enabled: bool) {
 
 fn notify(app: &AppHandle, body: &str) {
     let _ = app.notification().builder().title("Teko").body(body).show();
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_portable_copy_is_offered_the_zip_of_the_new_version() {
+        assert_eq!(
+            super::portable_url("0.65.0"),
+            "https://github.com/Yasine8710/teko/releases/download/v0.65.0/Teko-Portable-0.65.0.zip"
+        );
+    }
 }

@@ -189,12 +189,15 @@ async fn plan_other(
         Provider::OpenAI | Provider::Compatible => {
             wire::openai_auth(client.post(format!("{b}/v1/chat/completions")), cfg)?
         }
-        _ => client.post(format!("{b}/api/chat")),
+        _ => {
+            crate::ollama::note_used(cfg);
+            client.post(format!("{b}/api/chat"))
+        }
     };
     let rb = rb
         .header("content-type", "application/json")
         .body(other_body(cfg, system, tools, text).to_string());
-    let resp = guard(cancel, idle, rb.send()).await?;
+    let resp = crate::ollama::send(cfg, rb, cancel, idle).await?;
     let resp = ok_or_error(resp, cancel, idle).await?;
     let body = guard(cancel, idle, resp.text()).await?;
     let v: Value = serde_json::from_str(&body)

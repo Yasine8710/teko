@@ -8,6 +8,7 @@ use reqwest::{Client, Response};
 pub use tokio_util::sync::CancellationToken;
 
 pub mod agent;
+pub mod ollama;
 pub mod quota;
 pub mod speech;
 #[cfg(test)]
@@ -340,7 +341,7 @@ pub async fn get_text(
 pub async fn list_models(cfg: &ProviderConfig) -> Result<Vec<String>, AiError> {
     let never = CancellationToken::new();
     let rb = wire::models_request(client()?, cfg)?;
-    let resp = guard(&never, IDLE_TIMEOUT, rb.send()).await?;
+    let resp = ollama::send(cfg, rb, &never, IDLE_TIMEOUT).await?;
     let resp = ok_or_error(resp, &never, IDLE_TIMEOUT).await?;
     let body = guard(&never, IDLE_TIMEOUT, resp.text()).await?;
     let v: serde_json::Value = serde_json::from_str(&body)
@@ -599,7 +600,7 @@ where
     }
 }
 
-fn client() -> Result<&'static Client, AiError> {
+pub(crate) fn client() -> Result<&'static Client, AiError> {
     static CLIENT: OnceLock<Result<Client, String>> = OnceLock::new();
     CLIENT
         .get_or_init(|| build_client().map_err(|e| e.to_string()))
@@ -667,8 +668,9 @@ async fn send_stream(
     cancel: &CancellationToken,
     idle: Duration,
 ) -> Result<Response, AiError> {
+    ollama::note_used(cfg);
     let rb = wire::stream_request(client, cfg, req)?;
-    ok_or_error(guard(cancel, idle, rb.send()).await?, cancel, idle).await
+    ok_or_error(ollama::send(cfg, rb, cancel, idle).await?, cancel, idle).await
 }
 
 fn rejects_thinking(msg: &str) -> bool {
@@ -682,11 +684,11 @@ async fn validate_with(
 ) -> Result<(), AiError> {
     let never = CancellationToken::new();
     let rb = wire::validate_request(client, cfg)?;
-    ok_or_error(guard(&never, idle, rb.send()).await?, &never, idle).await?;
+    ok_or_error(ollama::send(cfg, rb, &never, idle).await?, &never, idle).await?;
     Ok(())
 }
 
-async fn ok_or_error(
+pub(crate) async fn ok_or_error(
     resp: Response,
     cancel: &CancellationToken,
     idle: Duration,
@@ -700,7 +702,7 @@ async fn ok_or_error(
 }
 
 /// Races `fut` against cancel and the idle timeout.
-async fn guard<T>(
+pub(crate) async fn guard<T>(
     cancel: &CancellationToken,
     idle: Duration,
     fut: impl Future<Output = reqwest::Result<T>>,

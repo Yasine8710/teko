@@ -9,7 +9,7 @@ base64 = "0.22"
 # rustls with ring: aws-lc-rs needs cmake/nasm, ring does not.
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-tokio = { version = "1", features = ["time", "macros"] }
+tokio = { version = "1", features = ["time", "macros", "sync"] }
 tokio-util = "0.7"
 
 [dev-dependencies]

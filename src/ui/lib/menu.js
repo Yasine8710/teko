@@ -439,7 +439,8 @@ export function createMenu({ root, invoke, reduced, onPick, onClose, label = "Te
   root.addEventListener(
     "wheel",
     (e) => {
-      if (!live || style !== "dial") return;
+      // The wheel turns the Dial and steps round the Ring (#254), like the arrow keys.
+      if (!live) return;
       e.preventDefault();
       select(selected + (e.deltaY > 0 ? 1 : -1));
     },

@@ -266,6 +266,23 @@ def test_arrows_move_the_way_they_point_when_the_ring_is_a_fan(browser, base):
         OPEN.remove(b)
 
 
+def test_the_wheel_steps_round_the_ring_and_wraps(browser, base):
+    """#254: the mouse wheel steps the Ring selection; a click still runs the choice."""
+    b = menu(browser, base)
+    first = selected(b)
+    a = anchor(b)
+    b.page.mouse.move(a["x"], a["y"])  # over Kumo: the pointer itself picks nothing
+    b.page.mouse.wheel(0, 120)
+    b.page.wait_for_timeout(200)
+    order = [i["label"] for i in items(b)]
+    assert selected(b) == [order[(order.index(first[0]) + 1) % len(order)]]
+    b.page.mouse.wheel(0, -120)
+    b.page.mouse.wheel(0, -120)
+    b.page.wait_for_timeout(200)
+    assert selected(b) == [order[(order.index(first[0]) - 1) % len(order)]], "up goes back and wraps"
+    assert not b.errors
+
+
 def test_dial_shows_five_turns_with_arrows_and_wheel(browser, base):
     b = menu(browser, base, "dial")
     visible = lambda: [i["label"] for i in items(b) if float(i["scale"] or 0) > 0.01]

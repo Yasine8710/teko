@@ -25,6 +25,9 @@ pub fn language(ui_lang: &str) -> &'static str {
         "es" => "es",
         "de" => "de",
         "ar" => "ar",
+        "fa" => "fa",
+        "tr" => "tr",
+        "zh" => "zh",
         _ => "auto",
     }
 }
@@ -38,6 +41,9 @@ pub fn missing(ui_lang: &str) -> &'static str {
             "Die lokale Spracherkennung ist noch nicht heruntergeladen (Einstellungen > Stimme)."
         }
         "ar" => "محرك الصوت المحلي لم يُنزَّل بعد (الإعدادات > الصوت).",
+        "fa" => "موتور صدای روی این رایانه هنوز دانلود نشده است (تنظیمات > صدا).",
+        "tr" => "Bu bilgisayardaki ses motoru henüz indirilmedi (Ayarlar > Ses).",
+        "zh" => "本机语音引擎尚未下载（设置 > 语音）。",
         _ => "The voice engine on this PC is not downloaded yet (Settings > Voice).",
     }
 }

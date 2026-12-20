@@ -1,5 +1,5 @@
 // Every UI string goes through t(key). Strings live in i18n/<lang>.json; English is the fallback.
-const LANGS = ["en", "fr", "ar", "es", "de"];
+const LANGS = ["en", "fr", "ar", "es", "de", "fa", "tr", "zh"];
 let strings = {};
 let fallback = {};
 
@@ -19,7 +19,7 @@ export async function init(lang = "en") {
   fallback = await load("en");
   strings = code === "en" ? fallback : await load(code);
   document.documentElement.lang = code;
-  document.documentElement.dir = code === "ar" ? "rtl" : "ltr";
+  document.documentElement.dir = code === "ar" || code === "fa" ? "rtl" : "ltr";
 }
 
 /** The string for `key` with {name} placeholders filled. A missing key shows the key itself. */

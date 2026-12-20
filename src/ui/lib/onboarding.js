@@ -9,7 +9,7 @@ const $ = (id) => document.getElementById(id);
 
 const TASKS = ["lang", "key", "mic", "try"];
 const ANGLE = { lang: -135, key: -45, mic: 45, try: 135 };
-const LANG_NAMES = { en: "English", fr: "Français", ar: "العربية", es: "Español", de: "Deutsch" };
+const LANG_NAMES = { en: "English", fr: "Français", ar: "العربية", es: "Español", de: "Deutsch", fa: "فارسی", tr: "Türkçe", zh: "简体中文" };
 const SAMPLE = "Our meeting is moved to thursday becuase the client cant come on monday.";
 // Shown, marked as an example, when there is no key yet. Translate's example is in i18n.
 const EXAMPLES = {

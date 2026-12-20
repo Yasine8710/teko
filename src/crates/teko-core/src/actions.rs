@@ -584,6 +584,9 @@ pub fn language_name(code: &str) -> String {
         "ar" => "Arabic",
         "es" => "Spanish",
         "de" => "German",
+        "fa" => "Persian",
+        "tr" => "Turkish",
+        "zh" => "Simplified Chinese",
         _ => return code.trim().to_string(),
     }
     .to_string()

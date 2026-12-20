@@ -5,12 +5,15 @@
 use std::collections::HashMap;
 use std::sync::{OnceLock, RwLock};
 
-const FILES: [(&str, &str); 5] = [
+const FILES: [(&str, &str); 8] = [
     ("en", include_str!("../../../ui/i18n/en.json")),
     ("fr", include_str!("../../../ui/i18n/fr.json")),
     ("ar", include_str!("../../../ui/i18n/ar.json")),
     ("es", include_str!("../../../ui/i18n/es.json")),
     ("de", include_str!("../../../ui/i18n/de.json")),
+    ("fa", include_str!("../../../ui/i18n/fa.json")),
+    ("tr", include_str!("../../../ui/i18n/tr.json")),
+    ("zh", include_str!("../../../ui/i18n/zh.json")),
 ];
 
 static LANG: RwLock<&str> = RwLock::new("en");
@@ -25,7 +28,7 @@ fn tables() -> &'static HashMap<&'static str, HashMap<String, String>> {
     })
 }
 
-/// One of en, fr, ar, es, de for `code` (a region suffix like `fr-FR` is fine), else en.
+/// One of en, fr, ar, es, de, fa, tr, zh for `code` (a region suffix like `fr-FR` is fine), else en.
 pub fn base(code: &str) -> &'static str {
     let b = code
         .split(['-', '_'])

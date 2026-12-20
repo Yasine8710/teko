@@ -8,6 +8,14 @@
   font-style: normal;
   font-display: swap;
 }
+/* Persian (#264): Vazirmatn, Arabic script only (the NL cut); Latin stays Figtree. OFL. */
+@font-face {
+  font-family: "Vazirmatn";
+  src: url("fonts/Vazirmatn-NL.ttf") format("truetype");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
 
 :root {
   --bg: #eef1fb;
@@ -55,6 +63,9 @@
   --ask-ic-fg: #8a6200;
   color-scheme: light;
 }
+/* Persian reads in Vazirmatn; Simplified Chinese in Microsoft YaHei (every Windows has it). */
+:root[lang="fa"] { --font: "Figtree", "Vazirmatn", "Segoe UI", system-ui, sans-serif; }
+:root[lang="zh"] { --font: "Figtree", "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif; }
 
 /* Pearl Night. "system" follows Windows live; an explicit choice wins over it. */
 :root[data-theme="dark"] {

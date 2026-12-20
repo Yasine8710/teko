@@ -59,6 +59,10 @@ function fill() {
   if (!$("guide_text_demo").hasChildNodes()) $("guide_text_demo").textContent = t("guide_text.demo");
   $("provider").value = cur.provider;
   $("menu_style").value = cur.menu_style === "dial" ? "dial" : "ring";
+  $("menu_right_hold").checked = !!cur.menu_right_hold;
+  $("menu_hold_ms").value = String(cur.menu_hold_ms ?? 400);
+  $("menu_hold_ms_val").textContent = t("set.hold_ms.value", { ms: cur.menu_hold_ms ?? 400 });
+  $("hold-ms-row").hidden = !cur.menu_right_hold;
   $("compatible-row").hidden = cur.provider !== "compatible";
   $("compatible_url").value = cur.compatible_url ?? "";
   $("show").checked = cur.show_pebble;
@@ -1566,6 +1570,9 @@ async function main() {
   loadLocalVoice();
   $("provider").addEventListener("change", (e) => save({ provider: e.target.value, model: "" }));
   $("menu_style").addEventListener("change", (e) => save({ menu_style: e.target.value }));
+  $("menu_right_hold").addEventListener("change", (e) => save({ menu_right_hold: e.target.checked }));
+  $("menu_hold_ms").addEventListener("input", (e) => ($("menu_hold_ms_val").textContent = t("set.hold_ms.value", { ms: e.target.value })));
+  $("menu_hold_ms").addEventListener("change", (e) => save({ menu_hold_ms: Number(e.target.value) }));
   $("compatible_url").addEventListener("change", (e) => save({ compatible_url: e.target.value.trim(), model: "" }));
   $("show").addEventListener("change", (e) => save({ show_pebble: e.target.checked }));
   $("crash").addEventListener("change", (e) => save({ crash_reports: e.target.checked }));

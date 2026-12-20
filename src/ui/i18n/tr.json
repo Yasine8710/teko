@@ -1139,5 +1139,10 @@
   "set.menu": "Seçim menüsü",
   "set.menu.help": "Metin seçtiğinde seçeneklerin Kumo'nun etrafında nasıl göründüğü.",
   "menu.ring": "Halka",
-  "menu.dial": "Kadran"
+  "menu.dial": "Kadran",
+  "set.right_hold": "Menüyü açmak için sağ fare tuşunu basılı tut",
+  "set.right_hold.help": "Metni seç, sonra sağ tuşu basılı tut. Kısa bir sağ tık yine uygulamanın kendi menüsünü açar.",
+  "set.hold_ms": "Basılı tutma süresi",
+  "set.hold_ms.help": "Menü açılmadan önce ne kadar basılı tutulacağı.",
+  "set.hold_ms.value": "{ms} ms"
 }

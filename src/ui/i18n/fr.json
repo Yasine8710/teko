@@ -1139,5 +1139,10 @@
   "set.menu": "Menu de choix",
   "set.menu.help": "Comment les choix apparaissent autour de Kumo quand vous sélectionnez du texte.",
   "menu.ring": "Anneau",
-  "menu.dial": "Cadran"
+  "menu.dial": "Cadran",
+  "set.right_hold": "Maintenir le clic droit pour ouvrir le menu",
+  "set.right_hold.help": "Sélectionne du texte, puis maintiens le clic droit. Un clic droit court ouvre toujours le menu de l'appli.",
+  "set.hold_ms": "Durée d'appui",
+  "set.hold_ms.help": "Combien de temps maintenir avant que le menu s'ouvre.",
+  "set.hold_ms.value": "{ms} ms"
 }

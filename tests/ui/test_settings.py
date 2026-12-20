@@ -282,6 +282,22 @@ def test_menu_style_picks_ring_or_dial_and_an_old_arc_shows_as_ring(browser, bas
     assert s.text("label[for=menu_style]") == "Choice menu"
 
 
+def test_right_button_hold_is_off_until_switched_on_then_saves_its_time(browser, base):
+    """#255: opt-in; the hold time shows only while it is on."""
+    s = Settings(browser, base)
+    s.tab("pebble")
+    assert not s.page.is_checked("#menu_right_hold")
+    assert not s.visible("#hold-ms-row"), "the time hides while off"
+    s.page.click("#menu_right_hold")
+    assert s.calls("save_settings")[-1]["new"]["menu_right_hold"] is True
+    s.page.wait_for_selector("#hold-ms-row", state="visible")
+    assert s.text("#menu_hold_ms_val") == "400 ms"
+    s.page.eval_on_selector("#menu_hold_ms", "e => { e.value = '700'; e.dispatchEvent(new Event('input')); e.dispatchEvent(new Event('change')); }")
+    assert s.calls("save_settings")[-1]["new"]["menu_hold_ms"] == 700
+    assert s.text("#menu_hold_ms_val") == "700 ms"
+    assert not s.errors
+
+
 def test_kumo_drop_is_off_until_switched_on_then_saves_the_catch(browser, base):
     s = Settings(browser, base)
     s.tab("pebble")

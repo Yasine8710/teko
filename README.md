@@ -13,7 +13,7 @@ Run your PC by voice, download faster, find any file and fix your writing in any
 ![Version](https://img.shields.io/badge/version-0.60.0-4f6ef7)
 ![Downloads](https://img.shields.io/github/downloads/Yasine8710/teko/total?label=downloads&color=22c55e)
 ![Tauri 2 and Rust](https://img.shields.io/badge/built%20with-Tauri%202%20%2B%20Rust-24c8db?logo=tauri&logoColor=white)
-![Languages](https://img.shields.io/badge/UI-EN%20%C2%B7%20FR%20%C2%B7%20AR%20%C2%B7%20ES%20%C2%B7%20DE-8a63d2)
+![Languages](https://img.shields.io/badge/UI-EN%20%C2%B7%20FR%20%C2%B7%20AR%20%C2%B7%20ES%20%C2%B7%20DE%20%C2%B7%20FA%20%C2%B7%20TR%20%C2%B7%20ZH-8a63d2)
 ![Status](https://img.shields.io/badge/status-early%20access-f59e0b)
 
 </div>
@@ -103,7 +103,7 @@ Teko lives in your system tray and appears only when you call it. Kumo, a small 
 | **Meeting notes** | Say "take notes of this meeting": after your OK, Teko records your microphone and the call's sound (a red pill shows it), then writes a summary, decisions and action items into Chat. |
 | **Memory** | Teach Kumo short lines, like your tone or how you sign emails. Only the ones that fit go into a request. |
 | **Mascots** | Kumo (default), Pebble, Sprout, Nova and Mochi, each with moods, blinks and gestures. |
-| **Themes and languages** | Light, Dark or follow Windows. English, French, Arabic (right to left), Spanish and German. |
+| **Themes and languages** | Light, Dark or follow Windows. English, French, Arabic and Persian (right to left), Spanish, German, Turkish and Simplified Chinese. |
 | **Auto-update** | New versions arrive in the tray. You choose when to install. |
 
 <p align="center">

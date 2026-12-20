@@ -15,7 +15,8 @@ from test_bubble import OPEN, OUT, STUB, serve, take_violations  # noqa: E402
 from test_settings import Settings  # noqa: E402
 
 I18N = pathlib.Path(__file__).resolve().parents[2] / "src" / "ui" / "i18n"
-LANGS = ["fr", "ar", "es", "de"]
+LANGS = ["fr", "ar", "es", "de", "fa", "tr", "zh"]
+RTL = ("ar", "fa")
 EN = json.loads((I18N / "en.json").read_text(encoding="utf-8"))
 
 
@@ -33,7 +34,7 @@ def test_every_language_has_every_key_and_placeholder(browser, base):
 
 
 def test_languages_are_really_translated(browser, base):
-    same = {"fr": 0, "es": 0, "de": 0}
+    same = {"fr": 0, "es": 0, "de": 0, "tr": 0}
     for lang in same:
         d = json.loads((I18N / f"{lang}.json").read_text(encoding="utf-8"))
         same[lang] = sum(1 for k in EN if d[k] == EN[k] and len(EN[k]) > 12)
@@ -41,6 +42,13 @@ def test_languages_are_really_translated(browser, base):
     ar = json.loads((I18N / "ar.json").read_text(encoding="utf-8"))
     latin = [k for k, v in ar.items() if len(v) > 12 and not re.search(r"[؀-ۿ]", v)]
     assert not latin, f"Arabic strings without Arabic: {latin[:5]}"
+    # #264 #266: Persian in Arabic script, Chinese in Han characters
+    fa = json.loads((I18N / "fa.json").read_text(encoding="utf-8"))
+    latin = [k for k, v in fa.items() if len(v) > 12 and not re.search(r"[؀-ۿ]", v)]
+    assert not latin, f"Persian strings without Persian: {latin[:5]}"
+    zh = json.loads((I18N / "zh.json").read_text(encoding="utf-8"))
+    latin = [k for k, v in zh.items() if len(v) > 12 and not re.search(r"[一-鿿]", v)]
+    assert not latin, f"Chinese strings without Chinese: {latin[:5]}"
 
 
 def overflow(page):
@@ -51,7 +59,7 @@ def test_settings_renders_each_language(browser, base):
     for lang in LANGS:
         s = Settings(browser, base, settings={"ui_lang": lang})
         html = s.page.evaluate("[document.documentElement.lang, document.documentElement.dir]")
-        assert html == [lang, "rtl" if lang == "ar" else "ltr"], (lang, html)
+        assert html == [lang, "rtl" if lang in RTL else "ltr"], (lang, html)
         assert s.page.input_value("#lang") == lang
         for tab in ["general", "ai", "voice", "pebble", "actions", "brook", "memory", "history", "privacy", "about"]:
             s.tab(tab)
@@ -59,7 +67,7 @@ def test_settings_renders_each_language(browser, base):
             raw = re.findall(r"\b[a-z]+\.[a-z_]+\b", s.page.inner_text("body"))
             assert not raw, f"{lang}/{tab}: raw keys {raw[:4]}"
             assert overflow(s.page) <= 0, f"{lang}/{tab}: sideways overflow {overflow(s.page)}px"
-        if lang in ("ar", "fr"):
+        if lang in ("ar", "fr", "fa", "zh"):
             s.tab("general")
             s.page.wait_for_timeout(900)
             s.shot(f"i18n-settings-{lang}.png")
@@ -77,7 +85,7 @@ def test_brook_renders_each_language(browser, base):
         page.click("#badge")
         page.wait_for_selector("#card", state="visible")
         page.wait_for_timeout(500)
-        assert page.get_attribute("html", "dir") == ("rtl" if lang == "ar" else "ltr")
+        assert page.get_attribute("html", "dir") == ("rtl" if lang in RTL else "ltr")
         text = page.inner_text("#card")
         assert not re.search(r"\bbrook\.\w+", text), f"{lang}: raw key in {text!r}"
         assert page.get_attribute("#url", "placeholder") not in ("", "brook.paste")

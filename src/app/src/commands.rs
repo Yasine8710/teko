@@ -48,7 +48,7 @@ pub fn delete_key(provider: String) -> Result<(), String> {
     keys::delete(keys::SERVICE, &provider).map_err(plain)
 }
 
-const LANGS: [&str; 5] = ["en", "fr", "ar", "es", "de"];
+const LANGS: [&str; 8] = ["en", "fr", "ar", "es", "de", "fa", "tr", "zh"];
 
 #[derive(serde::Serialize)]
 pub struct BuiltinInfo {

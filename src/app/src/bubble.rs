@@ -105,6 +105,10 @@ pub struct ActionView {
     pub kind: Kind,
     /// A chip; the rest wait under More.
     pub primary: bool,
+    /// Custom actions may run without the AI (#258, #259).
+    pub does: actions::Does,
+    /// One of `actions::ICONS`, or a built-in id (#260).
+    pub icon: String,
 }
 
 /// The actions for `selection`: the user's list, ordered by what was selected.
@@ -120,6 +124,8 @@ pub(crate) fn action_views(s: &Settings, selection: &str) -> Vec<ActionView> {
             key: a.key.to_string(),
             label: a.name,
             kind: a.kind,
+            does: a.does,
+            icon: a.icon,
             id: a.id,
         })
         .collect()
@@ -710,6 +716,18 @@ pub fn run_action(app: AppHandle, id: u64, action: Action) -> Result<(), String>
         None => return Err("generic".into()),
     };
     let list = actions::resolve(&s.actions);
+    // A custom action that runs without the AI (#258, #259): do it, then the bubble goes.
+    if let Action::Run { id: wanted, .. } = &action {
+        if let Some(def) = list
+            .iter()
+            .find(|a| a.id == *wanted && a.does != actions::Does::Ai)
+        {
+            let hwnd = session().as_ref().map_or(0, |x| x.hwnd);
+            run_plain(def, &selection, hwnd)?;
+            close(&app);
+            return Ok(());
+        }
+    }
     let prompt =
         actions::prompt_for(&action, &list, &selection, &lang, &prompt_opts(&s)).map_err(|e| {
             match e {
@@ -779,6 +797,36 @@ pub fn run_action(app: AppHandle, id: u64, action: Action) -> Result<(), String>
         finish(&app, id, &ran, res, cfg.provider);
     });
     Ok(())
+}
+
+/// Runs a custom action that needs no AI. Err is an `err.*` code for the bubble.
+fn run_plain(def: &Resolved, selection: &str, hwnd: isize) -> Result<(), String> {
+    let failed = |e: String, code: &str| {
+        crate::log(&format!("custom action {}: {e}", def.id));
+        code.to_string()
+    };
+    match def.does {
+        actions::Does::Ai => Err("generic".into()),
+        actions::Does::Website => {
+            let url = actions::website_url(&def.target, selection).ok_or("act_site")?;
+            teko_win::control::open_web(&url).map_err(|e| failed(e, "act_site"))
+        }
+        actions::Does::Program => {
+            if def.target.trim().is_empty() {
+                return Err("act_program".into());
+            }
+            let args = actions::program_args(&def.args, selection);
+            teko_win::control::run_program(&def.target, &args).map_err(|e| failed(e, "act_program"))
+        }
+        actions::Does::Keys => {
+            let combo = teko_core::command::normalize_combo(&def.target).ok_or("act_keys")?;
+            // Windows drops keys sent to an app running as administrator: say so instead.
+            if hwnd == 0 || teko_win::foreground::input_blocked(hwnd) {
+                return Err("act_admin".into());
+            }
+            teko_win::control::press_keys(hwnd, &combo).map_err(|e| failed(e, "act_keys"))
+        }
+    }
 }
 
 /// How many earlier exchanges a follow-up carries.

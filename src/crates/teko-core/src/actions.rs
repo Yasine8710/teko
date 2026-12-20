@@ -133,7 +133,96 @@ impl Override {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// What a custom action does: ask the AI (the usual), or run without it (#258, #259).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Does {
+    #[default]
+    Ai,
+    /// Opens `target`, a web address; `{text}` there becomes the selection (a search).
+    Website,
+    /// Starts `target`, a program, with `args`; `{text}` in `args` becomes the selection.
+    Program,
+    /// Presses `target`, a shortcut like "ctrl+shift+t", in the app that was in front.
+    Keys,
+}
+
+/// The icons a custom action can wear (#260); the menu and Settings draw them.
+pub const ICONS: [&str; 24] = [
+    "custom",
+    "ask",
+    "explain",
+    "summarize",
+    "rewrite",
+    "translate",
+    "finder",
+    "download",
+    "globe",
+    "search",
+    "app",
+    "keyboard",
+    "folder",
+    "mail",
+    "code",
+    "music",
+    "star",
+    "heart",
+    "bolt",
+    "link",
+    "calendar",
+    "book",
+    "chat",
+    "camera",
+];
+
+impl Does {
+    /// The icon when the person picked none.
+    pub fn default_icon(self) -> &'static str {
+        match self {
+            Does::Ai => "custom",
+            Does::Website => "globe",
+            Does::Program => "app",
+            Does::Keys => "keyboard",
+        }
+    }
+}
+
+pub const MAX_TARGET_CHARS: usize = 2000;
+
+/// The web address for a website action: `{text}` becomes the selection, URL-encoded.
+/// None when the template is not an http(s) address.
+pub fn website_url(template: &str, selection: &str) -> Option<String> {
+    let t = template.trim();
+    let lower = t.to_ascii_lowercase();
+    if !(lower.starts_with("https://") || lower.starts_with("http://"))
+        || t.contains(char::is_whitespace)
+    {
+        return None;
+    }
+    Some(t.replace("{text}", &url_encode(selection.trim())))
+}
+
+fn url_encode(s: &str) -> String {
+    let mut out = String::new();
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char)
+            }
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+/// The argument line for a program action: `{text}` becomes the selection as one quoted
+/// argument (its own quotes dropped, so it can never end the argument early).
+pub fn program_args(args: &str, selection: &str) -> String {
+    let quoted = format!("\"{}\"", selection.trim().replace('"', ""));
+    args.trim().replace("{text}", &quoted)
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Custom {
     /// `custom1` .. `custom4`; stable, so history and shortcuts keep meaning.
     pub id: String,
@@ -147,6 +236,17 @@ pub struct Custom {
     pub model: Option<String>,
     #[serde(default)]
     pub apps: Vec<String>,
+    #[serde(default)]
+    pub does: Does,
+    /// Website: the address; Program: the program; Keys: the shortcut. Empty for Ai.
+    #[serde(default)]
+    pub target: String,
+    /// Program only: its argument line.
+    #[serde(default)]
+    pub args: String,
+    /// One of `ICONS`; None wears the default for `does`.
+    #[serde(default)]
+    pub icon: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -206,10 +306,31 @@ impl ActionsConfig {
             if !named(&c.name) {
                 return Err(format!("A name must be 1 to {MAX_NAME_CHARS} characters."));
             }
-            if !prompted(&c.prompt) {
-                return Err(format!(
-                    "A prompt must be 1 to {MAX_PROMPT_CHARS} characters."
-                ));
+            if c.icon.as_deref().is_some_and(|i| !ICONS.contains(&i)) {
+                return Err("Pick one of the icons shown.".into());
+            }
+            if c.target.chars().count() > MAX_TARGET_CHARS
+                || c.args.chars().count() > MAX_TARGET_CHARS
+            {
+                return Err(format!("Up to {MAX_TARGET_CHARS} characters."));
+            }
+            match c.does {
+                Does::Ai if !prompted(&c.prompt) => {
+                    return Err(format!(
+                        "A prompt must be 1 to {MAX_PROMPT_CHARS} characters."
+                    ));
+                }
+                Does::Website if website_url(&c.target, "").is_none() => {
+                    return Err("A website must start with https:// or http://.".into());
+                }
+                // Empty is allowed: a backup import clears a program this PC did not have.
+                Does::Program if crate::command::is_shell(&c.target) => {
+                    return Err("A custom action cannot start a command shell.".into());
+                }
+                Does::Keys if crate::command::normalize_combo(&c.target).is_none() => {
+                    return Err("Record a shortcut like Ctrl+Shift+T.".into());
+                }
+                _ => {}
             }
         }
         Ok(())
@@ -231,6 +352,11 @@ pub struct Resolved {
     pub builtin: bool,
     /// Programs where it comes first, as typed (see `for_app`).
     pub apps: Vec<String>,
+    pub does: Does,
+    pub target: String,
+    pub args: String,
+    /// The icon to draw: the picked one, or the default for `does`.
+    pub icon: String,
     suits: Suits,
 }
 
@@ -256,6 +382,10 @@ pub fn resolve(cfg: &ActionsConfig) -> Vec<Resolved> {
                 model: o.model.filter(|m| !m.trim().is_empty()),
                 builtin: true,
                 apps: o.apps,
+                does: Does::Ai,
+                target: String::new(),
+                args: String::new(),
+                icon: b.id.into(),
                 suits: b.suits,
             })
         })
@@ -275,6 +405,14 @@ pub fn resolve(cfg: &ActionsConfig) -> Vec<Resolved> {
                 model: c.model.clone().filter(|m| !m.trim().is_empty()),
                 builtin: false,
                 apps: c.apps.clone(),
+                does: c.does,
+                target: c.target.clone(),
+                args: c.args.clone(),
+                icon: c
+                    .icon
+                    .clone()
+                    .filter(|i| ICONS.contains(&i.as_str()))
+                    .unwrap_or_else(|| c.does.default_icon().into()),
                 suits: [CUSTOM_SUIT; 5],
             }),
     );
@@ -747,6 +885,7 @@ mod tests {
             provider: None,
             model: None,
             apps: vec!["Code.exe".into()],
+            ..Custom::default()
         });
         let base: Vec<String> = {
             let mut l = resolve(&cfg);
@@ -1192,8 +1331,100 @@ mod tests {
             provider: Some("openai".into()),
             model: None,
             apps: Vec::new(),
+            ..Custom::default()
         });
         c
+    }
+
+    fn kind(does: Does, target: &str) -> ActionsConfig {
+        ActionsConfig {
+            custom: vec![Custom {
+                id: "custom1".into(),
+                name: "Go".into(),
+                does,
+                target: target.into(),
+                ..Custom::default()
+            }],
+            ..ActionsConfig::default()
+        }
+    }
+
+    #[test]
+    fn actions_that_run_without_the_ai_need_no_prompt_but_a_valid_target() {
+        assert!(kind(Does::Website, "https://duckduckgo.com/?q={text}")
+            .validate()
+            .is_ok());
+        assert!(kind(Does::Website, "javascript:alert(1)")
+            .validate()
+            .is_err());
+        assert!(kind(Does::Website, "file:///C:/x").validate().is_err());
+        assert!(kind(Does::Program, r"C:\Tools\notepad++.exe")
+            .validate()
+            .is_ok());
+        assert!(
+            kind(Does::Program, "").validate().is_ok(),
+            "an import may clear the program"
+        );
+        assert!(kind(Does::Program, "powershell").validate().is_err());
+        assert!(kind(Does::Program, "cmd.exe").validate().is_err());
+        assert!(kind(Does::Keys, "ctrl+shift+t").validate().is_ok());
+        assert!(kind(Does::Keys, "ctrl+banana").validate().is_err());
+        assert!(
+            kind(Does::Ai, "").validate().is_err(),
+            "an AI action still needs its prompt"
+        );
+        let mut bad_icon = kind(Does::Keys, "ctrl+t");
+        bad_icon.custom[0].icon = Some("skull".into());
+        assert!(bad_icon.validate().is_err());
+    }
+
+    #[test]
+    fn old_saved_customs_read_as_ai_actions_with_the_default_icon() {
+        let c: Custom =
+            serde_json::from_str(r#"{"id":"custom1","name":"Tweet","prompt":"p","edit":false}"#)
+                .unwrap();
+        assert_eq!(c.does, Does::Ai);
+        let cfg = ActionsConfig {
+            custom: vec![c],
+            ..ActionsConfig::default()
+        };
+        let r = resolve(&cfg);
+        let last = r.last().unwrap();
+        assert_eq!((last.does, last.icon.as_str()), (Does::Ai, "custom"));
+        assert_eq!(
+            resolve(&kind(Does::Website, "https://x"))
+                .last()
+                .unwrap()
+                .icon,
+            "globe"
+        );
+        assert_eq!(
+            resolve(&kind(Does::Keys, "ctrl+t")).last().unwrap().icon,
+            "keyboard"
+        );
+        assert_eq!(
+            resolve(&ActionsConfig::default())[0].icon,
+            "fix",
+            "built-ins keep their own"
+        );
+    }
+
+    #[test]
+    fn website_and_program_fill_in_the_selection_safely() {
+        assert_eq!(
+            website_url("https://www.google.com/search?q={text}", " rust & c++ ").as_deref(),
+            Some("https://www.google.com/search?q=rust%20%26%20c%2B%2B")
+        );
+        assert_eq!(
+            website_url("https://x.com", "ignored").as_deref(),
+            Some("https://x.com")
+        );
+        assert_eq!(website_url("ftp://x", ""), None);
+        assert_eq!(
+            program_args("--new {text}", r#"a "b" c"#),
+            r#"--new "a b c""#
+        );
+        assert_eq!(program_args("", "x"), "");
     }
 
     #[test]

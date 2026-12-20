@@ -563,3 +563,6 @@ Compare with Orbit side by side where you can: the keys must feel the same.
 - [ ] Microphone: Test microphone, Kumo's mouth moves while Teko listens, then "Your microphone works." With the mic blocked: the reason plus Open Windows settings.
 - [ ] Language: pick Français, then العربية: the whole window switches at once, Arabic right to left. Switch back.
 - [ ] First try with a key: Fix streams and shows the changes; Translate goes to French when the UI is English. All four done: the halo glows and turns, Kumo jumps, Start using Teko closes the window for good.
+
+## Voice question (#252)
+- [ ] Open Notepad with a paragraph, press Ctrl+Alt+G, say "explain what this says": the card shows "Answer: ...", Teko reads the window and the chat opens with the explanation. It never tells you to copy the text into ChatGPT.

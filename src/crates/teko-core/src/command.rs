@@ -121,6 +121,9 @@ pub enum Step {
         goal: String,
         teko: bool,
     },
+    /// A question about the screen or anything else: Ask reads the window itself and the answer
+    /// opens in the chat (#252).
+    Question(String),
     /// Make (or reuse) a folder; the file steps after it work inside it.
     Folder {
         place: Place,
@@ -490,6 +493,7 @@ impl Step {
                 goal: text_arg(a, "goal", 200)?,
                 teko: a["by"].as_str() == Some("teko"),
             },
+            "ask" => Step::Question(text_arg(a, "question", 300)?),
             "folder" => {
                 let name = text_arg(a, "name", 80)?;
                 if !plain_name(&name) {
@@ -724,6 +728,7 @@ impl Step {
             Step::OpenFolder(Opener::VsCode) => crate::i18n::t("eng.step.open_code"),
             Step::OpenFolder(Opener::Explorer) => crate::i18n::t("eng.step.open_explorer"),
             Step::Serve(page) => crate::i18n::tf("eng.step.serve", &[("page", page)]),
+            Step::Question(q) => crate::i18n::tf("eng.step.ask", &[("q", q)]),
             Step::Refuse(_) => crate::i18n::t("eng.step.refuse"),
         }
     }
@@ -1095,6 +1100,7 @@ pub fn declarations() -> Value {
         {"name": "open_folder", "description": "Open the folder in VS Code (a code editor) or in File Explorer.", "parameters": {"type": "object", "properties": {"app": {"type": "string", "enum": ["vscode", "explorer"]}}, "required": ["app"]}},
         {"name": "serve", "description": "Run the folder as a local website on this PC and open a page of it in the browser (\"open it in a local website\", \"run it on localhost\", \"preview it\").", "parameters": {"type": "object", "properties": {"page": s("the page to open, default index.html")}}},
         {"name": "guide", "description": "Use when the person asks HOW to do something, WHERE something is, or asks to be shown, guided or taught a program or setting (\"show me how to\", \"where do I find\", \"teach me\", \"guide me\"). Teko then points at the controls on their screen step by step. Also use it with by=teko when they want something done FOR them in the window in front that takes several clicks or typing and no other function does it (\"export this as a PDF for me\", \"turn on dark mode in this app for me\", \"fill in this form\", \"do the lab 1\", \"answer these questions\"): Teko then moves their pointer, clicks, types and scrolls itself.", "parameters": {"type": "object", "properties": {"goal": s("what they want to learn or get done, in their words"), "by": {"type": "string", "enum": ["show", "teko"], "description": "show: point and let the person click (how, where, show me). teko: Teko clicks it for them (do it for me)."}}, "required": ["goal"]}},
+        {"name": "ask", "description": "Use when the person asks a QUESTION or wants something explained, summarized, translated or read from what is on their screen or in the window in front (\"explain what this says\", \"summarize this page\", \"what does this error mean\", \"what is in this document\"), or asks a general question. Teko reads the window itself and answers in its chat.", "parameters": {"type": "object", "properties": {"question": s("the question, in their words")}, "required": ["question"]}},
         {"name": "refuse", "description": "Use when the request is unsafe or impossible: payments, banking, passwords, administrator windows, running programs by path.", "parameters": {"type": "object", "properties": {"reason": s("one plain sentence for the person")}, "required": ["reason"]}}
     ]}])
 }
@@ -1102,10 +1108,10 @@ pub fn declarations() -> Value {
 /// The instruction that goes with the function list.
 pub const SYSTEM: &str = "You control a Windows PC for the person who is speaking to you. Answer ONLY with function calls, in the order they must run. \
 Always call `heard` first. Work out EVERY separate thing the person asked for and make one call for each; a request with two parts needs two calls. \
-When the person asks how to do something, where something is, or to be shown or taught, call `guide` with their goal and by=show instead of doing it. When they want a job done inside a program and no simpler function does it, call `guide` with by=teko. Prefer the simplest function: `open` for apps, sites and settings pages, `volume`/`mute`/`media`/`window` for those, `files` for anything about a file, `press` for a button in the current window. \
+When the person asks how to do something, where something is, or to be shown or taught, call `guide` with their goal and by=show instead of doing it. When they ask a question, or want what is on screen explained, summarized, translated or read, call `ask`, never `guide`: Teko reads the window and answers itself. When they want a job done inside a program and no simpler function does it, call `guide` with by=teko. Prefer the simplest function: `open` for apps, sites and settings pages, `volume`/`mute`/`media`/`window` for those, `files` for anything about a file, `press` for a button in the current window. \
 To build something (a website, a small app, a page, a script): call `folder`, then `write_file` once for EVERY file with its complete working content, then `open_folder` and `serve` when asked. Never type code into an editor with `type_text`; write it with `write_file`. \
 Plan the WHOLE request to the end in this one answer: never stop after the first part. After `open`, the next `type_text`, `press` and `keys` act in the window that opened. \
-Never invent file paths, passwords or addresses you do not know. If the request is unsafe or impossible, call `refuse` with a short plain reason.";
+Never invent file paths, passwords or addresses you do not know. Never send the person to another assistant or AI (ChatGPT, Copilot, a website) for something Teko can read or answer. If the request is unsafe or impossible, call `refuse` with a short plain reason.";
 
 #[cfg(test)]
 mod tests {
@@ -1301,6 +1307,37 @@ mod tests {
         assert_eq!(steps[0].describe(), "Do it for you: export this as a PDF");
         assert!(p.needs_ok().is_empty(), "Guide only presses safe controls");
         assert!(SYSTEM.contains("by=teko"));
+    }
+
+    #[test]
+    fn a_question_about_the_window_is_answered_not_guided() {
+        // #252: "explain what this Notepad says" used to become a guide that sent the person to
+        // ChatGPT. It is a question: Ask reads the window and answers.
+        let p = Plan::from_calls(&[
+            heard(),
+            call(
+                "ask",
+                json!({"question": " explain what this Notepad says "}),
+            ),
+        ])
+        .unwrap();
+        let steps = p.actions().cloned().collect::<Vec<_>>();
+        assert_eq!(
+            steps,
+            vec![Step::Question("explain what this Notepad says".into())]
+        );
+        assert_eq!(
+            steps[0].describe(),
+            "Answer: explain what this Notepad says"
+        );
+        assert!(p.needs_ok().is_empty());
+        assert!(SYSTEM.contains("call `ask`, never `guide`"));
+        assert!(SYSTEM.contains("ChatGPT"));
+        assert!(matches!(
+            Plan::from_calls(&[call("ask", json!({}))]),
+            Err(PlanError::Invalid(_))
+        ));
+        assert!(declarations().to_string().contains("\"name\":\"ask\""));
     }
 
     #[test]
@@ -1751,6 +1788,7 @@ mod tests {
                 "open_folder",
                 "serve",
                 "guide",
+                "ask",
                 "refuse"
             ]
         );

@@ -302,7 +302,10 @@ def test_answers_render_markdown_as_safe_elements(browser, base):
     assert "**" not in b.text("#answer") and "###" not in b.text("#answer")
     assert b.text("#result-lbl") == "Answer" and "primary" in b.page.get_attribute("#copy", "class")
     b.page.click("#copy")
-    assert b.calls("copy_text")[-1] == {"text": md}, "Copy keeps the answer as written"
+    copied = b.calls("copy_text")[-1]
+    assert copied["text"] == md, "Copy keeps the answer as written"
+    assert "<strong>CDN</strong>" in copied["html"] and "<h4>Why</h4>" in copied["html"], "and as HTML for apps that paste formatting"
+    assert "<script" not in copied["html"] and "class=" not in copied["html"]
     b.shot("05-markdown-answer.png")
 
 
@@ -552,8 +555,85 @@ def test_copy_has_a_shortcut_once_there_is_an_answer(browser, base):
     assert b.calls("copy_text") == [], "nothing to copy yet"
     _answered(b, text="Copy me.")
     b.page.keyboard.press("Control+Alt+C")
-    assert b.calls("copy_text")[-1] == {"text": "Copy me."}
+    assert b.calls("copy_text")[-1] == {"text": "Copy me.", "html": "<p>Copy me.</p>"}
     assert b.page.get_attribute("#copy", "title") == "Copy (Ctrl+Alt+C)"
+
+
+SELECT_JS = """([a, b]) => {
+  const root = document.getElementById('answer');
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const at = (n) => { walk.currentNode = root; for (let t; (t = walk.nextNode()); ) { if (n <= t.length) return [t, n]; n -= t.length; } };
+  const r = document.createRange(); r.setStart(...at(a)); r.setEnd(...at(b));
+  getSelection().removeAllRanges(); getSelection().addRange(r);
+}"""
+
+
+def _select(b, word, nth=0):
+    text = b.page.evaluate("document.getElementById('answer').textContent")
+    at = text.index(word) if nth == 0 else [i for i in range(len(text)) if text.startswith(word, i)][nth]
+    b.page.evaluate(SELECT_JS, [at, at + len(word)])
+    wait_for(b.page, "!document.getElementById('fmt-bar').hidden")
+
+
+def test_formatting_toolbar_on_selected_result_words(browser, base):
+    b = Bubble(browser, base, text_state())
+    b.page.keyboard.press("f")
+    rid = b.last_run_id()
+    b.emit("ai://done", {"id": rid, "text": FIXED, "diff": diff_segs(SELECTION, FIXED)})
+    b.page.wait_for_selector("#replace", state="visible")
+    assert not b.visible("#fmt-bar"), "nothing selected: no toolbar"
+    _select(b, "Thursday")
+    bar = b.page.locator("#fmt-bar button")
+    assert [bar.nth(i).get_attribute("aria-label") for i in range(5)] == ["Bold", "Italic", "List", "Heading", "Clear formatting"]
+    sel_top = b.page.evaluate("getSelection().getRangeAt(0).getBoundingClientRect().top")
+    box = b.page.locator("#fmt-bar").bounding_box()
+    assert box["y"] + box["height"] <= sel_top + 1, "the toolbar sits above the words"
+    b.shot("40-format-toolbar.png")
+    b.page.click("#fmt-bar [data-fmt=bold]")
+    assert b.page.locator("#answer strong").all_inner_texts() == ["Thursday"]
+    assert b.page.evaluate("getSelection().toString()") == "Thursday", "the words stay selected"
+    assert b.text("#answer") == FIXED, "formatting never changes the words"
+    b.page.click("#fmt-bar [data-fmt=bold]")
+    assert b.page.locator("#answer strong").count() == 0, "a second Bold takes it off"
+    b.page.click("#fmt-bar [data-fmt=italic]")
+    assert b.page.locator("#answer em").all_inner_texts() == ["Thursday"]
+    b.page.click("#copy")
+    copied = b.calls("copy_text")[-1]
+    assert copied["text"] == FIXED and "<em>Thursday</em>" in copied["html"] and "<ins>" not in copied["html"]
+    b.page.keyboard.press("Tab")
+    replaced = b.calls("bubble_replace")[-1]
+    assert replaced["text"] == FIXED and "<em>Thursday</em>" in replaced["html"]
+    _select(b, "client")
+    b.page.click("#fmt-bar [data-fmt=list]")
+    assert b.page.locator("#answer ul li").count() == 1
+    b.page.click("#copy")
+    assert b.calls("copy_text")[-1]["text"] == "- " + FIXED
+    b.page.click("#fmt-bar [data-fmt=list]")
+    assert b.page.locator("#answer ul").count() == 0, "a second List turns it back"
+    b.page.click("#fmt-bar [data-fmt=heading]")
+    assert b.page.locator("#answer h4").count() == 1
+    b.page.click("#fmt-bar [data-fmt=clear]")
+    assert b.page.locator("#answer h4, #answer em, #answer strong").count() == 0
+    assert b.text("#answer") == FIXED
+    b.page.evaluate("getSelection().removeAllRanges()")
+    wait_for(b.page, "document.getElementById('fmt-bar').hidden")
+    no_raw_keys(b)
+
+
+def test_formatting_touches_only_the_lines_selected(browser, base):
+    b = Bubble(browser, base, text_state())
+    _answered(b, text="First line\n\n- one\n- two\n\nLast line")
+    _select(b, "two")
+    b.page.click("#fmt-bar [data-fmt=heading]")
+    a = b.page.locator("#answer")
+    assert a.locator("h4").all_inner_texts() == ["two"] and a.locator("li").all_inner_texts() == ["one"]
+    _select(b, "First")
+    b.page.click("#fmt-bar [data-fmt=list]")
+    assert a.locator("ul li").all_inner_texts() == ["First line", "one"], "neighbouring items join one list"
+    b.page.click("#copy")
+    assert b.calls("copy_text")[-1]["text"] == "- First line\n- one\ntwo\nLast line"
+    b.page.click("#fmt-bar [data-fmt=bold]")
+    assert a.locator("strong").all_inner_texts() == ["First"]
 
 
 def test_auto_close_waits_for_quiet(browser, base):

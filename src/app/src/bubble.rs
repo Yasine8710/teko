@@ -372,8 +372,12 @@ pub fn bubble_close(app: AppHandle) {
 }
 
 #[tauri::command]
-pub fn copy_text(app: AppHandle, text: String) -> Result<(), String> {
-    teko_win::clipboard::set_text(&text).map_err(|e| {
+pub fn copy_text(app: AppHandle, text: String, html: Option<String>) -> Result<(), String> {
+    match &html {
+        Some(h) => teko_win::clipboard::set_text_html(&text, h),
+        None => teko_win::clipboard::set_text(&text),
+    }
+    .map_err(|e| {
         log(&format!("copy failed: {e:?}"));
         teko_core::i18n::t("eng.copy_failed")
     })?;
@@ -924,11 +928,17 @@ fn finish(
 /// Tab: hide the bubble, paste the answer into the window the selection came from.
 /// On failure the answer is on the clipboard, the bubble comes back and the UI gets "copied".
 #[tauri::command]
-pub async fn bubble_replace(app: AppHandle) -> Result<(), String> {
+pub async fn bubble_replace(
+    app: AppHandle,
+    text: Option<String>,
+    html: Option<String>,
+) -> Result<(), String> {
     let (hwnd, text) = {
         let mut g = session();
         let x = g.as_mut().ok_or("generic")?;
-        let text = x.answer.clone().ok_or("generic")?;
+        let answer = x.answer.clone().ok_or("generic")?;
+        // A formatted result comes from the window; it keeps the selection's edge whitespace too.
+        let text = text.map_or(answer.clone(), |t| same_edges(&answer, t.trim()));
         x.replacing = true;
         (x.hwnd, text)
     };
@@ -937,7 +947,7 @@ pub async fn bubble_replace(app: AppHandle) -> Result<(), String> {
         let _ = w.hide();
     }
     let res = tauri::async_runtime::spawn_blocking(move || {
-        teko_win::paste_text(hwnd, &text).map_err(|e| (e, text))
+        teko_win::paste_rich(hwnd, &text, html.as_deref()).map_err(|e| (e, text))
     })
     .await;
     let code = match res {
@@ -977,9 +987,24 @@ pub async fn bubble_replace(app: AppHandle) -> Result<(), String> {
     Err(code.into())
 }
 
+/// `body` with the whitespace `like` starts and ends with.
+fn same_edges(like: &str, body: &str) -> String {
+    let lead = &like[..like.len() - like.trim_start().len()];
+    let rest = &like[lead.len()..];
+    let trail = &rest[rest.trim_end().len()..];
+    format!("{lead}{body}{trail}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_formatted_replace_keeps_the_selection_edges() {
+        assert_eq!(same_edges("  old text\n", "new"), "  new\n");
+        assert_eq!(same_edges("x", "y"), "y");
+        assert_eq!(same_edges("   ", "y"), "   y");
+    }
 
     #[test]
     fn a_follow_up_carries_the_newest_exchanges_as_turns() {

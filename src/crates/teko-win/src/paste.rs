@@ -21,16 +21,28 @@ const MODIFIER_WAIT: Duration = Duration::from_millis(600);
 const PASTE_SETTLE: Duration = Duration::from_millis(200);
 
 pub fn paste_text(hwnd: isize, text: &str) -> Result<(), PasteError> {
+    paste_rich(hwnd, text, None)
+}
+
+/// Like `paste_text`, with `html` beside the text for apps that paste formatting.
+pub fn paste_rich(hwnd: isize, text: &str, html: Option<&str>) -> Result<(), PasteError> {
+    let set = || {
+        match html {
+            Some(h) => clipboard::set_text_html(text, h),
+            None => clipboard::set_text(text),
+        }
+        .map_err(PasteError::Clipboard)
+    };
     if foreground::input_blocked(hwnd) {
-        clipboard::set_text(text).map_err(PasteError::Clipboard)?;
+        set()?;
         return Err(PasteError::Elevated);
     }
     if !foreground::restore(hwnd, FOREGROUND_WAIT) {
-        clipboard::set_text(text).map_err(PasteError::Clipboard)?;
+        set()?;
         return Err(PasteError::Foreground);
     }
     let saved = clipboard::save().map_err(PasteError::Clipboard)?;
-    clipboard::set_text(text).map_err(PasteError::Clipboard)?;
+    set()?;
     input::send_ctrl_key(input::VK_V, hwnd, MODIFIER_WAIT).map_err(PasteError::Input)?;
     thread::sleep(PASTE_SETTLE);
     clipboard::restore(&saved).map_err(PasteError::Clipboard)

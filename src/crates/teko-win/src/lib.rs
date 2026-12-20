@@ -23,4 +23,4 @@ pub mod tts;
 pub mod uia;
 
 pub use capture::{capture_selection, peek_selection, CaptureError, Captured, Method};
-pub use paste::{paste_text, PasteError};
+pub use paste::{paste_rich, paste_text, PasteError};

@@ -80,6 +80,9 @@ fn settings(app: &AppHandle) -> Settings {
 }
 
 fn store() -> PathBuf {
+    if let Some(dir) = teko_core::settings::portable_dir() {
+        return dir.join("drop-pending.json");
+    }
     let base = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);

@@ -151,6 +151,10 @@ fn main() {
         std::process::exit(code);
     }
     crash::install_hook();
+    // A portable copy (#267) keeps the WebView's data beside it too, not in LOCALAPPDATA.
+    if let Some(dir) = settings::portable_dir() {
+        std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", dir.join("webview"));
+    }
     tauri::Builder::default()
         .on_permission_request(lock::deny_permission)
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())

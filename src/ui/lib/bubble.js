@@ -79,8 +79,10 @@ function leaveMenu(id) {
     return;
   }
   // No selection: an action that works on text waits for the text to be typed or pasted.
-  if (session.mode === "ask" && id !== "ask") {
-    const view = session.actions.find((a) => a.id === id);
+  // A website, program or keys action (#258, #259) runs at once, with or without a selection.
+  const view = session.actions.find((a) => a.id === id);
+  const plain = view?.does && view.does !== "ai";
+  if (session.mode === "ask" && id !== "ask" && !plain) {
     pending = view?.label ?? t(`action.${id}`);
     ask.placeholder = t("ask.placeholder_pending", { action: pending });
     ask.focus();

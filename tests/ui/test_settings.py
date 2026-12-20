@@ -1087,10 +1087,53 @@ def test_actions_tab_edit_hide_restore_reset_and_custom(browser, base):
     s.page.select_option("#action-provider", "anthropic")
     s.page.click("#action-save")
     c = last_actions(s)["custom"]
-    assert c == [{"id": "custom1", "name": "Reply", "prompt": "Write a polite reply in {language}.", "edit": False, "provider": "anthropic", "model": None, "apps": []}]
+    assert c == [{"id": "custom1", "name": "Reply", "prompt": "Write a polite reply in {language}.", "edit": False, "provider": "anthropic", "model": None, "apps": [],
+                  "does": "ai", "target": "", "args": "", "icon": None}]
     s.page.locator("#actions-custom .action-delete").nth(0).click()
     assert last_actions(s)["custom"] == []
     s.shot("30-settings-actions.png")
+
+
+def test_custom_actions_open_a_website_start_a_program_press_keys_with_an_icon(browser, base):
+    """#258 #259 #260: actions that run without the AI, and an icon picker."""
+    s = Settings(browser, base, actions_info=BUILTINS)
+    s.tab("actions")
+    s.page.click("#action-new")
+    assert s.page.input_value("#action-does") == "ai" and s.visible("#action-prompt") and not s.visible("#action-target")
+    s.page.fill("#action-name", "Search")
+    s.page.select_option("#action-does", "website")
+    assert not s.visible("#action-prompt") and not s.visible("#action-provider") and not s.visible("#action-replaces")
+    assert s.visible("#action-target") and not s.visible("#action-args") and not s.visible("#action-keys-record")
+    assert s.page.get_attribute('.icon-opt[aria-checked="true"]', "data-icon") == "globe", "default icon follows the kind"
+    s.page.fill("#action-target", " https://duckduckgo.com/?q={text} ")
+    s.page.click('.icon-opt[data-icon="search"]')
+    assert s.page.get_attribute('.icon-opt[aria-checked="true"]', "data-icon") == "search"
+    s.shot("31-settings-action-website.png")
+    s.page.click("#action-save")
+    c = last_actions(s)["custom"][0]
+    assert {k: c[k] for k in ("does", "target", "args", "icon", "prompt", "edit")} == {
+        "does": "website", "target": "https://duckduckgo.com/?q={text}", "args": "", "icon": "search", "prompt": "", "edit": False}
+    assert "duckduckgo" in s.text("#actions-custom .row >> nth=0"), "the row shows the address, not an empty prompt"
+    s.page.click("#action-new")
+    s.page.fill("#action-name", "Notes")
+    s.page.select_option("#action-does", "program")
+    assert s.visible("#action-args")
+    s.page.fill("#action-target", "notepad")
+    s.page.fill("#action-args", "{text}")
+    s.page.click("#action-save")
+    c = last_actions(s)["custom"][1]
+    assert (c["does"], c["target"], c["args"], c["icon"]) == ("program", "notepad", "{text}", None)
+    s.page.click("#action-new")
+    s.page.fill("#action-name", "Reopen tab")
+    s.page.select_option("#action-does", "keys")
+    assert s.visible("#action-keys-record")
+    s.page.click("#action-keys-record")
+    s.page.keyboard.press("Control+Shift+T")
+    assert s.page.input_value("#action-target") == "Ctrl+Shift+T"
+    s.page.click("#action-save")
+    c = last_actions(s)["custom"][2]
+    assert (c["does"], c["target"]) == ("keys", "Ctrl+Shift+T")
+    assert not s.errors
 
 
 def test_actions_custom_limit_and_refusal(browser, base):

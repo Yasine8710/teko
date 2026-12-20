@@ -454,6 +454,19 @@ def test_an_action_chosen_with_nothing_selected_waits_for_the_text(browser, base
     assert q["kind"] == "ask" and q["question"].startswith("Fix this text:") and q["question"].endswith("this are wrong")
 
 
+def test_a_website_or_keys_action_runs_at_once_with_its_own_icon(browser, base):
+    """#258 #259 #260: no AI, so nothing to type first; the menu draws the action's icon."""
+    plain = {"id": "custom1", "label": "Search", "key": "1", "kind": "answer", "does": "website", "icon": "search", "primary": False}
+    b = Bubble(browser, base, ask_state(actions=[plain, *views()]), menu=True)
+    b.page.wait_for_selector(".mi.on")
+    b.page.wait_for_timeout(700)
+    d = b.page.evaluate("[...document.querySelectorAll('.mi')].find((e) => e.textContent.includes('Search')).querySelector('path').getAttribute('d')")
+    assert d.startswith("M10 4a6 6 0 100 12 6 6 0 000-12zM15 15l5 5M8 10h4"), "the search icon, not the default sparkle"
+    b.page.keyboard.press("Enter")  # the first choice: Search
+    wait_for(b.page, "window.__calls.some((c) => c[0] === 'run_action')")
+    assert b.calls("run_action")[0]["action"] == {"kind": "run", "id": "custom1"}
+
+
 def test_translate_caret_picks_another_language_for_one_run(browser, base):
     b = Bubble(browser, base, text_state())
     assert b.visible(".chip.caret")

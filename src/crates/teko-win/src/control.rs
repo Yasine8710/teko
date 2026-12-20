@@ -726,6 +726,24 @@ pub fn quoted(paths: &[PathBuf]) -> String {
         .join(" ")
 }
 
+/// Opens a web address in the person's browser (a custom website action, #258).
+pub fn open_web(url: &str) -> Plain<()> {
+    open_address(url)
+}
+
+/// Starts `program` (as `find_program` finds it) with `args`, through the shell: no command
+/// line is parsed, and command shells are refused (a custom program action, #258).
+pub fn run_program(program: &str, args: &str) -> Plain<()> {
+    if teko_core::command::is_shell(program) {
+        return Err(teko_core::i18n::t("eng.win.no_shells"));
+    }
+    let exe = find_program(program).ok_or(&teko_core::i18n::t("eng.win.no_program"))?;
+    if teko_core::command::is_shell(&exe) {
+        return Err(teko_core::i18n::t("eng.win.no_shells"));
+    }
+    shell_open(&exe, Some(args).filter(|a| !a.trim().is_empty()))
+}
+
 /// Opens `paths` with `program` through the shell (no command line, so nothing in a file name
 /// is run). Err when the program cannot be found or Windows refuses.
 pub fn open_with(program: &str, paths: &[PathBuf]) -> Plain<()> {

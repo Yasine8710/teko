@@ -4,6 +4,7 @@ import { createLangPicker } from "./langpicker.js";
 import { watchNames } from "./a11y.js";
 import { typeOut } from "./typeout.js";
 import { ALWAYS, BUILT_INS, DEFAULT_RING, MAX_RING, icon } from "./dropicons.js";
+import { actionIcon, CUSTOM_ICONS, DOES_ICON } from "./actionicons.js";
 
 const { invoke } = window.__TAURI__.core;
 const $ = (id) => document.getElementById(id);
@@ -841,7 +842,7 @@ function renderActions() {
     cbox.append(
       actionRow({
         label: c.name,
-        help: c.prompt.replace(/\s+/g, " ").slice(0, 90),
+        help: (c.does && c.does !== "ai" ? c.target : c.prompt).replace(/\s+/g, " ").slice(0, 90),
         onEdit: () => {
           editing = i;
           renderActions();
@@ -920,12 +921,102 @@ function renderActionEditor(cfg) {
     field(t("actions.apps"), t("actions.apps.help"), apps),
   );
   let replaces = null;
+  let does = null;
+  let target = null;
+  let args = null;
+  let pickedIcon = o.icon ?? null;
   if (!builtin) {
     replaces = el("input");
     replaces.type = "checkbox";
     replaces.id = "action-replaces";
     replaces.checked = o.edit ?? true;
-    card.insertBefore(field(t("actions.replaces"), t("actions.replaces.help"), replaces), card.children[2]);
+    const replacesRow = field(t("actions.replaces"), t("actions.replaces.help"), replaces);
+    card.insertBefore(replacesRow, card.children[2]);
+    // #258 #259: what the action does; only an AI action has a prompt, provider and model.
+    does = el("select");
+    does.id = "action-does";
+    for (const d of ["ai", "website", "program", "keys"]) does.append(new Option(t(`actions.does.${d}`), d));
+    does.value = o.does ?? "ai";
+    target = el("input");
+    target.type = "text";
+    target.id = "action-target";
+    target.spellcheck = false;
+    target.value = o.target ?? "";
+    args = el("input");
+    args.type = "text";
+    args.id = "action-args";
+    args.spellcheck = false;
+    args.value = o.args ?? "";
+    const rec = el("button", "btn", t("actions.keys.record"));
+    rec.id = "action-keys-record";
+    rec.addEventListener("keydown", (e) => {
+      if (!rec.classList.contains("listening")) return;
+      e.preventDefault();
+      const a = accel(e, true);
+      if (a === null) return;
+      rec.classList.remove("listening");
+      rec.textContent = t("actions.keys.record");
+      if (a) target.value = a;
+    });
+    rec.addEventListener("click", () => {
+      rec.classList.add("listening");
+      rec.textContent = t("set.shortcut.press");
+    });
+    rec.addEventListener("blur", () => {
+      rec.classList.remove("listening");
+      rec.textContent = t("actions.keys.record");
+    });
+    const targetBox = el("div", "ctl");
+    targetBox.append(target, rec);
+    const targetRow = field("", "", targetBox);
+    targetRow.querySelector(".ctl").replaceWith(targetBox);
+    const argsRow = field(t("actions.args"), t("actions.args.help"), args);
+    const icons = el("div", "icon-pick");
+    icons.id = "action-icons";
+    icons.setAttribute("role", "radiogroup");
+    icons.setAttribute("aria-label", t("actions.icon"));
+    const paintIcons = () => {
+      const want = pickedIcon ?? DOES_ICON[does.value];
+      for (const b of icons.children) b.setAttribute("aria-checked", String(b.dataset.icon === want));
+    };
+    for (const id of CUSTOM_ICONS) {
+      const b = el("button", "icon-opt");
+      b.type = "button";
+      b.dataset.icon = id;
+      b.setAttribute("role", "radio");
+      b.setAttribute("aria-label", id);
+      b.append(actionIcon(id));
+      b.addEventListener("click", () => {
+        pickedIcon = id;
+        paintIcons();
+      });
+      icons.append(b);
+    }
+    const iconRow = field(t("actions.icon"), t("actions.icon.help"), icons);
+    const aiRows = [card.children[1], card.children[3], card.children[4], replacesRow];
+    const show = () => {
+      const d = does.value;
+      for (const r of aiRows) r.hidden = d !== "ai";
+      targetRow.hidden = d === "ai";
+      argsRow.hidden = d !== "program";
+      rec.hidden = d !== "keys";
+      target.readOnly = d === "keys";
+      if (d !== "ai") {
+        targetRow.querySelector(".label").textContent = t(`actions.target.${d}`);
+        targetRow.querySelector(".help").textContent = t(`actions.target.${d}.help`);
+        target.placeholder = { website: "https://www.google.com/search?q={text}", program: "notepad.exe", keys: "Ctrl+Shift+T" }[d];
+      }
+      paintIcons();
+    };
+    does.addEventListener("change", () => {
+      if (o.does !== does.value) target.value = "";
+      show();
+    });
+    card.insertBefore(field(t("actions.does"), t("actions.does.help"), does), card.children[1]);
+    card.insertBefore(targetRow, card.children[2]);
+    card.insertBefore(argsRow, card.children[3]);
+    card.append(iconRow);
+    show();
   }
   const row = el("div", "row");
   row.append(el("div"));
@@ -962,7 +1053,20 @@ function renderActionEditor(cfg) {
         apps: appList(),
       };
     } else {
-      const c = { id: "", name: n, prompt: p, edit: replaces.checked, provider: prov.value || null, model: model.value.trim() || null, apps: appList() };
+      const d = does.value;
+      const c = {
+        id: "",
+        name: n,
+        prompt: d === "ai" ? p : "",
+        edit: d === "ai" && replaces.checked,
+        provider: d === "ai" ? prov.value || null : null,
+        model: d === "ai" ? model.value.trim() || null : null,
+        apps: appList(),
+        does: d,
+        target: d === "ai" ? "" : target.value.trim(),
+        args: d === "program" ? args.value.trim() : "",
+        icon: pickedIcon,
+      };
       if (editing === -1) cfg.custom.push(c);
       else cfg.custom[editing] = c;
       cfg.custom.forEach((x, k) => (x.id = `custom${k + 1}`));

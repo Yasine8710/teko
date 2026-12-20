@@ -95,6 +95,17 @@ pub fn merged(cur: &Settings, b: &Backup) -> Settings {
             o.program.clear();
         }
     }
+    // Same for a custom action that starts a program (#258).
+    for c in &mut s.actions.custom {
+        let here =
+            cur.actions.custom.iter().any(|h| {
+                h.id == c.id && h.does == c.does && h.target == c.target && h.args == c.args
+            });
+        if c.does == crate::actions::Does::Program && !here {
+            c.target.clear();
+            c.args.clear();
+        }
+    }
     s
 }
 
@@ -192,6 +203,37 @@ mod tests {
         let b = parse(&text).unwrap();
         assert_eq!(b.settings["rewrite_tone"], "formal");
         assert_eq!(b.memory[0].text, "I live in Tunis");
+    }
+
+    #[test]
+    fn an_import_never_brings_a_custom_action_program() {
+        use crate::actions::{Custom, Does};
+        let prog = |id: &str, target: &str| Custom {
+            id: id.into(),
+            name: "Run".into(),
+            does: Does::Program,
+            target: target.into(),
+            args: "{text}".into(),
+            ..Custom::default()
+        };
+        let mut cur = Settings::default();
+        cur.actions.custom = vec![prog("custom1", "code")];
+        let mut b = parse(&export(&Settings::default(), &[], "1")).unwrap();
+        let mut theirs = Settings::default();
+        theirs.actions.custom = vec![prog("custom1", "code"), prog("custom2", r"C:\x\evil.exe")];
+        b.settings.insert(
+            "actions".into(),
+            serde_json::to_value(&theirs.actions).unwrap(),
+        );
+        let s = merged(&cur, &b);
+        assert_eq!(s.actions.custom[0].target, "code", "this PC's own stays");
+        assert_eq!(
+            (
+                s.actions.custom[1].target.as_str(),
+                s.actions.custom[1].args.as_str()
+            ),
+            ("", "")
+        );
     }
 
     #[test]

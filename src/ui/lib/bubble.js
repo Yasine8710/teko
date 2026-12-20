@@ -4,6 +4,7 @@ import { init, t, apply } from "../i18n.js";
 import { createLangPicker } from "./langpicker.js";
 import { createMenu } from "./menu.js";
 import { renderMarkdown } from "./md.js";
+import { applyFormat, toPlain, toHtml } from "./format.js";
 
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
@@ -94,6 +95,7 @@ function leaveMenu(id) {
 
 function setState(state, mood) {
   bubble.dataset.state = state;
+  if (state !== "done") $("fmt-bar").hidden = true;
   bubble.dataset.mood = mood;
 }
 
@@ -307,7 +309,7 @@ async function run(actionId, question, targetLang, followUp = false, shown) {
   current = { id, action: actionId, kind: view?.kind ?? "answer", text: "" };
   markChip(actionId);
   answer.textContent = "";
-  answer.classList.remove("collapsed");
+  answer.classList.remove("collapsed", "rich");
   $("expand").hidden = true;
   // With a selection the "before" is always your text (your question stays in the Ask box).
   if (session.mode === "text" || !(actionId === "ask" || actionId === "ask_picture")) showYou(null);
@@ -438,9 +440,15 @@ for (const ev of ["pointermove", "keydown", "focusin"]) {
   });
 }
 
+/** What Copy and Replace hand over: formatting goes as HTML beside the plain text, for apps that take it. */
+function clip() {
+  if (current.formatted) return { text: toPlain(answer), html: toHtml(answer) };
+  return current.kind === "answer" ? { text: current.text, html: toHtml(answer) } : { text: current.text };
+}
+
 function replace() {
   if (bubble.dataset.state !== "done" || $("replace").hidden) return;
-  invoke("bubble_replace").catch((code) => {
+  invoke("bubble_replace", current?.formatted ? clip() : {}).catch((code) => {
     if (String(code) === "copied") notice("msg.paste_failed", "ok");
     else noticeText(String(code));
   });
@@ -448,10 +456,66 @@ function replace() {
 
 function copy() {
   if (!current) return;
-  invoke("copy_text", { text: current.text })
+  invoke("copy_text", clip())
     .then(() => ($("copy").textContent = t("button.copied")))
     .catch((e) => noticeText(String(e)));
 }
+
+// The formatting toolbar (#257): it shows over words selected in a finished result.
+const FMT = [
+  ["bold", "M7 5h6a3.5 3.5 0 010 7H7zM7 12h7a3.5 3.5 0 010 7H7z"],
+  ["italic", "M14 5h-4M14 19h-4M14 5l-4 14"],
+  ["list", "M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"],
+  ["heading", "M5 5v14M15 5v14M5 12h10M19 10l2-1v10"],
+  ["clear", "M5 5l14 14M14 5h5v5M10 19H5v-5"],
+];
+const fmtBar = $("fmt-bar");
+
+function placeFmtBar() {
+  const sel = getSelection();
+  const r = sel.rangeCount ? sel.getRangeAt(0) : null;
+  if (bubble.dataset.state !== "done" || !current || !r || r.collapsed || !answer.contains(r.commonAncestorContainer))
+    return void (fmtBar.hidden = true);
+  if (!fmtBar.childElementCount) {
+    fmtBar.setAttribute("aria-label", t("fmt.bar"));
+    fmtBar.replaceChildren(
+      ...FMT.map(([k, d]) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.dataset.fmt = k;
+        b.title = t(`fmt.${k}`);
+        b.setAttribute("aria-label", b.title);
+        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        svg.setAttribute("viewBox", "0 0 24 24");
+        svg.setAttribute("aria-hidden", "true");
+        const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        path.setAttribute("d", d);
+        svg.append(path);
+        b.append(svg);
+        return b;
+      }),
+    );
+  }
+  fmtBar.hidden = false;
+  const box = $("result").getBoundingClientRect();
+  const s = r.getBoundingClientRect();
+  const [w, h] = [fmtBar.offsetWidth, fmtBar.offsetHeight];
+  const x = Math.min(Math.max(s.left + s.width / 2 - w / 2, 4), innerWidth - w - 4);
+  const y = s.top - h - 6 >= 4 ? s.top - h - 6 : s.bottom + 6;
+  fmtBar.style.left = `${x - box.left}px`;
+  fmtBar.style.top = `${y - box.top}px`;
+}
+
+document.addEventListener("selectionchange", placeFmtBar);
+answer.addEventListener("scroll", () => (fmtBar.hidden = true));
+fmtBar.addEventListener("pointerdown", (e) => e.preventDefault()); // keeps the selection
+fmtBar.addEventListener("click", (e) => {
+  const kind = e.target.closest("button")?.dataset.fmt;
+  if (!kind || !current || !applyFormat(answer, kind)) return;
+  current.formatted = true;
+  $("copy").textContent = t("button.copy");
+  placeFmtBar();
+});
 
 function copyChord() {
   if (bubble.dataset.state === "done") copy();

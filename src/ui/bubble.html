@@ -95,6 +95,15 @@
   .used summary { cursor: pointer; font-weight: 600; width: max-content; }
   .used ul { margin: 6px 0 4px; padding: 8px 12px; list-style: none; display: grid; gap: 3px; border-radius: 12px; background: var(--accent-soft); color: var(--text); }
   .used .link { background: none; border: 0; padding: 0; font: inherit; color: var(--muted); cursor: pointer; text-decoration: underline; }
+  /* Formatting toolbar over selected answer words (#257): inverted colours, so it reads in both themes. */
+  .result { position: relative; }
+  .fmt-bar { position: absolute; z-index: 20; display: flex; gap: 2px; padding: 3px; border-radius: 11px; background: var(--text); box-shadow: 0 6px 18px rgba(0,0,0,0.25); }
+  .fmt-bar[hidden] { display: none; }
+  .fmt-bar button { width: 30px; height: 30px; border: 0; border-radius: 8px; background: none; color: var(--surface); display: grid; place-items: center; padding: 0; cursor: pointer; }
+  .fmt-bar button:hover, .fmt-bar button:focus-visible { background: color-mix(in srgb, var(--surface) 18%, transparent); outline: none; }
+  .fmt-bar svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .answer.rich p { margin: 0; }
+  .answer.rich { white-space: pre-wrap; }
   .answer {
     max-height: 260px; overflow-y: auto;
     white-space: pre-wrap; word-break: break-word;
@@ -181,6 +190,7 @@
   <div class="result" id="result">
     <div class="lbl"><span class="dot" aria-hidden="true"></span><span id="result-lbl"></span></div>
     <div class="answer" id="answer" aria-live="polite"></div>
+    <div class="fmt-bar" id="fmt-bar" role="toolbar" hidden></div>
     <button class="btn quiet more-text" id="expand" hidden></button>
   </div>
   <details class="used" id="used" hidden><summary id="used-sum"></summary><ul id="used-list"></ul><button class="link" id="used-manage" data-i18n="used.manage"></button></details>

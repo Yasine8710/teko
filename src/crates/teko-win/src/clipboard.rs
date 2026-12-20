@@ -122,13 +122,48 @@ pub fn restore(saved: &Saved) -> Result<(), ClipError> {
     res
 }
 
+fn utf16_bytes(text: &str) -> Vec<u8> {
+    text.encode_utf16()
+        .chain(Some(0))
+        .flat_map(|w| w.to_le_bytes())
+        .collect()
+}
+
 /// Replaces the clipboard with `text` as CF_UNICODETEXT.
 pub fn set_text(text: &str) -> Result<(), ClipError> {
-    let wide: Vec<u16> = text.encode_utf16().chain(Some(0)).collect();
-    let bytes: Vec<u8> = wide.iter().flat_map(|w| w.to_le_bytes()).collect();
+    let bytes = utf16_bytes(text);
     let _open = open()?;
     unsafe { EmptyClipboard() }.map_err(|_| ClipError::Write)?;
     put(CF_UNICODETEXT.0 as u32, &bytes)
+}
+
+/// The "HTML Format" document around `fragment`: a header of byte offsets (UTF-8), then the HTML.
+pub fn cf_html(fragment: &str) -> String {
+    const PRE: &str = "<html><body><!--StartFragment-->";
+    const POST: &str = "<!--EndFragment--></body></html>";
+    let head = |a: usize, b: usize, c: usize, d: usize| {
+        format!("Version:0.9\r\nStartHTML:{a:010}\r\nEndHTML:{b:010}\r\nStartFragment:{c:010}\r\nEndFragment:{d:010}\r\n")
+    };
+    let start = head(0, 0, 0, 0).len();
+    let frag = start + PRE.len();
+    let end_frag = frag + fragment.len();
+    let end = end_frag + POST.len();
+    format!("{}{PRE}{fragment}{POST}", head(start, end, frag, end_frag))
+}
+
+/// Replaces the clipboard with `text`, plus `html` for apps that paste formatting (Word, mail, docs).
+pub fn set_text_html(text: &str, html: &str) -> Result<(), ClipError> {
+    let bytes = utf16_bytes(text);
+    let _open = open()?;
+    unsafe { EmptyClipboard() }.map_err(|_| ClipError::Write)?;
+    put(CF_UNICODETEXT.0 as u32, &bytes)?;
+    let format = unsafe { RegisterClipboardFormatW(w!("HTML Format")) };
+    if format != 0 {
+        let mut doc = cf_html(html).into_bytes();
+        doc.push(0);
+        put(format, &doc)?;
+    }
+    Ok(())
 }
 
 /// A 24-bit bottom-up DIB (the clipboard's classic picture format) from top-down BGRA pixels.
@@ -213,6 +248,19 @@ fn utf16_until_nul(bytes: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn cf_html_offsets_point_at_the_document_and_the_fragment() {
+        let frag = "<p>caf\u{e9} <strong>bold</strong></p>";
+        let doc = super::cf_html(frag);
+        let num = |k: &str| -> usize {
+            let at = doc.find(k).unwrap() + k.len();
+            doc[at..at + 10].parse().unwrap()
+        };
+        assert_eq!(&doc[num("StartFragment:")..num("EndFragment:")], frag);
+        assert!(doc[num("StartHTML:")..].starts_with("<html>"));
+        assert_eq!(num("EndHTML:"), doc.len());
+    }
+
     use super::*;
 
     #[test]

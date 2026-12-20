@@ -175,6 +175,7 @@ pub fn save_settings(
     shortcut::clear_conflict_notice(&app);
     crate::sync_tray(&app, &new);
     crate::crash::set_enabled(new.crash_reports);
+    apply_right_hold(&app, &new);
     pebble::apply(&new); // never under the lock: apply() may re-enter via the display hook
     crate::drop::apply(&app, &new);
     if old.theme != new.theme {
@@ -184,6 +185,15 @@ pub fn save_settings(
 }
 
 /// Tells every window the new theme, and sets the native frame to match (None = follow Windows).
+/// Holding the right mouse button opens the menu like a tap of the main shortcut (#255).
+pub fn apply_right_hold(app: &AppHandle, s: &Settings) {
+    let app = app.clone();
+    teko_win::mouse::set_right_hold(s.right_hold_ms(), move || {
+        let a = app.clone();
+        let _ = app.run_on_main_thread(move || shortcut::on_tap(&a));
+    });
+}
+
 fn apply_theme(app: &AppHandle, theme: &str) {
     let _ = app.emit("theme://changed", theme);
     let native = match theme {

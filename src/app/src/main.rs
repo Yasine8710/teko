@@ -483,6 +483,13 @@ fn main() {
             if let Err(e) = teko_win::mouse::start() {
                 log(&format!("mouse hook failed: {e}"));
             }
+            let now = app
+                .state::<State>()
+                .0
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone();
+            commands::apply_right_hold(app.handle(), &now);
             if first_run {
                 onboarding::open(app.handle());
             } else if whats_new {

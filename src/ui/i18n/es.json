@@ -1139,5 +1139,10 @@
   "set.menu": "Menú de opciones",
   "set.menu.help": "Cómo aparecen las opciones alrededor de Kumo al seleccionar texto.",
   "menu.ring": "Anillo",
-  "menu.dial": "Dial"
+  "menu.dial": "Dial",
+  "set.right_hold": "Mantener el botón derecho para abrir el menú",
+  "set.right_hold.help": "Selecciona texto y mantén el botón derecho. Un clic derecho corto sigue abriendo el menú de la app.",
+  "set.hold_ms": "Tiempo de pulsación",
+  "set.hold_ms.help": "Cuánto mantener antes de que se abra el menú.",
+  "set.hold_ms.value": "{ms} ms"
 }

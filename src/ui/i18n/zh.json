@@ -1139,5 +1139,10 @@
   "set.menu": "选择菜单",
   "set.menu.help": "选中文本时选项如何出现在 Kumo 周围。",
   "menu.ring": "环形",
-  "menu.dial": "转盘"
+  "menu.dial": "转盘",
+  "set.right_hold": "按住鼠标右键打开菜单",
+  "set.right_hold.help": "选中文本，然后按住右键。短按右键仍会打开应用自己的菜单。",
+  "set.hold_ms": "按住时长",
+  "set.hold_ms.help": "菜单打开前需要按住的时间。",
+  "set.hold_ms.value": "{ms} 毫秒"
 }

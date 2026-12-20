@@ -122,6 +122,10 @@ pub struct Settings {
     /// How the choice menu is laid out (Settings > Kumo): "ring" or "dial"; anything else, such
     /// as the removed "arc", is the ring.
     pub menu_style: String,
+    /// Holding the right mouse button opens the choice menu (#255). Off by default.
+    pub menu_right_hold: bool,
+    /// How long (ms) the right button is held before the menu opens; see `right_hold_ms`.
+    pub menu_hold_ms: u32,
     /// How alive Pebble looks in its corner: a personality, or the person's own switches.
     pub pebble_life: crate::life::LifeConfig,
     /// Which mascot floats beside the text: kumo, pebble, sprout, nova or mochi (anything else is kumo).
@@ -211,6 +215,8 @@ impl Default for Settings {
             onboarded: false,
             last_version: String::new(),
             menu_style: "ring".into(),
+            menu_right_hold: false,
+            menu_hold_ms: 400,
             pebble_life: crate::life::LifeConfig::default(),
             pebble_mascot: "kumo".into(),
             pebble_drop: false,
@@ -243,6 +249,15 @@ pub fn server_url_ok(url: &str) -> bool {
 
 impl Settings {
     /// Cleans the Kumo drop ring and the person's own actions (`drop::tidy_ring`).
+    /// The hook's hold time: 0 when off, else `menu_hold_ms` kept between 200 and 1500 ms.
+    pub fn right_hold_ms(&self) -> u32 {
+        if self.menu_right_hold {
+            self.menu_hold_ms.clamp(200, 1500)
+        } else {
+            0
+        }
+    }
+
     pub fn tidy_drop(&mut self) {
         crate::drop::tidy_ring(
             &mut self.pebble_drop_actions,
@@ -501,6 +516,24 @@ mod tests {
         assert_eq!(portable_in(&dir), Some(dir.join("data")));
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(portable_dir(), None, "the test binary is not portable");
+    }
+
+    #[test]
+    fn right_hold_is_off_by_default_and_its_time_stays_sane() {
+        let mut s = Settings::default();
+        assert_eq!(s.right_hold_ms(), 0);
+        s.menu_right_hold = true;
+        assert_eq!(s.right_hold_ms(), 400);
+        s.menu_hold_ms = 5;
+        assert_eq!(s.right_hold_ms(), 200);
+        s.menu_hold_ms = 60_000;
+        assert_eq!(s.right_hold_ms(), 1500);
+        let old: Settings = serde_json::from_str(r#"{"menu_style":"dial"}"#).unwrap();
+        assert_eq!(
+            (old.menu_right_hold, old.menu_hold_ms),
+            (false, 400),
+            "older files"
+        );
     }
 
     #[test]

@@ -1139,5 +1139,10 @@
   "set.menu": "Auswahlmenü",
   "set.menu.help": "Wie die Optionen um Kumo erscheinen, wenn du Text markierst.",
   "menu.ring": "Ring",
-  "menu.dial": "Wählscheibe"
+  "menu.dial": "Wählscheibe",
+  "set.right_hold": "Rechte Maustaste halten, um das Menü zu öffnen",
+  "set.right_hold.help": "Text markieren, dann die rechte Taste halten. Ein kurzer Rechtsklick öffnet weiter das Menü der App.",
+  "set.hold_ms": "Haltedauer",
+  "set.hold_ms.help": "Wie lange gehalten wird, bis sich das Menü öffnet.",
+  "set.hold_ms.value": "{ms} ms"
 }
